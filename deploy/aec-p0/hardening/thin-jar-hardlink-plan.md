@@ -80,9 +80,11 @@ server-deploy.sh 增量落盘必须保留 bundle 内硬链接，否则落盘后�
 
 ## 七、回退方案
 
-1. 每个版本目录保留完整 jar 名映射；启动脚本支持 `AEC_USE_FAT_JAR=1` 环境变量切回 fat jar 模式（需保留 fat jar 副本，牺牲体积换兼容）。
-2. systemd unit 切换前备份（server-deploy 已有 rollback 链）。
-3. 一旦启动回归失败，回滚到上一版 current 软链即可（硬链接只影响磁盘占用，不影响回滚语义）。
+1. 主回退路径：server-deploy 失败自动回滚 + 人工切回上一版 `current` 软链。旧版本若是 fat jar 包（无 `start-map.json`），`setup-systemd.sh`/`start-all.sh` 会自动以 `-jar` 模式启动，无需任何环境变量。
+2. 启动模式判断依据是**版本目录内是否存在 `start-map.json`**：存在即 `-cp` 瘦 jar 模式，缺失即 `-jar` fat 模式。代码库**没有** `AEC_USE_FAT_JAR` 运行时开关（勿按旧文档设置该变量，无效）。
+3. 若需在同一版本保留 fat jar 应急副本：构建时用 `KEEP_FAT_JARS=1`（牺牲体积，jars/ 与 app-classes/app-libs 并存）；但要让该版本以 `-jar` 启动，须移除其版本目录下的 `start-map.json`（否则仍按 `-cp` 启动）。此为应急手段，非默认回退路径。
+4. systemd unit 切换前备份（server-deploy 已有 rollback 链，且回滚会还原切换前 unit）。
+5. 一旦启动回归失败，回滚到上一版 current 软链即可（硬链接只影响磁盘占用，不影响回滚语义）。
 
 ## 八、实施步骤
 

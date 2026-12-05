@@ -114,7 +114,8 @@ for svc,meta in m.items():
     print(meta.get('start_class',''), meta.get('jar',''), sep='|')
 PY
   )
-  echo "[systemd] 瘦jar模式(-cp): start-map=$(wc -l < "$START_MAP") 服务"
+  # 用解析出的服务数，而非 JSON 行数（start-map.json 每服务占多行，wc -l 会误报，如 10 服务显示 41）
+  echo "[systemd] 瘦jar模式(-cp): start-map=${#SVC_START_CLASS[@]} 服务"
 else
   echo "[systemd] fat jar 兼容模式(-jar): 未发现 start-map.json"
 fi
