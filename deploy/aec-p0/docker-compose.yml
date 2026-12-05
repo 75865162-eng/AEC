@@ -34,6 +34,13 @@ services:
     command: redis-server --requirepass 123456 --maxmemory 128mb --maxmemory-policy allkeys-lru
     ports:
       - "16379:6379"
+    # 【2026-12-05 运维整改】容器级健康检查。注意：需重建容器才生效
+    # （docker compose up -d --force-recreate），当前运行容器 Healthcheck=NONE 是旧版本遗留。
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "123456", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   nacos:
     image: nacos/nacos-server:v2.3.0
@@ -50,6 +57,13 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+    # 【2026-12-05 运维整改】容器级健康检查（重建后生效）。
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8848/nacos/v1/console/health/readiness >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
   # 前端静态托管 + 反代到宿主机网关(8099)。后端 gateway/admin/erp 由 README 的脚本在宿主机启动。
   nginx:
@@ -67,6 +81,12 @@ services:
       - ./certs:/etc/letsencrypt/certs:ro
       # 本地磁盘存储：商品图片等对象由后端写到此目录，nginx 以 /photo/ 静态暴露
       - /data/aec-files:/data/aec-files:ro
+    # 【2026-12-05 运维整改】容器级健康检查（重建后生效）。alpine 镜像带 wget。
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
 volumes:
   mysql-data:
