@@ -259,14 +259,14 @@
 		case when m.region='EU' then
 		(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)
 		+ifnull(irr.reserved_fc_processing,0)) /
-		(select case when ifnull(sum(ttemp.avgsales),0)=0 then 0.0001 ELSE sum(ttemp.avgsales) END
+		(select nullif(sum(ifnull(ttemp.sales_month,0)*0.2/30.0+ifnull(ttemp.sales_seven,0)*0.5/7.0+ifnull(ttemp.sales_fifteen,0)*0.3/15.0),0)
 		from t_product_info tptemp
 		left join t_product_in_order ttemp on tptemp.id=ttemp.pid
 		left join t_marketplace mtemp on tptemp.marketplaceid=mtemp.marketplaceId
 		where sku=t.sku and mtemp.region='EU')
 		else
 		(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)
-		+ifnull(irr.reserved_fc_processing,0))/(case when ifnull(sy.avgsales,0)=0 then 0.0001 ELSE sy.avgsales END) end as dayfulfilla,
+		+ifnull(irr.reserved_fc_processing,0))/nullif(ifnull(sy.sales_month,0)*0.2/30.0+ifnull(sy.sales_seven,0)*0.5/7.0+ifnull(sy.sales_fifteen,0)*0.3/15.0,0) end as dayfulfilla,
 
 		case when m.region='EU' then
 		(ifnull(ir.afn_inbound_working_quantity,0)+ifnull(ir.afn_inbound_shipped_quantity,0)
