@@ -1,0 +1,105 @@
+{
+  "time": "2026-12-05T10:46:58.582Z",
+  "base": "http://43.143.28.153:8080",
+  "total": 1,
+  "pass": 0,
+  "failCount": 1,
+  "withClientErrCount": 0,
+  "focus": null,
+  "results": [
+    {
+      "no": 1,
+      "url": "/amazon/manager",
+      "title": "广告管理",
+      "status": 200,
+      "finalUrl": "/amazon/manager",
+      "ok": false,
+      "data": {
+        "rows": 73,
+        "items": 151,
+        "textLen": 1302,
+        "cn": 419,
+        "digits": 279,
+        "skeleton": false,
+        "snippet": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 Aecob US 广告活动 广告组合 商品推广 品牌推广 展示推广 开启 0.07 500搜索结果顶部 商品投放ASIN 大词打首页GO!GO!GO! 手动关键词1+商品投放 手动关键词2 自动投放广告0.08 自动投放广告0.09 自动投放广告0.15"
+      },
+      "fatalJS": false,
+      "pageErrs": [
+        "CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:16:3218\n    at http://43.143.28.153:8080/static/js/index-iW-YogDV.js:2:23906\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)",
+        "CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:16:3218\n    at http://43.143.28.153:8080/static/js/index-iW-YogDV.js:2:23906\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)",
+        "CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:16:3218\n    at http://43.143.28.153:8080/static/js/index-iW-YogDV.js:2:23906\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)",
+        "CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:16:3218\n    at http://43.143.28.153:8080/static/js/index-iW-YogDV.js:2:23906\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)"
+      ],
+      "consoleErrs": [
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+      ],
+      "serverErrs": [
+        {
+          "status": 500,
+          "url": "/amazonadv/api/v1/searchHistory/getSerchHistory"
+        },
+        {
+          "status": 500,
+          "url": "/amazonadv/api/v1/advCampaignManager/getCampaignsExt/3185923362548154/SP/ignoreRepeat"
+        }
+      ],
+      "clientErrs": [],
+      "cancelFiltered": 0,
+      "navErr": "",
+      "focus": false,
+      "reasons": [
+        "后端5xx(2)"
+      ],
+      "shot": "001__amazon_manager.png"
+    }
+  ],
+  "failList": [
+    {
+      "no": 1,
+      "url": "/amazon/manager",
+      "title": "广告管理",
+      "status": 200,
+      "finalUrl": "/amazon/manager",
+      "ok": false,
+      "data": {
+        "rows": 73,
+        "items": 151,
+        "textLen": 1302,
+        "cn": 419,
+        "digits": 279,
+        "skeleton": false,
+        "snippet": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 Aecob US 广告活动 广告组合 商品推广 品牌推广 展示推广 开启 0.07 500搜索结果顶部 商品投放ASIN 大词打首页GO!GO!GO! 手动关键词1+商品投放 手动关键词2 自动投放广告0.08 自动投放广告0.09 自动投放广告0.15"
+      },
+      "fatalJS": false,
+      "pageErrs": [
+        "CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:16:3218\n    at http://43.143.28.153:8080/static/js/index-iW-YogDV.js:2:23906\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)",
+        "CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:16:3218\n    at http://43.143.28.153:8080/static/js/index-iW-YogDV.js:2:23906\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)",
+        "CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:16:3218\n    at http://43.143.28.153:8080/static/js/index-iW-YogDV.js:2:23906\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)",
+        "CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:16:3218\n    at http://43.143.28.153:8080/static/js/index-iW-YogDV.js:2:23906\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)"
+      ],
+      "consoleErrs": [
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+      ],
+      "serverErrs": [
+        {
+          "status": 500,
+          "url": "/amazonadv/api/v1/searchHistory/getSerchHistory"
+        },
+        {
+          "status": 500,
+          "url": "/amazonadv/api/v1/advCampaignManager/getCampaignsExt/3185923362548154/SP/ignoreRepeat"
+        }
+      ],
+      "clientErrs": [],
+      "cancelFiltered": 0,
+      "navErr": "",
+      "focus": false,
+      "reasons": [
+        "后端5xx(2)"
+      ],
+      "shot": "001__amazon_manager.png"
+    }
+  ]
+}

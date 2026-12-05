@@ -23,7 +23,7 @@
 	</sql>
 
 	<insert id="insertBatch" parameterType="java.util.List">
-		INSERT INTO t_amz_adv_campaigns
+		replace into t_amz_adv_campaigns
 		(campaignId, portfolioid, name, campaignType, dailyBudget, targetingType, bidding,
 		state, startDate, endDate, profileid, opttime)
 		VALUES

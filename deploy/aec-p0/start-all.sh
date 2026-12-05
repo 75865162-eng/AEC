@@ -31,15 +31,20 @@ echo "Nacos 配置已导入"
 
 start_jar() {
   local name="$1" jar="$2" match_key="$3"; shift 3
-  [ ! -f "$jar" ] && { echo "SKIP $name (无jar)"; return; }
-  if pgrep -f "jar $jar" >/dev/null 2>&1; then echo "RUN  $name"; return; fi
-  # 关键：切换新版本后 jar 路径变化，上面 pgrep 匹配不到旧路径进程；
-  # 若不先停旧进程，新进程会因端口占用启动失败，服务继续跑旧版本（新 API 404）。
-  # 优先用本脚本注入的 -Daec.instance 精确匹配；首次切换时旧进程无此标记，
-  # 回退按 jar 文件名(match_key)匹配任意路径的 java 进程并停止。
+  # 瘦jar模式：用 app-classes/<svc> + app-libs/<svc>/* + start-map.json 的 Start-Class
+  # 旧模式：继续用 fat jar（-jar）。以 start-map.json 是否存在自动判断。
+  local THIN=0 START_CLASS=""
+  if [ -f "$ROOT/start-map.json" ] && [ -d "$ROOT/app-classes/$name" ] && [ -d "$ROOT/app-libs/$name" ]; then
+    THIN=1
+    START_CLASS=$(python3.11 -c "import json,sys;print(json.load(open('$ROOT/start-map.json')).get('$name',{}).get('start_class',''))" 2>/dev/null || true)
+    if [ -z "$START_CLASS" ]; then echo "SKIP $name (start-map无Start-Class)"; return; fi
+  fi
+  if [ "$THIN" = "0" ] && [ ! -f "$jar" ]; then echo "SKIP $name (无jar)"; return; fi
+  if pgrep -f -- "-Daec.instance=$name" >/dev/null 2>&1; then echo "RUN  $name"; return; fi
+  # 关键：切换新版本后路径变化，pgrep -Daec.instance 精确匹配是唯一可靠方式（新旧模式统一注入该标记）。
+  # 回退：按 jar 文件名(match_key)匹配任意路径 java 进程，兼容首次切换时的旧进程。
   local olds
   olds=$(pgrep -f -- "-Daec.instance=$name" 2>/dev/null || true)
-  # 匹配真正的 java 进程（java ... -jar <path>/<match_key>），避免误伤脚本自身
   [ -z "$olds" ] && [ -n "$match_key" ] && olds=$(pgrep -f -- "^/.*/java .*-jar .*${match_key}" 2>/dev/null || true)
   [ -z "$olds" ] && [ -n "$match_key" ] && olds=$(pgrep -f -- "^java .*-jar .*${match_key}" 2>/dev/null || true)
   if [ -n "$olds" ]; then
@@ -50,9 +55,15 @@ start_jar() {
     done
   fi
   # 9>&- 关闭从 server-deploy.sh 继承的部署锁 fd，防止 java 长期持有导致下次部署互斥失败
-  nohup "$JAVA_HOME/bin/java" --add-opens java.base/java.lang=ALL-UNNAMED -Xmx480m -XX:+UseSerialGC -XX:MaxMetaspaceSize=180m \
-    -Dspring.profiles.active=dev -DNACOS_SERVER_ADDR=127.0.0.1:8848 "-Daec.instance=$name" \
-    -jar "$jar" "$@" 9>&- > "/tmp/aec-p0-logs/$name.log" 2>&1 &
+  if [ "$THIN" = "1" ]; then
+    nohup "$JAVA_HOME/bin/java" --add-opens java.base/java.lang=ALL-UNNAMED -Xmx480m -XX:+UseSerialGC -XX:MaxMetaspaceSize=180m \
+      -Dspring.profiles.active=dev -DNACOS_SERVER_ADDR=127.0.0.1:8848 "-Daec.instance=$name" \
+      -cp "$ROOT/app-classes/$name:$ROOT/app-libs/$name/*" "$START_CLASS" "$@" 9>&- > "/tmp/aec-p0-logs/$name.log" 2>&1 &
+  else
+    nohup "$JAVA_HOME/bin/java" --add-opens java.base/java.lang=ALL-UNNAMED -Xmx480m -XX:+UseSerialGC -XX:MaxMetaspaceSize=180m \
+      -Dspring.profiles.active=dev -DNACOS_SERVER_ADDR=127.0.0.1:8848 "-Daec.instance=$name" \
+      -jar "$jar" "$@" 9>&- > "/tmp/aec-p0-logs/$name.log" 2>&1 &
+  fi
   echo "START $name pid=$!"
 }
 # CI 产物 jar 位于 $NEW/jars/（jar-scope.sh 产出：aec-gateway.jar / admin-boot.jar / aec-ai.jar ...）。

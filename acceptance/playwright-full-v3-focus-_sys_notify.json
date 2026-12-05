@@ -1,0 +1,38 @@
+{
+  "time": "2026-12-05T10:47:17.699Z",
+  "base": "http://43.143.28.153:8080",
+  "total": 1,
+  "pass": 1,
+  "failCount": 0,
+  "withClientErrCount": 0,
+  "focus": null,
+  "results": [
+    {
+      "no": 1,
+      "url": "/sys/notify",
+      "title": "公告发布",
+      "status": 200,
+      "finalUrl": "/sys/notify",
+      "ok": true,
+      "data": {
+        "rows": 0,
+        "items": 41,
+        "textLen": 78,
+        "cn": 68,
+        "digits": 5,
+        "skeleton": false,
+        "snippet": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 消息类型： 即时消息 用户类型 全部用户 标题: 标题前缀 内容 段落 p 5 字 提交 取消 系统公告 暂无数据！ 共 0 条 10条/页 1 前往 页"
+      },
+      "fatalJS": false,
+      "pageErrs": [],
+      "consoleErrs": [],
+      "serverErrs": [],
+      "clientErrs": [],
+      "cancelFiltered": 0,
+      "navErr": "",
+      "focus": false,
+      "reasons": []
+    }
+  ],
+  "failList": []
+}

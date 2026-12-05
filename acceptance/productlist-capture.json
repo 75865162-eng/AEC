@@ -1,0 +1,98 @@
+[
+  {
+    "phase": "REQ",
+    "method": "GET",
+    "url": "/amazon/sale/listing",
+    "postData": ""
+  },
+  {
+    "phase": "REQ",
+    "method": "GET",
+    "url": "/static/js/productinfoApi-DQ9kCSeT.js",
+    "postData": ""
+  },
+  {
+    "phase": "RESP",
+    "status": 200,
+    "url": "/static/js/productinfoApi-DQ9kCSeT.js",
+    "body": "import{r as t}from\"./index-iW-YogDV.js\";function o(r){return t.post(\"/amazon/api/v1/report/product/productInfo/productList\",r)}function n(r){return t.get(\"/amazon/api/v1/report/product/productInfo/getProStatusList\",{params:r})}function p(r){return t.get(\"/amazon/api/v1/report/product/productInfo/changeProPrice\",{params:r})}function e(r){return t.get(\"/amazon/api/v1/report/product/productInfo/updateRemark\",{params:r})}function a(r){return t.get(\"/amazon/api/v1/report/product/productInfo/ProductPriceLocked\",{params:r})}function u(r){return t.get(\"/amazon/api/v1/report/product/productInfo/cancelProductPriceLocked\",{params:r})}function c(r){return t.post(\"/amazon/api/v1/report/product/productInfo/priceQueue\",r)}function i(r){return t.get(\"/amazon/api/v1/report/product/productInfo/getDim\",{params:r})}function d(r){return t.get(\"/amazon/api/v1/report/product/productInfo/disable\",{params:r})}function f(r){return t.get(\"/amazon/api/v1/report/product/productInfo/undisable\",{params:r})}function s(r){return t.get(\"/amazon/api/v1/report/product/productInfo/getInfoByMsku\",{params:r})}function m(r){return t.get(\"/amazon/api/v1/report/product/productInfo/follow\",{params:{followid:r}})}function g(r){return t.get(\"/amazon/api/v1/report/product/productInfo/updateProInvlid\",{params:r})}function I(r){return t.post(\"/amazon/api/v1/report/product/productInfo/getProductInfoSimple\",r)}function P(r){return t.post(\"/amazon/api/v1/report/product/productInfo/getProductInfoList\",r)}function v(r){return t"
+  },
+  {
+    "phase": "REQ",
+    "method": "GET",
+    "url": "/amazon/api/v1/report/product/productInfoStatus/getProStatusByShop",
+    "postData": ""
+  },
+  {
+    "phase": "REQ",
+    "method": "GET",
+    "url": "/amazon/api/v1/report/product/productInfo/getProStatusList",
+    "postData": ""
+  },
+  {
+    "phase": "RESP",
+    "status": 200,
+    "url": "/amazon/api/v1/report/product/productInfo/getProStatusList",
+    "body": "{\"code\":200,\"data\":[{\"id\":\"69\",\"shopid\":\"26138972975530053\",\"name\":\"已下架\",\"issystem\":false,\"color\":\"red\",\"opttime\":1796052147000,\"createtime\":1796052147000,\"operator\":\"26138972975759242\",\"creator\":\"26138972975759242\",\"remark\":\"Amazon已下架(API 404)自动标记\"}],\"msg\":\"一切ok\"}"
+  },
+  {
+    "phase": "RESP",
+    "status": 200,
+    "url": "/amazon/api/v1/report/product/productInfoStatus/getProStatusByShop",
+    "body": "{\"code\":200,\"data\":[{\"id\":\"69\",\"shopid\":\"26138972975530053\",\"name\":\"已下架\",\"issystem\":false,\"color\":\"danger\",\"opttime\":1796052147000,\"createtime\":1796052147000,\"operator\":\"26138972975759242\",\"creator\":\"26138972975759242\",\"remark\":\"Amazon已下架(API 404)自动标记\"}],\"msg\":\"一切ok\"}"
+  },
+  {
+    "phase": "REQ",
+    "method": "POST",
+    "url": "/amazon/api/v1/report/product/productInfo/productList",
+    "postData": "{\"pagesize\":20,\"currentpage\":1,\"sort\":\"sku,marketindex\",\"order\":\"asc\",\"groupid\":\"102184196314759643\",\"marketplace\":\"ATVPDKIKX0DER\",\"searchtype\":\"sku\",\"isfba\":\"\",\"salestatus\":\"all\",\"disable\":\"false\",\"name\":\"\",\"loadType\":\"loadTable\"}"
+  },
+  {
+    "phase": "RESP",
+    "status": 200,
+    "url": "/amazon/api/v1/report/product/productInfo/productList",
+    "body": "{\"code\":200,\"data\":{\"records\":[{\"id\":\"102190429117613225\",\"msku\":\"00-UGZA-U9VA\",\"invalid\":\"0\",\"mid\":null,\"asin\":\"B0HN32XKGC\",\"sku\":\"00-UGZA-U9VA\",\"marketplaceid\":\"ATVPDKIKX0DER\",\"sellerid\":\"A15ERE5CU8QFV0\",\"groupid\":\"102184196314759643\",\"pointName\":\"Amazon.com\",\"name\":\"Aecob Heavy Duty Knee Pads for Work, Comfort Gel Foam Knee Protection with Strong Stretchable Straps and Tough Shell, for Construction Flooring Gardening Cleaning and Roofing\",\"parentAsin\":null,\"skucolor\":null,\"opendate\":\"2026-10-14\",\"fulfillchannel\":\"DEFAULT\",\"binding\":null,\"region\":\"NA\",\"mregion\":\"NA\",\"manufacturer\":null,\"totalOfferCount\":null,\"followcount\":0,\"notread\":0,\"pgroup\":null,\"typename\":null,\"image\":null,\"country\":\"US\",\"landedAmount\":null,\"landedCurrency\":\"$\",\"afnFulfillableQuantity\":null,\"amazonAuthId\":\"2126376047930757122\",\"listingCurrency\":\"USD\",\"isparent\":false,\"disable\":false,\"isread\":false,\"negative\":false,\"haslocked\":false,\"itemshow\":false,\"flownnumber\":null,\"averageSalesDay\":null,\"averageSalesWeek\":null,\"averageSalesMonth\":null,\"sumweek\":null,\"orderweek\":null,\"sales15\":null,\"sessionrate\":null,\"advimpr\":null,\"advclick\":null,\"advsales\":null,\"advspend\":null,\"sessions\":null,\"advcpc\":null,\"advctr\":null,\"advacos\":null,\"advspc\":null,\"prorate\":null,\"proprate\":0.0000000000,\"acoas\":0.00000000,\"profits\":0.000000,\"othercost\":null,\"profitall\":0.000000,\"summonth\":null,\"priceweek\":null,\"profitrate\":0.00,\"newprorate\":null,\"param\":null,\"ordermonth\":null,\"salesreturnmonth\":null,\"orderReturnMonth\":null,\"rank\":n"
+  },
+  {
+    "phase": "BUTTONS",
+    "list": [
+      "",
+      "",
+      "",
+      "",
+      "不限",
+      "Aecob",
+      "不限",
+      "美国",
+      "加拿大",
+      "墨西哥",
+      "巴西",
+      "欧洲(不含UK)",
+      "",
+      "",
+      "",
+      "指数过滤",
+      "重置",
+      "同步商品",
+      "批量同步FBA库存",
+      "批量修改负责人",
+      "批量修改商品价格",
+      "批量修改销售状态",
+      "批量同步商品",
+      "批量下载本地SKU信息",
+      "",
+      "",
+      "",
+      "",
+      " 评论分析 ",
+      " 评论分析 "
+    ]
+  },
+  {
+    "phase": "PROBE",
+    "rows": 34,
+    "textLen": 4719,
+    "hasEmpty": false,
+    "tail": " -% 可售库存 - 可售天数 0 MOOCY 24-Inch Drift Sock Sea Anchor Drogue, Sea Brake for Boats 1BC-890-CKH ASIN: B07799SC9C ParentASIN:B0CFLTQDFS 评论分析 上架日期：2018-07-24 站点：Aecob - 美国 $19.99 利润率 日均销量 - 销量排名 - 7天销量 - 30日销量|退货 2 (1) 7日访问量|转化率 - | 0% 购物车比例 -% 可售库存 9 可售天数 366+ (90000天) 共 672 条 20条/页 1 2 3 4 5 6 34 前往 页"
+  }
+]

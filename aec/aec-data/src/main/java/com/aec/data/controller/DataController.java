@@ -77,7 +77,14 @@ public class DataController {
 
     @GetMapping("/showtask")
     public Result<?> showtask(String database) throws InterruptedException {
-        return Result.success(iDataService.queryLocal("select * from db_datamove.t_database_table where database_name = '"+database+"'"));
+        // 容错：db_datamove 迁移库可能尚未初始化（t_database_table 不存在）。
+        // 此前缺表时 JdbcTemplate 抛 DataAccessException 被全局兜底成 500，前端整页报错。
+        // 此处捕获后返回空列表，避免未初始化的可选功能导致页面 500。
+        try {
+            return Result.success(iDataService.queryLocal("select * from db_datamove.t_database_table where database_name = '"+database+"'"));
+        } catch (org.springframework.dao.DataAccessException e) {
+            return Result.success(new ArrayList<Map<String, Object>>());
+        }
     }
 
 

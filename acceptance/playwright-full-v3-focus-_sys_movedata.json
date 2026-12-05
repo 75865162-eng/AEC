@@ -1,0 +1,101 @@
+{
+  "time": "2026-12-05T10:47:39.214Z",
+  "base": "http://43.143.28.153:8080",
+  "total": 1,
+  "pass": 0,
+  "failCount": 1,
+  "withClientErrCount": 0,
+  "focus": null,
+  "results": [
+    {
+      "no": 1,
+      "url": "/sys/movedata",
+      "title": "数据迁移",
+      "status": 200,
+      "finalUrl": "/sys/movedata",
+      "ok": false,
+      "data": {
+        "rows": 87,
+        "items": 37,
+        "textLen": 2478,
+        "cn": 292,
+        "digits": 449,
+        "skeleton": false,
+        "snippet": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 备份数据库 迁移表 迁移账期数据 数据库 db_admin 添加到备份任务 名称 行数 备注 数据大小(M) 数据大小(G) t_sys_operationlog 1739 0.39 0 t_sys_query_field 160 0.06 0 t_sy"
+      },
+      "fatalJS": false,
+      "pageErrs": [
+        "AxiosError: Request failed with status code 500\n    at lF (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:8:11419)\n    at XMLHttpRequest.A (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:8:21195)\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)",
+        "AxiosError: Request failed with status code 500\n    at lF (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:8:11419)\n    at XMLHttpRequest.A (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:8:21195)\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)"
+      ],
+      "consoleErrs": [
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+      ],
+      "serverErrs": [
+        {
+          "status": 500,
+          "url": "/mdata/api/v1/data/showtask"
+        },
+        {
+          "status": 500,
+          "url": "/mdata/api/v1/data/showtask"
+        }
+      ],
+      "clientErrs": [],
+      "cancelFiltered": 0,
+      "navErr": "",
+      "focus": false,
+      "reasons": [
+        "后端5xx(2)"
+      ],
+      "shot": "001__sys_movedata.png"
+    }
+  ],
+  "failList": [
+    {
+      "no": 1,
+      "url": "/sys/movedata",
+      "title": "数据迁移",
+      "status": 200,
+      "finalUrl": "/sys/movedata",
+      "ok": false,
+      "data": {
+        "rows": 87,
+        "items": 37,
+        "textLen": 2478,
+        "cn": 292,
+        "digits": 449,
+        "skeleton": false,
+        "snippet": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 备份数据库 迁移表 迁移账期数据 数据库 db_admin 添加到备份任务 名称 行数 备注 数据大小(M) 数据大小(G) t_sys_operationlog 1739 0.39 0 t_sys_query_field 160 0.06 0 t_sy"
+      },
+      "fatalJS": false,
+      "pageErrs": [
+        "AxiosError: Request failed with status code 500\n    at lF (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:8:11419)\n    at XMLHttpRequest.A (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:8:21195)\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)",
+        "AxiosError: Request failed with status code 500\n    at lF (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:8:11419)\n    at XMLHttpRequest.A (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:8:21195)\n    at w1.request (http://43.143.28.153:8080/static/js/vendor-BjGZF7Lj.js:12:2830)"
+      ],
+      "consoleErrs": [
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)",
+        "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+      ],
+      "serverErrs": [
+        {
+          "status": 500,
+          "url": "/mdata/api/v1/data/showtask"
+        },
+        {
+          "status": 500,
+          "url": "/mdata/api/v1/data/showtask"
+        }
+      ],
+      "clientErrs": [],
+      "cancelFiltered": 0,
+      "navErr": "",
+      "focus": false,
+      "reasons": [
+        "后端5xx(2)"
+      ],
+      "shot": "001__sys_movedata.png"
+    }
+  ]
+}

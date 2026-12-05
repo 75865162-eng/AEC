@@ -782,12 +782,22 @@
 		      t.name,
 		      m.name marketname,
 		      g.name groupname,
-		      t.parentAsin
+		      t.parentAsin,
+		      ifnull(p.location,p.url) image,
+		      ifnull(sy.sales_seven,0) sumweek,
+		      ifnull(adv.adv_ctr7,0) advctr,
+		      ifnull(ses.session_rate7,0) sessionrate,
+		      ifnull(profit.profit_week,0) profits
 		from t_product_info t
 		left join t_amazon_auth a on a.id=t.amazonAuthId
 		left join t_amazon_group g on g.id=a.groupid
 		left join t_product_in_opt op on t.id=op.pid
 		left join t_marketplace m on m.marketplaceId=t.marketplaceid
+		left join t_picture p on p.id=t.image
+		left join t_product_in_order sy on t.id=sy.pid
+		left join t_product_in_adv adv on t.id=adv.pid
+		left join t_product_in_ses ses on t.id=ses.pid
+		left join t_product_in_profit profit on t.id=profit.pid
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
 	    <if test="param.amazonAuthId != null">
 			and  t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}

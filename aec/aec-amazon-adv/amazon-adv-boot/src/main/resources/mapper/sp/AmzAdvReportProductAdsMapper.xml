@@ -112,7 +112,7 @@
 	</insert>
   
   <insert id="insertBatch" parameterType="java.util.List">
-	  INSERT INTO t_amz_adv_rpt2_sp_productads (
+	  replace into t_amz_adv_rpt2_sp_productads (
 	  adId, bydate, profileid,
 	  campaignId, adGroupId,
 	  impressions, clicks,

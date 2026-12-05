@@ -96,6 +96,29 @@ fi
 NACOS_ENV="$CONFIG_DIR/nacos.env"
 AI_ENV="$CONFIG_DIR/ai.env"
 
+# 【瘦 jar + 硬链接去重 2026-12-05】自动判断发布包模式：
+#   新模式：bundle 含 app-classes/<svc> + app-libs/<svc> + start-map.json，启动用 -cp；
+#   旧模式：仅 jars/*.jar（fat jar 兼容/回退），启动用 -jar。
+# 判断依据：start-map.json 是否存在（随版本目录切换，current 软链指向哪个版本即用哪个模式）。
+START_MAP="$CURRENT/start-map.json"
+THIN_MODE=0
+declare -A SVC_START_CLASS
+if [ -f "$START_MAP" ]; then
+  THIN_MODE=1
+  while IFS='|' read -r sc jar; do
+    [ -n "$sc" ] && SVC_START_CLASS["$jar"]="$sc"
+  done < <(python3.11 - "$START_MAP" <<'PY'
+import sys,json
+m=json.load(open(sys.argv[1]))
+for svc,meta in m.items():
+    print(meta.get('start_class',''), meta.get('jar',''), sep='|')
+PY
+  )
+  echo "[systemd] 瘦jar模式(-cp): start-map=$(wc -l < "$START_MAP") 服务"
+else
+  echo "[systemd] fat jar 兼容模式(-jar): 未发现 start-map.json"
+fi
+
 echo "[systemd] 生成 unit，jar 根目录: $CURRENT/jars，运行用户: $RUN_USER，profile: prod"
 
 for entry in "${SERVICES[@]}"; do
@@ -103,6 +126,22 @@ for entry in "${SERVICES[@]}"; do
   JVM_OPTS="${jvm:-}"
   [ -z "$JVM_OPTS" ] && JVM_OPTS="-Xms192m -Xmx384m -XX:MaxMetaspaceSize=160m"
   unit="$UNIT_DIR/aec-$name.service"
+  # -Daec.instance=$name：统一进程身份标记，供 start-all.sh / 巡检按服务精确识别与停服。
+  # 瘦jar模式用 -cp 指向解压后的 classes + 独立 lib 目录；fat jar 模式维持 -jar（兼容/回退）。
+  # 注意：EXEC_CMD 必须在 heredoc 之前计算，heredoc 内的 shell 语法是字面文本不会执行。
+  if [ "$THIN_MODE" = "1" ]; then
+    # SERVICES 的 $jar 形如 "jars/admin-boot.jar"，start-map.json 键是 "admin-boot.jar"（无前缀），取 basename 匹配。
+    START_CLASS="${SVC_START_CLASS[$(basename "$jar")]:-}"
+    if [ -z "$START_CLASS" ]; then
+      echo "[FATAL] start-map.json 缺少 $(basename "$jar") 的 Start-Class" >&2
+      exit 1
+    fi
+    # classpath 含 '*'（Java 通配符），用单引号包裹防止 systemd 在 ExecStart 做 glob 展开；
+    # systemd 剥离单引号后把字面 'dir/*' 传给 java，由 JVM 展开通配符。
+    EXEC_CMD="$JAVA_HOME_BIN $COMMON_JVM_OPTS $JVM_OPTS -Dspring.profiles.active=prod -Dseata.enabled=false -Daec.instance=$name -cp '$CURRENT/app-classes/$name:$CURRENT/app-libs/$name/*' $START_CLASS"
+  else
+    EXEC_CMD="$JAVA_HOME_BIN $COMMON_JVM_OPTS $JVM_OPTS -Dspring.profiles.active=prod -Dseata.enabled=false -Daec.instance=$name -jar $CURRENT/$jar"
+  fi
   # EnvironmentFile 缺失时用 "-${file}" 让 systemd 忽略（启动会因子系统缺凭据失败，但不会因文件缺失直接报错无法解析 unit）
   cat > "$unit" <<EOF
 [Unit]
@@ -124,7 +163,7 @@ EnvironmentFile=-$AI_ENV
 # seata.enabled=false：源码 @GlobalTransactional 全部注释（业务未用分布式事务），
 # 生产无 Seata Server；Seata 2.1.0 默认 fail-fast，TM 连不上 server 会导致所有
 # 引入 seata starter 的服务启动即失败（实测复现）。显式关闭该自动配置。
-ExecStart=$JAVA_HOME_BIN $COMMON_JVM_OPTS $JVM_OPTS -Dspring.profiles.active=prod -Dseata.enabled=false -jar $CURRENT/$jar $app
+ExecStart=$EXEC_CMD $app
 ExecStop=/bin/kill -TERM \$MAINPID
 KillMode=mixed
 TimeoutStopSec=30

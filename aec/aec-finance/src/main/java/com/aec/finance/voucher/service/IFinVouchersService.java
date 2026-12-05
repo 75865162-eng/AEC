@@ -3,6 +3,7 @@ package com.aec.finance.voucher.service;
 import com.aec.finance.voucher.domain.FinVouchers;
 import com.aec.finance.voucher.domain.dto.FinVoucherDTO;
 import com.aec.finance.voucher.service.util.BatchPostingResult;
+import com.aec.finance.voucher.service.util.PostingResult;
 
 import java.util.Date;
 import java.util.List;
@@ -81,6 +82,9 @@ public interface IFinVouchersService
     int approveFinVouchers(List<Long> finVoucherIds);
 
     BatchPostingResult batchPostVouchers(List<Long> finVoucherIds);
+
+    /** 单张凭证过账到明细账/总账（供批量过账经代理调用，保证独立事务）。 */
+    PostingResult postVoucherToLedger(Long voucherId);
 
     Integer countProfitTransferVouchers(String groupid, String period);
 

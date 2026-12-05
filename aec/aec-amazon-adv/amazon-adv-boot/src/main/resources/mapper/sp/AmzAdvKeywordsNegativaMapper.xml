@@ -16,7 +16,7 @@
 		adGroupId, campaignId, keywordId, campaignType, keywordText, matchType, state, profileid, opttime
 	</sql>
 	<insert id="insertBatch" parameterType="java.util.List">
-		INSERT INTO t_amz_adv_keywords_negativa
+		replace into t_amz_adv_keywords_negativa
 		(campaignId, keywordId, adGroupId, campaignType, keywordText, matchType, state, profileid, opttime)
 		VALUES
 		<foreach collection="list" item="adv" index="index" separator=",">

@@ -45,7 +45,7 @@
     attributedSales7dSameSKU, attributedSales14dSameSKU, attributedSales30dSameSKU
   </sql>
   <insert id="insertBatch" parameterType="java.util.List">
-      INSERT INTO t_amz_adv_rpt2_sp_product_targets (
+      replace into t_amz_adv_rpt2_sp_product_targets (
       targetId, campaignId, adGroupId, bydate, profileid,
       impressions, clicks, cost, opttime
       )

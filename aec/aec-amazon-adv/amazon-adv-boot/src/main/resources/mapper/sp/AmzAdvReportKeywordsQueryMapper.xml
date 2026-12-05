@@ -52,7 +52,7 @@
 </sql>
 
 	<insert id="insertBatch" parameterType="java.util.List">
-		INSERT INTO t_amz_adv_rpt2_sp_keywords_query (
+		replace into t_amz_adv_rpt2_sp_keywords_query (
 		keywordId, bydate, profileid, campaignId, adGroupId, queryid,
 		impressions, clicks, cost, opttime
 		)

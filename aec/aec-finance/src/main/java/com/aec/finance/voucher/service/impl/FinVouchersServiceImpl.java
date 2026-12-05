@@ -26,6 +26,7 @@ import com.aec.finance.voucher.service.IFinVouchersService;
 import com.aec.finance.voucher.service.IFinVourchesFileService;
 import com.aec.finance.voucher.service.util.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -68,6 +69,10 @@ public class FinVouchersServiceImpl implements IFinVouchersService
 
     @Autowired
     IFinAccountingPeriodsService finAccountingPeriodsService;
+    /** 自注入代理：批量过账经代理调用 postVoucherToLedger，使每条过账的 @Transactional 生效。 */
+    @Lazy
+    @Autowired
+    private IFinVouchersService self;
     @Autowired
     private IFinVourchesFileService finVourchesFileService;
     @Autowired
@@ -856,6 +861,7 @@ public class FinVouchersServiceImpl implements IFinVouchersService
     /**
      * 凭证过账到账簿（保留原方法以兼容现有功能）
      */
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public PostingResult postVoucherToLedger(Long voucherId) {
         try {
@@ -886,22 +892,29 @@ public class FinVouchersServiceImpl implements IFinVouchersService
     }
 
     /**
-     * 批量过账（保留原方法以兼容现有功能）
+     * 批量过账（保留原方法以兼容现有功能）。
+     *
+     * <p>2026-12-05 安全整改：原方法有 @Transactional 却在循环内 catch 吞掉所有异常，
+     * 导致单条过账失败时外层事务不回滚、已写数据处于半提交状态；且 postVoucherToLedger
+     * 为同类自调用，其自身 @Transactional 也失效。改为：去掉外层大事务，
+     * 经 {@code self} 代理逐条调用 postVoucherToLedger，使每张凭证拥有独立事务
+     * （成功即提交、失败整体回滚该张），失败明细照常汇总返回，不再污染其他凭证。</p>
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public BatchPostingResult batchPostVouchers(List<Long> voucherIds) {
         BatchPostingResult result = new BatchPostingResult();
 
         for (Long voucherId : voucherIds) {
             try {
-                PostingResult postingResult = postVoucherToLedger(voucherId);
+                // 经代理调用，触发 postVoucherToLedger 的独立事务
+                PostingResult postingResult = self.postVoucherToLedger(voucherId);
                 if (postingResult.isSuccess()) {
                     result.addSuccess(voucherId);
                 } else {
                     result.addFailure(voucherId, postingResult.getMessage());
                 }
             } catch (Exception e) {
+                // 该张凭证事务已整体回滚，记录失败明细不影响其他凭证
                 result.addFailure(voucherId, e.getMessage());
             }
         }

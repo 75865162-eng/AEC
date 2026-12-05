@@ -1,0 +1,63 @@
+{
+  "time": "2026-12-05T10:41:33.165Z",
+  "base": "http://43.143.28.153:8080",
+  "total": 1,
+  "pass": 1,
+  "failCount": 0,
+  "withClientErrCount": 0,
+  "focus": {
+    "no": 1,
+    "url": "/amazon/sale/listing",
+    "title": "商品分析",
+    "status": 200,
+    "finalUrl": "/amazon/sale/listing",
+    "ok": true,
+    "data": {
+      "rows": 34,
+      "items": 357,
+      "textLen": 4725,
+      "cn": 1181,
+      "digits": 664,
+      "skeleton": false,
+      "snippet": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 店铺 不限 Aecob 站点 不限 美国 加拿大 墨西哥 巴西 欧洲(不含UK) 产品销售状态 产品负责人 未隐藏 ASIN 父ASIN SKU 指数过滤 重置 同步商品 批量同步FBA库存 批量修改负责人 批量修改商品价格 批量修改销售状态 批量同步商"
+    },
+    "fatalJS": false,
+    "pageErrs": [],
+    "consoleErrs": [],
+    "serverErrs": [],
+    "clientErrs": [],
+    "cancelFiltered": 0,
+    "navErr": "",
+    "focus": true,
+    "reasons": []
+  },
+  "results": [
+    {
+      "no": 1,
+      "url": "/amazon/sale/listing",
+      "title": "商品分析",
+      "status": 200,
+      "finalUrl": "/amazon/sale/listing",
+      "ok": true,
+      "data": {
+        "rows": 34,
+        "items": 357,
+        "textLen": 4725,
+        "cn": 1181,
+        "digits": 664,
+        "skeleton": false,
+        "snippet": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 店铺 不限 Aecob 站点 不限 美国 加拿大 墨西哥 巴西 欧洲(不含UK) 产品销售状态 产品负责人 未隐藏 ASIN 父ASIN SKU 指数过滤 重置 同步商品 批量同步FBA库存 批量修改负责人 批量修改商品价格 批量修改销售状态 批量同步商"
+      },
+      "fatalJS": false,
+      "pageErrs": [],
+      "consoleErrs": [],
+      "serverErrs": [],
+      "clientErrs": [],
+      "cancelFiltered": 0,
+      "navErr": "",
+      "focus": true,
+      "reasons": []
+    }
+  ],
+  "failList": []
+}

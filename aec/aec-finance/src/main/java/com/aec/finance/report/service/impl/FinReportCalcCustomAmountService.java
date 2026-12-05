@@ -705,9 +705,12 @@ String priorPeriod = getPriorPeriod(period);
     }
 
     private BigDecimal getWeightedAverageShares(String groupid, String period) {
-        // 发行在外普通股的加权平均数
-        // 需要根据股本变动情况计算
-        return BigDecimal.valueOf(1000000); // 示例值
+        // 发行在外普通股的加权平均数。
+        // 2026-12-05 安全整改：原实现返回硬编码 1000000（示例值），导致每股收益被虚假放大/缩小。
+        // 股本变动台账尚未接入，返回 0 由 calculateBasicEPS 的除零保护给出 0，
+        // 不再以假数字冒充真实财务指标；同时记录警告便于运维识别。
+        log.warn("[财务报告] 加权平均股数未接入股本台账，groupid={}, period={}，每股收益按0处理", groupid, period);
+        return BigDecimal.ZERO;
     }
 
     private BigDecimal getAdjustedNetProfit(String groupid, String period) {

@@ -48,7 +48,7 @@
   </sql>
   
   <insert id="insertBatch" parameterType="java.util.List">
-	  INSERT INTO t_amz_adv_rpt2_sp_product_targets_query (
+	  replace into t_amz_adv_rpt2_sp_product_targets_query (
 	  targetId, campaignId, adGroupId, bydate, profileid, queryid,
 	  impressions, clicks, cost, opttime
 	  )

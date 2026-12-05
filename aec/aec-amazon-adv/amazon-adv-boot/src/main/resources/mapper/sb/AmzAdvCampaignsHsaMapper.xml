@@ -32,7 +32,7 @@
     </select>
  
 	<insert id="insertBatch" parameterType="java.util.List">
-		INSERT INTO t_amz_adv_campaigns_hsa
+		replace into t_amz_adv_campaigns_hsa
 		(campaignId, profileid, portfolioid, name, budgetType, budget, startDate, endDate, state,
 		bidding, brandEntityId, goal, productLocation, tags, costType, smartDefault, opttime)
 		VALUES

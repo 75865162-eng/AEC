@@ -1,5 +1,6 @@
 package com.aec.finance.ledger.service.impl;
 
+import com.aec.common.mvc.BizException;
 import com.aec.common.result.Result;
 import com.aec.finance.api.RemoteERPService;
 import com.aec.finance.ledger.domain.FinSupplierReconcileRecord;
@@ -364,12 +365,15 @@ public class FinSupplierLedgerServiceImpl implements IFinSupplierLedgerService {
     }
 
     /**
-     * 查询未开票订单（用于导出，暂返回空列表）
+     * 查询未开票订单（用于导出）。
+     *
+     * <p>2026-12-05 安全整改：原实现为空方法直接返回空列表，调用方却当成功返回，
+     * 属于"返回成功但业务未完成"。未开票订单查询未实现前明确抛异常，
+     * 杜绝静默返回空结果误导用户。</p>
      */
     @Override
     public List<Map<String, Object>> getUninvoicedOrders(SupplierLedgerQueryDTO query) {
-        // TODO: 实现未开票订单查询
-        return new ArrayList<>();
+        throw new BizException("未开票订单查询功能尚未实现，暂不可用");
     }
 
     /**

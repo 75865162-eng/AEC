@@ -122,52 +122,11 @@ public class FinInventoryLedgerServiceImpl implements IFinInventoryLedgerService
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> batchGenerateVoucher(FinInventoryLedgerDTO dto, String userName) {
-        if (dto.getRecordIds() == null || dto.getRecordIds().isEmpty()) {
-            throw new BizException("请选择需要生成凭证的变动记录");
-        }
-        if (StrUtil.isBlank(dto.getShopid())) {
-            throw new BizException("缺少公司ID参数");
-        }
-
-        // 构建凭证对象
-        Date now = new Date();
-        FinVouchers voucher = new FinVouchers();
-        voucher.setGroupid(dto.getShopid());
-        voucher.setVoucherType("1"); // 普通凭证
-        voucher.setVoucherDate(now);
-        voucher.setDataSource(4); // 单据同步
-        voucher.setPreparerBy(userName);
-        voucher.setCreatedTime(now);
-        voucher.setUpdatedTime(now);
-        voucher.setTotalAmount(BigDecimal.ZERO);
-        voucher.setVoucherStatus(1); // 草稿状态
-
-        // 构建凭证分录
-        List<FinVoucherEntries> entries = new ArrayList<>();
-        long entryNo = 1;
-
-        // 简化实现：生成一张汇总凭证
-        FinVoucherEntries debitEntry = new FinVoucherEntries();
-        debitEntry.setEntryNo(entryNo++);
-        debitEntry.setDebitAmount(BigDecimal.ZERO);
-        debitEntry.setCreditAmount(BigDecimal.ZERO);
-        debitEntry.setSummary("进销存台账-批量生成");
-        entries.add(debitEntry);
-
-        voucher.setEntries(entries);
-
-        // 保存凭证
-        int result = finVouchersService.insertFinVouchers(voucher);
-        Map<String, Object> resultMap = new HashMap<>();
-        if (result > 0) {
-            Long voucherId = voucher.getVoucherId();
-            resultMap.put("successCount", dto.getRecordIds().size());
-            resultMap.put("voucherIds", Arrays.asList(voucherId));
-        } else {
-            resultMap.put("successCount", 0);
-            resultMap.put("voucherIds", new ArrayList<>());
-        }
-        return resultMap;
+        // 2026-12-05 安全整改：原实现生成借贷金额均为 0 的凭证却向调用方报
+        // successCount>0，属于"返回成功但业务未完成"且污染财务凭证数据。
+        // 进销存台账生成凭证的正确借贷科目/金额规则尚未确定，明确抛异常，杜绝假凭证入库。
+        // 待与财务确认分录规则后替换为真实实现。
+        throw new BizException("进销存台账批量生成凭证功能尚未实现，暂不可用");
     }
 
     /**

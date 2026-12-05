@@ -18,7 +18,7 @@
 	</sql>
 	
 	<insert id="insertBatch" parameterType="java.util.List">
-		INSERT INTO t_amz_adv_product_targe_hsa
+		replace into t_amz_adv_product_targe_hsa
 		(targetId, campaignId, adGroupId, expressionType, expression, state, bid, profileid, opttime)
 		VALUES
 		<foreach collection="list" item="adv" index="index" separator=",">

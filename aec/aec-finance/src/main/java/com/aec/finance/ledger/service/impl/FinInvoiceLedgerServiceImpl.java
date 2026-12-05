@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 import com.aec.common.core.utils.poi.ExcelUtil;
+import com.aec.common.mvc.BizException;
 import com.aec.common.result.Result;
 import com.aec.common.user.UserInfo;
 import com.aec.common.user.UserInfoContext;
@@ -124,7 +125,11 @@ public class FinInvoiceLedgerServiceImpl implements IFinInvoiceLedgerService
     }
 
     /**
-     * 从税局API同步发票（暂用mock实现）
+     * 从税局API同步发票。
+     *
+     * <p>2026-12-05 安全整改：原实现用 buildMockInvoiceList 生成 MOCK- 假发票落库并返回成功，
+     * 属于"返回成功但业务未完成 + 污染财务数据"。税局 API 尚未对接，此处明确抛出不可用异常，
+     * 杜绝假数据入库与假成功。待税局 API 对接后替换为真实拉取逻辑。</p>
      *
      * @param params 同步参数
      * @return 同步数量
@@ -133,17 +138,7 @@ public class FinInvoiceLedgerServiceImpl implements IFinInvoiceLedgerService
     @Transactional
     public int syncInvoices(Map<String, Object> params)
     {
-        UserInfo user = UserInfoContext.get();
-        String groupid = user.getCompanyid();
-
-        // TODO: 对接税局API获取发票数据，当前使用mock数据
-        List<FinInvoice> mockList = buildMockInvoiceList(groupid, user.getUserName());
-
-        if (mockList.isEmpty()) {
-            return 0;
-        }
-
-        return finInvoiceLedgerMapper.batchInsertFinInvoice(mockList);
+        throw new BizException("发票同步功能尚未对接税局API，暂不可用");
     }
 
     /**
@@ -680,12 +675,10 @@ public class FinInvoiceLedgerServiceImpl implements IFinInvoiceLedgerService
             return 0;
         }
 
-        UserInfo user = UserInfoContext.get();
-
-        // TODO: 根据发票生成凭证，获取凭证ID，当前暂设为null
-        Long voucherId = null;
-
-        return finInvoiceLedgerMapper.batchUpdatePostingStatus(ids, 1, voucherId, user.getUserName());
+        // 2026-12-05 安全整改：原实现将入账状态置为1（已入账）但 voucherId=null，
+        // 属于"返回成功但业务未完成"（标记已入账却不生成凭证）。凭证生成逻辑未实现前，
+        // 明确抛异常，杜绝虚假入账状态。
+        throw new BizException("发票入账（生成凭证）功能尚未实现，暂不可用");
     }
 
     /**
@@ -755,57 +748,6 @@ public class FinInvoiceLedgerServiceImpl implements IFinInvoiceLedgerService
         List<FinInvoiceDetail> list = new ArrayList<>();
         list.add(detail);
         return finInvoiceDetailMapper.batchInsert(list);
-    }
-
-    /**
-     * 构建mock发票数据
-     */
-    private List<FinInvoice> buildMockInvoiceList(String groupid, String userName)
-    {
-        List<FinInvoice> list = new ArrayList<>();
-        Date now = new Date();
-
-        FinInvoice invoice1 = new FinInvoice();
-        invoice1.setInvoiceNo("MOCK-" + System.currentTimeMillis() + "-001");
-        invoice1.setInvoiceType("增值税专用发票");
-        invoice1.setGroupid(groupid);
-        invoice1.setSellerName("模拟供应商A");
-        invoice1.setSellerTaxNo("91110000MA01XXXXX1");
-        invoice1.setInvoiceDate(now);
-        invoice1.setAmountWithTax(new BigDecimal("11300.00"));
-        invoice1.setAmountWithoutTax(new BigDecimal("10000.00"));
-        invoice1.setTaxAmount(new BigDecimal("1300.00"));
-        invoice1.setCurrency("CNY");
-        invoice1.setExchangeRate(BigDecimal.ONE);
-        invoice1.setStatus("正常");
-        invoice1.setPostingStatus(0);
-        invoice1.setCreatedBy(userName);
-        invoice1.setUpdatedBy(userName);
-        invoice1.setCreatedTime(now);
-        invoice1.setUpdatedTime(now);
-        list.add(invoice1);
-
-        FinInvoice invoice2 = new FinInvoice();
-        invoice2.setInvoiceNo("MOCK-" + System.currentTimeMillis() + "-002");
-        invoice2.setInvoiceType("增值税普通发票");
-        invoice2.setGroupid(groupid);
-        invoice2.setSellerName("模拟供应商B");
-        invoice2.setSellerTaxNo("91110000MA01XXXXX2");
-        invoice2.setInvoiceDate(now);
-        invoice2.setAmountWithTax(new BigDecimal("5650.00"));
-        invoice2.setAmountWithoutTax(new BigDecimal("5000.00"));
-        invoice2.setTaxAmount(new BigDecimal("650.00"));
-        invoice2.setCurrency("CNY");
-        invoice2.setExchangeRate(BigDecimal.ONE);
-        invoice2.setStatus("正常");
-        invoice2.setPostingStatus(0);
-        invoice2.setCreatedBy(userName);
-        invoice2.setUpdatedBy(userName);
-        invoice2.setCreatedTime(now);
-        invoice2.setUpdatedTime(now);
-        list.add(invoice2);
-
-        return list;
     }
 
     /**

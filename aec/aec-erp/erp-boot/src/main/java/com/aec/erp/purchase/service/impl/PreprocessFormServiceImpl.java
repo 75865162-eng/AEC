@@ -76,53 +76,53 @@ public class PreprocessFormServiceImpl extends ServiceImpl<PreprocessFormMapper,
 
     @Override
     public void editRecItem(UserInfo user, PreprocessForm form, PreprocessFormListDTO dto) {
-        //先处理form 看看是否存在run的form
-        if(dto.getTableList()!=null && dto.getTableList().size()>0){
-            for (String id : dto.getTableList()){
-                if(dto.getSelectList().contains(id)){
-                    continue;
+        // 2026-12-05 性能整改：原实现循环内逐条 selectById（N+1 查询）。
+        // 改为先批量查询再逐条更新，查询次数由 N 降为 2；更新仍走单条以保持写入语义等价。
+        List<String> selectList = dto.getSelectList() == null ? Collections.emptyList() : dto.getSelectList();
+        List<String> tableList = dto.getTableList() == null ? Collections.emptyList() : dto.getTableList();
+
+        // 先处理 tableList 中未被选中的：解除其与当前 run 的关联（仅当关联的是本次 runid）
+        if (!tableList.isEmpty()) {
+            List<String> toDetach = new ArrayList<>();
+            for (String id : tableList) {
+                if (!selectList.contains(id)) {
+                    toDetach.add(id);
                 }
-                if(form.getFtype()==0){
-                    PurchaseFormReceive receive = purchaseFormReceiveMapper.selectById(id);
-                    if(receive!=null){
-                        if(receive.getPreprocessingid()==null){
-                            continue;
-                        }
-                        if(receive.getPreprocessingid().equals(dto.getRunid())){
+            }
+            if (!toDetach.isEmpty()) {
+                if (form.getFtype() == 0) {
+                    List<PurchaseFormReceive> list = purchaseFormReceiveMapper.selectBatchIds(toDetach);
+                    for (PurchaseFormReceive receive : list) {
+                        if (receive.getPreprocessingid() != null && receive.getPreprocessingid().equals(dto.getRunid())) {
                             receive.setPreprocessingid(null);
                             purchaseFormReceiveMapper.updateById(receive);
                         }
                     }
-                }else{
-                    AssemblyForm assForm = assemblyFormService.getById(id);
-                    if(assForm!=null){
-                        if(assForm.getCheckInv()==null){
-                            continue;
-                        }
-                        if(assForm.getCheckInv().equals(dto.getRunid())){
+                } else {
+                    List<AssemblyForm> list = assemblyFormService.listByIds(toDetach);
+                    for (AssemblyForm assForm : list) {
+                        if (assForm.getCheckInv() != null && assForm.getCheckInv().equals(dto.getRunid())) {
                             assForm.setCheckInv(null);
                             assemblyFormService.updateById(assForm);
                         }
                     }
                 }
-
             }
         }
-        //再把选上的添加到run
-        if(dto.getSelectList()!=null && dto.getSelectList().size()>0){
-            for (String id : dto.getSelectList()){
-                if(form.getFtype()==0) {
-                    PurchaseFormReceive receive = purchaseFormReceiveMapper.selectById(id);
-                    if (receive != null) {
-                        receive.setPreprocessingid(form.getId());
-                        purchaseFormReceiveMapper.updateById(receive);
-                    }
-                }else{
-                    AssemblyForm assForm = assemblyFormService.getById(id);
-                    if (assForm != null) {
-                        assForm.setCheckInv(form.getId());
-                        assemblyFormService.updateById(assForm);
-                    }
+
+        // 再把选中的添加到当前 run
+        if (!selectList.isEmpty()) {
+            if (form.getFtype() == 0) {
+                List<PurchaseFormReceive> list = purchaseFormReceiveMapper.selectBatchIds(selectList);
+                for (PurchaseFormReceive receive : list) {
+                    receive.setPreprocessingid(form.getId());
+                    purchaseFormReceiveMapper.updateById(receive);
+                }
+            } else {
+                List<AssemblyForm> list = assemblyFormService.listByIds(selectList);
+                for (AssemblyForm assForm : list) {
+                    assForm.setCheckInv(form.getId());
+                    assemblyFormService.updateById(assForm);
                 }
             }
         }

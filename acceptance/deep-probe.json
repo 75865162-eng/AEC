@@ -1,0 +1,64 @@
+[
+  {
+    "page": "/sys/notify",
+    "probe": {
+      "textLen": 155,
+      "full": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 欢迎使用 AEC 系统管理员控制台 系统管理 管理系统配置、菜单权限和定时任务 菜单管理 字典管理 系统任务 公告发布 字段管理 用户管理 管理用户账号、角色权限和客户信息 用户管理 角色管理 客户管理 客户订单 套餐管理 在线客户 开发管理 管理代码生成、API文档和数据迁移 代码生成 文档API 数据迁移",
+      "tables": 0,
+      "rows": 0
+    },
+    "pageErrs": []
+  },
+  {
+    "page": "/amazon/manager",
+    "status": 500,
+    "api": "/amazonadv/api/v1/searchHistory/getSerchHistory?ftype=advcams",
+    "body": "{\"timestamp\":1796467743136,\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"/amazonadv/api/v1/searchHistory/getSerchHistory\"}"
+  },
+  {
+    "page": "/amazon/manager",
+    "status": 500,
+    "api": "/amazonadv/api/v1/advCampaignManager/getCampaignsExt/3185923362548154/SP/ignoreRepeat",
+    "body": "{\"timestamp\":1796467743303,\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"/amazonadv/api/v1/advCampaignManager/getCampaignsExt/3185923362548154/SP/ignoreRepeat\"}"
+  },
+  {
+    "page": "/amazon/manager",
+    "probe": {
+      "textLen": 1302,
+      "full": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 Aecob US 广告活动 广告组合 商品推广 品牌推广 展示推广 开启 0.07 500搜索结果顶部 商品投放ASIN 大词打首页GO!GO!GO! 手动关键词1+商品投放 手动关键词2 自动投放广告0.08 自动投放广告0.09 自动投放广告0.15 portfolios / 广告活动 / 广告组 美国时间 : 2026年12月5日 2:49:06 周六 广告活动 71 广告组 478 商品 5107 全部广告状态 手动及自动 按日 至 昨天 近7天 近30天 重置 筛选器 新建广告活动 批量操作 广告活动 状态 投资组合 分时策略 投放 开始日期 结束日期 预算 动态竞价 曝光量 点击次数 点击率 每次点击费用 花费 广告贡献的销售额 销售数量 销售订单 Acos RoAs 转化率 广告贡献销售额-目标商品 广告贡献销售额-其它商品 广告转化量--目标商品 广告转化量--其它商品 备注 SPM | Sun shade canopy for kayak canoe (1203865) 暂停 - 手动 2024-09-",
+      "tables": 33,
+      "rows": 73
+    },
+    "pageErrs": [
+      "canceled",
+      "canceled",
+      "canceled",
+      "canceled"
+    ]
+  },
+  {
+    "page": "/sys/movedata",
+    "status": 500,
+    "api": "/mdata/api/v1/data/showtask?database=db_admin",
+    "body": "{\"timestamp\":\"2026-12-05T10:49:07.994+00:00\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"/mdata/api/v1/data/showtask\"}"
+  },
+  {
+    "page": "/sys/movedata",
+    "status": 500,
+    "api": "/mdata/api/v1/data/showtask?database=db_admin",
+    "body": "{\"timestamp\":\"2026-12-05T10:49:08.118+00:00\",\"status\":500,\"error\":\"Internal Server Error\",\"path\":\"/mdata/api/v1/data/showtask\"}"
+  },
+  {
+    "page": "/sys/movedata",
+    "probe": {
+      "textLen": 2478,
+      "full": "产品 销售 采购 仓库 发货 广告 账目 财务 设置 系统 首页 备份数据库 迁移表 迁移账期数据 数据库 db_admin 添加到备份任务 名称 行数 备注 数据大小(M) 数据大小(G) t_sys_operationlog 1739 0.39 0 t_sys_query_field 160 0.06 0 t_sys_menu 229 菜单管理 0.06 0 t_sys_channel_salesperson_key 0 0.02 0 t_sys_contact 0 0.02 0 t_sys_customer_discount 0 用户折扣表 0.02 0 t_sys_customer_invoice 0 0.02 0 t_sys_customer_order 0 0.02 0 t_sys_customer_order_refund 0 0.02 0 t_sys_dept 0 0.02 0 t_sys_dict 0 字典类型表 0.02 0 t_sys_dict_item 56 字典数据表 0.02 0 ai_model_settings 0 AI 模型配置（条条ERP迁移补齐） ",
+      "tables": 6,
+      "rows": 87
+    },
+    "pageErrs": [
+      "Request failed with status code 500",
+      "Request failed with status code 500"
+    ]
+  }
+]

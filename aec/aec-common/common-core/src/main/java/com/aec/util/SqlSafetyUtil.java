@@ -25,12 +25,18 @@ public final class SqlSafetyUtil {
     private static final Pattern SAFE_CHARS = Pattern.compile(
             "^[a-zA-Z0-9_\\u4e00-\\u9fa5\\s.,><=%\\-()+*/]+$");
 
-    /** 禁止的 SQL 关键字与注入片段（不区分大小写）。 */
+    /**
+     * 禁止的 SQL 关键字与注入片段（不区分大小写）。
+     * 注意：字母关键字一律用 \\b 单词边界包裹，避免误伤合法动态列名——
+     * 例如 fromDate / createTime / selected / ordermonth 等字段曾因裸子串匹配被误判为注入。
+     * 符号类（-- /* ; ' " `）与函数形态（sleep( 等）保持原样，不影响真实注入拦截。
+     */
     private static final Pattern DANGEROUS = Pattern.compile(
-            "(?i)(union|select|insert|delete|drop|truncate|alter|create|into|from|where|"
-                    + "group\\s+by|order\\s+by|having|exec|execute|declare|cast|convert|"
-                    + "information_schema|sleep\\s*\\(|benchmark\\s*\\(|load_file|outfile|"
-                    + "dumpfile|extractvalue|updatexml|grant|revoke|--|/\\*|\\*/|;|'|\\\"|`|\\bor\\b)");
+            "(?i)(\\bunion\\b|\\bselect\\b|\\binsert\\b|\\bdelete\\b|\\bdrop\\b|\\btruncate\\b|\\balter\\b|\\bcreate\\b|"
+                    + "\\binto\\b|\\bfrom\\b|\\bwhere\\b|\\bgroup\\s+by\\b|\\border\\s+by\\b|\\bhaving\\b|\\bexec\\b|\\bexecute\\b|"
+                    + "\\bdeclare\\b|\\bcast\\b|\\bconvert\\b|\\binformation_schema\\b|\\bsleep\\s*\\(|\\bbenchmark\\s*\\(|"
+                    + "\\bload_file\\b|\\boutfile\\b|\\bdumpfile\\b|\\bextractvalue\\b|\\bupdatexml\\b|\\bgrant\\b|\\brevoke\\b|"
+                    + "--|/\\*|\\*/|;|'|\\\"|`|\\bor\\b)");
 
     /** 动态片段最大长度，防止超长构造。 */
     private static final int MAX_LENGTH = 2000;

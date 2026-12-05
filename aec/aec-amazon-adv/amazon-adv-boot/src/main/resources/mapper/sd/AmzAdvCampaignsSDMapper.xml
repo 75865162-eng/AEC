@@ -17,7 +17,7 @@
     campaignId, profileid, name, tactic, budgetType, budget, startDate, endDate, state, opttime
   </sql>
 	<insert id="insertBatch" parameterType="java.util.List">
-		INSERT INTO t_amz_adv_campaigns_sd
+		replace into t_amz_adv_campaigns_sd
 		(campaignId, profileid, name, tactic, budgetType, budget, startDate, endDate, state, opttime, costtype, portfolioId)
 		VALUES
 		<foreach collection="list" item="adv" index="index" separator=",">

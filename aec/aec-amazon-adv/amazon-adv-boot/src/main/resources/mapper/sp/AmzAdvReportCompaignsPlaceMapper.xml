@@ -50,7 +50,7 @@
 </sql>
 
 	<insert id="insertBatch" parameterType="java.util.List">
-		INSERT INTO t_amz_adv_rpt2_sp_compaigns_place (
+		replace into t_amz_adv_rpt2_sp_compaigns_place (
 		campaignId, bydate, profileid, campaignBudget, placementid,
 		impressions, clicks, cost, opttime
 		)

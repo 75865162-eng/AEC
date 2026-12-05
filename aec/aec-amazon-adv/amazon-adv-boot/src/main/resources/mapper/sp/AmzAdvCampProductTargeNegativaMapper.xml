@@ -16,7 +16,7 @@
     opttime
   </sql>
  <insert id="insertBatch"   parameterType="java.util.List">
-	 INSERT INTO t_amz_adv_product_targe_negativa
+	 replace into t_amz_adv_product_targe_negativa
 	 (targetId, adGroupId,campaignId, expressionType, expression, state, profileid, opttime)
 	 VALUES
 	 <foreach collection="list" item="adv" index="index" separator=",">

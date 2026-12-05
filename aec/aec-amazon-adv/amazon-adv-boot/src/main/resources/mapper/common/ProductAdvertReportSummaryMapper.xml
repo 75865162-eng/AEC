@@ -27,7 +27,7 @@
     spend, cpc, acos, RoAS, orders, units, spc, totalsales,ctype
   </sql>
     <insert id="insertBatch" parameterType="com.aec.amazon.adv.common.pojo.ProductAdvertReportSummary" >
-    insert into t_amz_advert_report_summary 
+    replace into t_amz_advert_report_summary 
     (sellerid, marketplaceid, sku, 
       bydate, id, asin, clicks, 
       impressions, ctr, currency, 

@@ -1,0 +1,25 @@
+# AI 鉴权：2026-12-05 安全整改
+# 与 aec-admin 完全同构：通过 spring.config.import 显式导入 Nacos aec-common，
+# 拿到 spring.redis.*（login_tokens: 校验依赖 Redis）。optional 保证 Nacos 短暂不可用时仍可启动。
+# 数据源仍由 ai.persistence=jdbc + JdbcAutoConfiguration 装配（连 db_ai），
+# aec-common 中的 spring.datasource.* 因 application.yml 排除 DataSourceAutoConfiguration 而不生效。
+spring:
+  application:
+    name: aec-ai
+  config:
+    import:
+      - optional:nacos:aec-common?refresh=true
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: ${NACOS_NAMESPACE:prod}
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:nacos}
+        ip: ${NACOS_IP:127.0.0.1}
+      config:
+        server-addr: ${spring.cloud.nacos.discovery.server-addr}
+        file-extension: yaml
+        namespace: ${NACOS_NAMESPACE:prod}
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:nacos}

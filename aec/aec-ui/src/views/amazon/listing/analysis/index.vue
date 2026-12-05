@@ -33,13 +33,41 @@
 	<div class="left-content el-white-bg ">
 		<div class="con-header">
 		<h4>SKU列表</h4>
+		<el-dropdown trigger="click" >
+			<el-button link class="sort-btn" title="排序">
+				<SortOne theme="outline" size="16" :strokeWidth="3"/>
+			</el-button>
+			<template #dropdown>
+				<ul class="sortdropdowntitle">
+					<li class="font-extraSmall">排序依据</li>
+				</ul>
+				<div class="sort-scroll">
+					<ul class="sortdropdown">
+						<li v-for="item in rankData" @click="rankChange(item.value)" :class="{r_active:currentRank==item.value}">{{item.name}}</li>
+					</ul>
+				</div>
+				<ul class="sortdropdowntitle">
+					<li class="font-extraSmall">排序顺序</li>
+				</ul>
+				<ul class="sortdropdown">
+					<li v-for="item in soltData" @click="soltChange(item.value)" :class="{r_active:currentSolt==item.value}">{{item.name}}</li>
+				</ul>
+			</template>
+		</el-dropdown>
 		</div>
 		 <el-scrollbar style="height:calc(100vh - 280px)">
 			 <div  >
 			<ul class="sku-list" v-infinite-scroll="load">
-			 <li class="pointer" v-for="item in tableData" @click="selectSku(item)" :class="{'active':item.active}">{{item.sku}}
+			 <li class="pointer sku-item" v-for="item in tableData" @click="selectSku(item)" :class="{'active':item.active}">
+			 <div class="sku-img">
+				 <img v-if="item.image" :src="item.image" class="sku-thumb" />
+				 <img v-else :src="$require('empty/noimage40.png')" class="sku-thumb" />
+			 </div>
+			 <div class="sku-info">
+			 <div class="sku-code">{{item.sku}}</div>
 			 <div class="font-extraSmall">ASIN：{{item.asin}}</div>
 			 <div v-if="showmarket" class="font-extraSmall">{{item.groupname}}-{{item.marketname}}</div>
+			 </div>
 			 </li>	
 			</ul>
 			</div>
@@ -66,7 +94,7 @@
 	export default{ name:"趋势分析" };
 </script>
 <script setup>
-	import {Help} from '@icon-park/vue-next';
+	import {Help,SortOne} from '@icon-park/vue-next';
 	import {Search,ArrowDown,} from '@element-plus/icons-vue';
 	import DataDeatils from"./components/data_deatils.vue"
 	import Group from '@/components/header/group.vue';
@@ -80,17 +108,28 @@
 		tableData:[],
 		total:10,
 		showmarket:false,
+		currentRank:'',
+		currentSolt:'desc',
 		queryParams:{
 		pagesize:10,
 		currentpage:1,
 		ftype:'sku',
-		search:''
+		search:'',
+		sort:'',
+		order:'desc'
 	}
 	})
 	const groupid = router.currentRoute.value.query.groupid;
 	const marketplaceid = router.currentRoute.value.query.marketplaceid;
 	const sku = router.currentRoute.value.query.sku;
-	let {tableData,total,queryParams,showmarket} =toRefs(state);
+	let rankData=reactive([
+		{name:'销量',value:'sumweek'},
+		{name:'点击率',value:'advctr'},
+		{name:'转化率',value:'sessionrate'},
+		{name:'毛利润',value:'profits'},
+	]);
+	let soltData=reactive([{name:'从高到低',value:'desc'},{name:'从低到高',value:'asc'}]);
+	let {tableData,total,queryParams,showmarket,currentRank,currentSolt} =toRefs(state);
 	let load = () => {
 	  console.log("滚动加载数据方法")
 	}
@@ -102,6 +141,22 @@
 			groupRef.value.init(null,null);
 		}
 	})
+	//排序依据
+	function rankChange(val){
+		state.currentRank=val;
+		state.queryParams.sort=val;
+		state.queryParams.order=state.currentSolt;
+		state.queryParams.currentpage=1;
+		handleQuery();
+	}
+	//排序顺序
+	function soltChange(val){
+		state.currentSolt=val;
+		state.queryParams.sort=state.currentRank;
+		state.queryParams.order=val;
+		state.queryParams.currentpage=1;
+		handleQuery();
+	}
 	function selectSku(row){
 		state.tableData.forEach((item)=>{
 			item.active = false;
@@ -136,17 +191,48 @@
 		display: flex;
 	}
 	.con-header{
-		margin:16px 24px; 
+		margin:16px 24px;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
 	}
 	.con-header h4{
 		margin-top:16px;
 	}
+	.con-header .sort-btn{
+		padding:4px;
+		height:auto;
+		color:var(--el-text-color-regular);
+	}
 	.sku-list li{
-		padding:16px 16px 16px 24px;
+		padding:12px 16px 12px 24px;
 	}
 	.sku-list li.active{
 		background-color: var(--el-bg-color);
 		border-left:3px solid var(--el-color-primary)
+	}
+	.sku-item{
+		display: flex;
+		align-items: flex-start;
+	}
+	.sku-img{
+		flex: 0 0 auto;
+		width: 40px;
+		height: 40px;
+		margin-right: 8px;
+	}
+	.sku-thumb{
+		width: 40px;
+		height: 40px;
+		display: block;
+		object-fit: cover;
+	}
+	.sku-info{
+		flex: 1;
+		min-width: 0;
+	}
+	.sku-code{
+		color: var(--el-text-color-primary);
 	}
   .right-content{
 	  flex:1;
@@ -155,6 +241,27 @@
 	   height:calc(100vh - 108px); 
   }
   .left-content{
-	  width: 200px;
+	  width: 260px;
   }
+</style>
+
+<style>
+	/* 排序下拉内容渲染在 body，需全局样式 */
+	.sortdropdowntitle li{
+		padding:5px;
+		border-bottom:solid 1px #dedede;
+	}
+	.sortdropdown li{
+		padding:10px 16px;
+		cursor: pointer;
+	}
+	.sortdropdown li:hover,
+	.sortdropdown li.r_active{
+		background-color: var(--el-dropdown-menuItem-hover-fill);
+		color: var(--el-dropdown-menuItem-hover-color);
+	}
+	.sort-scroll{
+		max-height:240px;
+		overflow-y:auto;
+	}
 </style>

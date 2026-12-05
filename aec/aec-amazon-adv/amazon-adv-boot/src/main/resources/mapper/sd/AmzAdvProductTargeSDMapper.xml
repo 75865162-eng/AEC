@@ -15,7 +15,7 @@
     targetId, adGroupId, profileid, expressionType, expression, state, bid, opttime
   </sql>
  	<insert id="insertBatch" parameterType="java.util.List">
-		INSERT INTO t_amz_adv_product_targe_sd
+		replace into t_amz_adv_product_targe_sd
 		(targetId, adGroupId, profileid, expressionType, expression, state, bid, opttime)
 		VALUES
 		<foreach collection="list" item="adv" index="index" separator=",">

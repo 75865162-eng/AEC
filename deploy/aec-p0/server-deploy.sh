@@ -184,11 +184,14 @@ stage_done verify
 # 目标：只把「内容变化的文件」写到新版本目录，未变文件与旧版本共享 inode（零字节复制）。
 # 做法：
 #   1) 旧版本目录 cp -al 硬链接继承到 $NEW（只建目录项，不复制字节，瞬时完成）；
-#   2) rsync --checksum 用本次 bundle 覆盖 $NEW：按内容比对，仅变化文件写新内容
-#      （自动断开硬链接，copy-on-write，绝不污染旧版本）；--delete 删除 bundle 中已不存在的文件
+#   2) rsync -aH --checksum 用本次 bundle 覆盖 $NEW：按内容比对，仅变化文件写新内容
+#      （自动断开与旧版本的硬链接，copy-on-write，绝不污染旧版本）；--delete 删除 bundle 中已不存在的文件
 #      （前端 Vite hash 文件名更新时，旧 hash 资源必须删除）。
+#      -H/--hard-links：保留 bundle 内部 app-libs/.pool/<sha>.jar 与各服务 lib 目录之间的硬链接
+#      （瘦 jar 去重方案，实测 cp -al 继承 + rsync -aH --delete 组合下硬链接关系保留且不污染旧版本；
+#       不加 -H 会导致落盘后硬链接断开、磁盘占用回涨到 1.3G）。
 # 语义与原来的 `cp -a bundle/. $NEW/` 完全等价（已本地逐文件 diff 验证），
-# 但 1.6G 的 fat jar 未变更时不再逐字节复制，落盘成本从 O(全量) 降为 O(差异)。
+# 但未变更文件不再逐字节复制，落盘成本从 O(全量) 降为 O(差异)。
 # 版本目录 + current 软链 + 回滚链保持不变，安全性不降级。
 log "[stage] 写入 $NEW（增量落盘）"
 OLD_TARGET=""
@@ -196,7 +199,7 @@ OLD_TARGET=""
 rm -rf "$NEW"; mkdir -p "$NEW"
 if [ -n "$OLD_TARGET" ] && [ -d "$OLD_TARGET" ] && command -v rsync >/dev/null 2>&1; then
   cp -al "$OLD_TARGET"/. "$NEW"/ 2>/dev/null || true
-  rsync -a --checksum --delete "$BUNDLE"/ "$NEW"/ \
+  rsync -aH --checksum --delete "$BUNDLE"/ "$NEW"/ \
     || { FAIL_REASON="增量落盘失败（rsync 差异覆盖）"; log "$FAIL_REASON" >&2; exit 1; }
   # 统计增量效果： bundle 内文件总数 / 相对旧版本真正写入的文件数。
   TOTAL_FILES=$(cd "$BUNDLE" && find . -type f ! -name '.*' | wc -l)
@@ -422,7 +425,7 @@ if [ "$ok" -eq 1 ]; then
   if [ "$admin_ready" -ne 1 ]; then
     log "[health] 错误：admin 未在 300s 内于 ${NACOS_NS} namespace 注册健康实例，输出诊断：" >&2
     log "[health] admin 进程: $(systemctl is-active aec-admin 2>/dev/null) / pid=$(systemctl show -p MainPID --value aec-admin 2>/dev/null)" >&2
-    log "[health] admin jar: $(readlink -f "$CURRENT/jars/admin-boot.jar" 2>/dev/null)" >&2
+    log "[health] admin 入口: $(readlink -f "$CURRENT/jars/admin-boot.jar" 2>/dev/null || echo "$CURRENT/app-classes/admin")$([ -f "$CURRENT/start-map.json" ] && echo ' (thin-jar/-cp 模式)')" >&2
     log "[health] admin 日志尾: $(tail -3 "$LOG_DIR/releases/$(basename "$(readlink -f "$CURRENT" 2>/dev/null)" 2>/dev/null)/admin.err.log" 2>/dev/null | tr '\n' ' ')" >&2
   fi
 fi

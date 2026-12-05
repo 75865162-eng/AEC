@@ -6,6 +6,7 @@ import com.aec.common.core.web.domain.Result;
 import com.aec.common.core.web.page.TableDataInfo;
 import com.aec.common.user.UserInfo;
 import com.aec.common.user.UserInfoContext;
+import com.aec.util.GroupAccessUtil;
 import com.aec.finance.setting.service.IFinAccountingSubjectsService;
 import com.aec.finance.util.QueryParamUtil;
 import com.aec.finance.voucher.domain.FinVouchers;
@@ -39,6 +40,10 @@ public class FinVouchersController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(FinVoucherDTO dto)
     {
+        // 越权校验：查询条件中的 groupid 必须为用户可见租户
+        if (dto.getGroupid() != null && !dto.getGroupid().isEmpty()) {
+            GroupAccessUtil.requireGroupAccess(UserInfoContext.get(), dto.getGroupid());
+        }
         startPage();
         handlerDatePeriod(dto);
         List<FinVouchers> list = finVouchersService.selectFinVouchersList(dto);
@@ -64,6 +69,9 @@ public class FinVouchersController extends BaseController
     @PostMapping(value = "/nextVoucherNo")
     public Result selectNextVoucherNo(@RequestBody FinVouchers finVouchers)
     {
+        if (finVouchers.getGroupid() != null) {
+            GroupAccessUtil.requireGroupAccess(UserInfoContext.get(), finVouchers.getGroupid());
+        }
         return success(finVouchersService.selectNextVoucherNo(finVouchers));
     }
 
@@ -73,6 +81,7 @@ public class FinVouchersController extends BaseController
     @GetMapping(value = "/{voucherId}")
     public Result getInfo(@PathVariable("voucherId") Long voucherId)
     {
+        checkVoucherAccess(voucherId);
         return success(finVouchersService.selectFinVouchersByVoucherId(voucherId));
     }
 
@@ -83,6 +92,8 @@ public class FinVouchersController extends BaseController
     public Result add(@RequestBody FinVouchers finVouchers)
     {
         UserInfo userinfo = UserInfoContext.get();
+        // 越权校验：新增凭证的 groupid 必须为用户可见租户
+        GroupAccessUtil.requireGroupAccess(userinfo, finVouchers.getGroupid());
         finVouchers.setPreparerBy(userinfo.getUserName());
         if (finVouchers.getDataSource() == null) {
             finVouchers.setDataSource(1); // 默认手动录入
@@ -93,6 +104,11 @@ public class FinVouchersController extends BaseController
     @PostMapping("/files")
     public Result filesUpdate(@RequestBody FinVouchers finVouchers)
     {
+        if (finVouchers.getVoucherId() != null) {
+            checkVoucherAccess(finVouchers.getVoucherId());
+        } else {
+            GroupAccessUtil.requireGroupAccess(UserInfoContext.get(), finVouchers.getGroupid());
+        }
         return toResult(finVouchersService.filesFinVouchers(finVouchers));
     }
 
@@ -102,6 +118,11 @@ public class FinVouchersController extends BaseController
     @PutMapping
     public Result edit(@RequestBody FinVouchers finVouchers)
     {
+        if (finVouchers.getVoucherId() != null) {
+            checkVoucherAccess(finVouchers.getVoucherId());
+        } else {
+            GroupAccessUtil.requireGroupAccess(UserInfoContext.get(), finVouchers.getGroupid());
+        }
         return toResult(finVouchersService.updateFinVouchers(finVouchers));
     }
 
@@ -111,8 +132,31 @@ public class FinVouchersController extends BaseController
     @DeleteMapping("/{voucherIds}")
     public Result remove(@PathVariable Long[] voucherIds)
     {
+        checkVoucherAccess(voucherIds);
         return toResult(finVouchersService.deleteFinVouchersByVoucherIds(voucherIds));
     }
+    /**
+     * 越权校验（2026-12-05 安全整改）：按凭证主键查数据库真实归属 groupid，
+     * 校验是否在当前登录用户可见的租户范围内。凡按主键 get/edit/delete/approve/pass 均调用。
+     * 使用数据库真实 groupid 而非前端传参，避免篡改。
+     */
+    private void checkVoucherAccess(Long... voucherIds) {
+        if (voucherIds == null || voucherIds.length == 0) {
+            return;
+        }
+        UserInfo user = UserInfoContext.get();
+        for (Long voucherId : voucherIds) {
+            if (voucherId == null) {
+                continue;
+            }
+            FinVouchers v = finVouchersService.selectFinVouchersByVoucherId(voucherId);
+            if (v == null) {
+                continue; // 记录不存在交由后续业务处理返回
+            }
+            GroupAccessUtil.requireGroupAccess(user, v.getGroupid());
+        }
+    }
+
     private  void handlerDatePeriod(FinVoucherDTO finVoucherEntries){
         if(finVoucherEntries.getVoucherId()!=null){
             return;
@@ -132,6 +176,7 @@ public class FinVouchersController extends BaseController
     public Result approve(@RequestBody List<Long> finVoucherIds)
     {
         if (finVoucherIds != null && finVoucherIds.size() > 0) {
+            checkVoucherAccess(finVoucherIds.toArray(new Long[0]));
             int result = finVouchersService.approveFinVouchers(finVoucherIds);
             return success(result);
         } else {
@@ -147,6 +192,7 @@ public class FinVouchersController extends BaseController
     @PostMapping("/passVouchers")
     public Result passVouchers(@RequestBody List<Long> finVoucherIds) {
         if (finVoucherIds != null && finVoucherIds.size() > 0) {
+            checkVoucherAccess(finVoucherIds.toArray(new Long[0]));
             BatchPostingResult result = finVouchersService.batchPostVouchers(finVoucherIds);
             if(result.getFailureVouchers().size()==0){
                 return success(result);
