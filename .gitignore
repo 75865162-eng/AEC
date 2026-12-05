@@ -34,3 +34,6 @@ outputs/release-artifacts/
 
 # 本地保存的长期记忆文档（含明文凭据，禁止入库）
 docs/memory/
+
+# Playwright 生产逐页验收证据（含 node_modules 与生产登录脚本，仅本地交付不入库）
+outputs/aec-final-acceptance/

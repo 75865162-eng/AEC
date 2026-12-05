@@ -50,7 +50,7 @@ start_jar() {
     done
   fi
   # 9>&- 关闭从 server-deploy.sh 继承的部署锁 fd，防止 java 长期持有导致下次部署互斥失败
-  nohup "$JAVA_HOME/bin/java" -Xmx480m -XX:+UseSerialGC -XX:MaxMetaspaceSize=180m \
+  nohup "$JAVA_HOME/bin/java" --add-opens java.base/java.lang=ALL-UNNAMED -Xmx480m -XX:+UseSerialGC -XX:MaxMetaspaceSize=180m \
     -Dspring.profiles.active=dev -DNACOS_SERVER_ADDR=127.0.0.1:8848 "-Daec.instance=$name" \
     -jar "$jar" "$@" 9>&- > "/tmp/aec-p0-logs/$name.log" 2>&1 &
   echo "START $name pid=$!"
