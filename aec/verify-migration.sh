@@ -3,7 +3,7 @@
 # 用法: bash verify-migration.sh [compile|test|smoke|all]
 set -euo pipefail
 
-export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export PATH="$JAVA_HOME/bin:$PATH"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -13,14 +13,14 @@ log() { echo ">>> $*"; }
 
 do_compile() {
   log "全量编译 aec-ai + aec-erp/erp-boot"
-  mvn -q -pl aec-ai,aec-erp/erp-boot -am package -DskipTests -Djava.version=11
+  mvn -q -pl aec-ai,aec-erp/erp-boot -am package -DskipTests -Djava.version=17
   log "编译产物:"
   find aec-ai/target aec-erp/erp-boot/target -maxdepth 1 -name '*.jar' 2>/dev/null
 }
 
 do_test() {
   log "运行全部单元测试"
-  mvn -q -pl aec-ai,aec-erp/erp-boot -am test -Djava.version=11
+  mvn -q -pl aec-ai,aec-erp/erp-boot -am test -Djava.version=17
   log "测试结果汇总:"
   grep -h 'testsuite ' aec-ai/target/surefire-reports/*.xml 2>/dev/null \
     | sed -E 's/.*name="([^"]+)" time="[^"]*" tests="([0-9]+)" errors="([0-9]+)" skipped="([0-9]+)" failures="([0-9]+)".*/\1: tests=\2 errors=\3 failures=\5/' || true

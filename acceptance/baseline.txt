@@ -1,0 +1,22 @@
+验收基线（云电脑独立验收）
+Commit: 04cbb311c384caf19c075b4f11686cbfb06d369e
+源码升级: JDK17 / Spring Boot 3.3.9 / Spring Cloud 2023.0.5 / MyBatis-Plus 3.5.7
+分支: acceptance-04cbb311（独立于 main）
+验收环境: 云端沙箱 Ubuntu 24.04 / JDK17 / Maven 3.9.12 / Node 22 / Docker 27.5.1
+测试依赖: Docker MySQL8 / Redis7 / Nacos 2.2.3（独立容器）
+
+== 环境限制（2026-12-04 实测，如实记录）==
+- DockerHub / registry.docker-cn / USTC / 163 镜像源：全部 TLS timeout / 502
+- apt 源为空，无法 apt install mysql/redis/nacos
+- 结论：独立 MySQL/Redis/Nacos 容器无法搭建（网络出口限制）
+- 替代：云电脑离线编译(OK) + 生产端口只读可达(8080/8848/3306/6379) + Playwright只读验收
+- pip 腾讯镜像可用：pymysql/redis 客户端已装
+- 无法在独立环境验证的写操作/事务测试 → 标记为"未验证"，不冒充通过
+
+== 生产现状（验收基线，如实记录）==
+- current = 04cbb311（ui档部署，复用干净jar）
+- web=200 / login=200；9 服务 active
+- finance = 重启循环 P0 阻断：Failed to determine suitable jdbc url
+  根因：aec-finance Nacos配置用 spring.datasource.dynamic.datasource.master.url，
+        Boot3 + druid-spring-boot-starter 1.2.23 需顶层 spring.datasource.url
+- nginx mount源固定在 ab7eb9aa8d6c（已加cleanup白名单保护，下次部署不复发）

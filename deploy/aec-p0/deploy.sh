@@ -36,8 +36,8 @@ step_start() {
       --data-urlencode "dataId=$id" --data-urlencode "group=DEFAULT_GROUP" \
       --data-urlencode "type=yaml" --data-urlencode "content@/tmp/nacos-$id.yaml"
   done
-  echo "== 4/4 启动后端 gateway/admin/erp + aec-ai（JDK11）=="
-  export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+  echo "== 4/4 启动后端 gateway/admin/erp + aec-ai（JDK17）=="
+  export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
   mkdir -p /tmp/aec-p0-logs
   for spec in "gateway:$WM/aec-gateway/target/aec-gateway.jar" \
               "admin:$WM/aec-admin/admin-boot/target/admin-boot.jar" \

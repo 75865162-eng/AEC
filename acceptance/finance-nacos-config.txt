@@ -1,0 +1,82 @@
+===COMMON===
+redis.host: 127.0.0.1
+redis.password: 123456
+redis.port: 16379
+mysql.host: 127.0.0.1
+mysql.port: 13306
+mysql.username: root
+mysql.password: 123456
+spring.datasource.type: com.alibaba.druid.pool.DruidDataSource
+spring.datasource.jdbc-url: 'jdbc:mysql://${mysql.host}:${mysql.port}/db_admin?allowMultiQueries=true&useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai'
+spring.datasource.username: '${mysql.username}'
+spring.datasource.password: '${mysql.password}'
+spring.datasource.driver-class-name: com.mysql.cj.jdbc.Driver
+spring.redis.database: 0
+spring.redis.host: '${redis.host}'
+spring.redis.port: '${redis.port}'
+spring.redis.password: '${redis.password}'
+spring.data.redis.database: 0
+spring.data.redis.host: 127.0.0.1
+spring.data.redis.port: 16379
+spring.data.redis.password: 123456
+===FINANCE===
+spring:
+  datasource:
+    dynamic:
+      datasource:
+          # 主库数据源
+          master:
+            driver-class-name: com.mysql.cj.jdbc.Driver
+            url: jdbc:mysql://${mysql.host}:${mysql.port}/db_finance?allowMultiQueries=true&useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai&connectTimeout=60000&socketTimeout=60000&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true
+            username: ${mysql.username}
+            password: ${mysql.password}
+          # 从库数据源
+          # slave:
+            # username:
+            # password:
+            # url:
+            # driver-class-name:
+  servlet:
+      multipart:
+            max-file-size: 10MB
+            max-request-size: 100MB
+  cloud:
+    loadbalancer:
+      ribbon:
+        enabled: false
+      nacos:
+        enabled: true
+mybatis:
+    # 搜索指定包别名
+    typeAliasesPackage: com.aec.finance
+    # 配置mapper的扫描，找到所有的mapper.xml映射文件
+    mapperLocations: classpath:mapper/**/*.xml
+feign:
+  client:
+    config:
+      default:
+        connectTimeout: 10000
+        readTimeout: 600000
+db:
+  otherTables:
+    - db_erp.t_erp_purchase_form
+    - db_erp.t_erp_purchase_form_entry
+    - db_erp.t_erp_purchase_form_payment
+    - db_erp.t_erp_fin_account
+    - db_erp.t_erp_fin_project
+    - db_erp.t_erp_customer
+# springdoc配置
+springdoc:
+  gatewayUrl: http://localhost:8080/${spring.application.name}
+  api-docs:
+    # 是否开启接口文档
+    enabled: true
+  info:
+    # 标题
+    title: 财务模块接口文档
+    # 描述
+    description: 财务模块接口描述
+    # 作者信息
+    contact:
+      name: aec
+      url: https://aecob.com

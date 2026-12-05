@@ -61,6 +61,14 @@ if id -u aec >/dev/null 2>&1; then
     mkdir -p "/logs/aec-$svc" 2>/dev/null || true
     chown -R aec:aec "/logs/aec-$svc" 2>/dev/null || true
     chmod -R 775 "/logs/aec-$svc" 2>/dev/null || true
+    # 【2026-12-04 修复】gen/finance 的 logback.xml 用相对路径 logs/aec-<svc>，
+    # 基于 WorkingDirectory=$CURRENT/jars 解析为 $CURRENT/jars/logs/aec-<svc>/。
+    # 该目录在新版本 jar 目录里不存在会导致 logback FileAppender 启动失败 →
+    # 服务 auto-restart 循环 → 相关 API 503（本次实测 gen/finance 各重启 55+ 次）。
+    # 每个新版本部署时按服务幂等预建并授权，根治此问题。
+    mkdir -p "$CURRENT/jars/logs/aec-$svc" 2>/dev/null || true
+    chown -R aec:aec "$CURRENT/jars/logs/aec-$svc" 2>/dev/null || true
+    chmod -R 775 "$CURRENT/jars/logs/aec-$svc" 2>/dev/null || true
   done
   [ -d "$CURRENT/jars/logs" ] && chown -R aec:aec "$CURRENT/jars/logs" 2>/dev/null || true
   [ -d /data/aec-files ] && chown -R aec:aec /data/aec-files 2>/dev/null && chmod -R 775 /data/aec-files 2>/dev/null || true
@@ -133,5 +141,8 @@ done
 
 systemctl daemon-reload
 echo "[systemd] daemon-reload 完成"
-echo "[systemd] 启用开机自启（按需）:"
-echo "  systemctl enable aec-gateway aec-admin aec-erp aec-amazon aec-amazon-adv aec-finance aec-data aec-gen aec-quote aec-ai"
+# 【2026-12-05 修复】此前仅 echo 出 enable 命令文本并未真正执行，导致 10 服务
+# 长期 enabled=disabled（开机不自启）。改为实际执行（幂等，仅建 wants/ 软链，不改运行态）。
+echo "[systemd] 启用开机自启:"
+systemctl enable aec-gateway aec-admin aec-erp aec-amazon aec-amazon-adv aec-finance aec-data aec-gen aec-quote aec-ai 2>&1 \
+  || echo "[systemd] 警告：systemctl enable 未全部成功（需人工核查）"

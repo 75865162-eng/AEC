@@ -1,0 +1,1376 @@
+{
+  "time": "2026-12-03T21:18:55.443Z",
+  "total": 134,
+  "badCount": 82,
+  "results": [
+    {
+      "url": "/erp/product/localproduct",
+      "status": "HTTP200",
+      "textLen": 126,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/baseinfo/brand",
+      "status": "HTTP200",
+      "textLen": 77,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/tags",
+      "status": "HTTP200",
+      "textLen": 50,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/baseinfo/category",
+      "status": "HTTP200",
+      "textLen": 77,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/material/consumable",
+      "status": "HTTP200",
+      "textLen": 150,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/fileuser",
+      "status": "HTTP200",
+      "textLen": 55,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/material/package",
+      "status": "HTTP200",
+      "textLen": 96,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/listing/relation",
+      "status": "HTTP200",
+      "textLen": 1544,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/notepad",
+      "status": "HTTP200",
+      "textLen": 52,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/ai/research",
+      "status": "HTTP200",
+      "textLen": 133,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/deepseek",
+      "status": "HTTP200",
+      "textLen": 114,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/ai/skills",
+      "status": "HTTP200",
+      "textLen": 98,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/ai/sellfox",
+      "status": "HTTP200",
+      "textLen": 129,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/ai/history",
+      "status": "HTTP200",
+      "textLen": 72,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/ai/settings",
+      "status": "HTTP200",
+      "textLen": 289,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/ai/mcp",
+      "status": "HTTP200",
+      "textLen": 565,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/sale/listing",
+      "status": "HTTP200",
+      "textLen": 165,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/sales/report",
+      "status": "HTTP200",
+      "textLen": 197,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/ai/chat",
+      "status": "HTTP200",
+      "textLen": 513,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/listing/analysis",
+      "status": "HTTP200",
+      "textLen": 556,
+      "jsErrs": [
+        "Request failed with status code 400"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/sales/details",
+      "status": "HTTP200",
+      "textLen": 482,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/sales/forecast",
+      "status": "HTTP200",
+      "textLen": 2006,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/listing/catalog",
+      "status": "HTTP200",
+      "textLen": 61,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/report/performance",
+      "status": "HTTP200",
+      "textLen": 440,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/sale/order/list",
+      "status": "HTTP200",
+      "textLen": 590,
+      "jsErrs": [
+        "Request failed with status code 400"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/sale/order/refund",
+      "status": "HTTP200",
+      "textLen": 1016,
+      "jsErrs": [
+        "Request failed with status code 400"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/sale/order/today",
+      "status": "HTTP200",
+      "textLen": 713,
+      "jsErrs": [
+        "Request failed with status code 400"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/sale/order/remove",
+      "status": "HTTP200",
+      "textLen": 93,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/sale/order/fulfillment",
+      "status": "HTTP200",
+      "textLen": 563,
+      "jsErrs": [
+        "Request failed with status code 400"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/report/fbafee",
+      "status": "HTTP200",
+      "textLen": 197,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/report/pageview",
+      "status": "HTTP200",
+      "textLen": 568,
+      "jsErrs": [
+        "Request failed with status code 400"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/inventory/planning",
+      "status": "HTTP200",
+      "textLen": 317,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/report/seller",
+      "status": "HTTP200",
+      "textLen": 856,
+      "jsErrs": [
+        "Request failed with status code 400"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/report/feedback",
+      "status": "HTTP200",
+      "textLen": 68,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/purchase/plan",
+      "status": "HTTP200",
+      "textLen": 140,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/purchase/orders",
+      "status": "HTTP200",
+      "textLen": 133,
+      "jsErrs": [
+        "canceled"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/paymentRequest",
+      "status": "HTTP200",
+      "textLen": 126,
+      "jsErrs": [
+        "canceled"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/purchase/process",
+      "status": "HTTP200",
+      "textLen": 132,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/purchase/change",
+      "status": "HTTP200",
+      "textLen": 95,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/purchase/consumable",
+      "status": "HTTP200",
+      "textLen": 148,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/baseinfo/quote/price",
+      "status": "HTTP200",
+      "textLen": 86,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/baseinfo/supplier",
+      "status": "HTTP200",
+      "textLen": 93,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/purchase/storageDetail",
+      "status": "HTTP200",
+      "textLen": 93,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/purchase/summary",
+      "status": "HTTP200",
+      "textLen": 164,
+      "jsErrs": [
+        "canceled"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/purchase/paymentDetail",
+      "status": "HTTP200",
+      "textLen": 112,
+      "jsErrs": [
+        "获取采购付款明细失败: CanceledError: canceled\n    at http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:16:3218\n    at http://43.143.28.153:8080/static/js/i"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/purchase/detailinfo",
+      "status": "HTTP200",
+      "textLen": 100,
+      "jsErrs": [
+        "canceled"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/purchase/time",
+      "status": "HTTP200",
+      "textLen": 76,
+      "jsErrs": [
+        "canceled"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/warehouse/base",
+      "status": "HTTP200",
+      "textLen": 92,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/warehouse/address",
+      "status": "HTTP200",
+      "textLen": 82,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/warehouse/shelf/create",
+      "status": "HTTP200",
+      "textLen": 44,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/warehouse/shelf/inv",
+      "status": "HTTP200",
+      "textLen": 87,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/warehouse/transfer",
+      "status": "HTTP200",
+      "textLen": 100,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/warehouse/exchange",
+      "status": "HTTP200",
+      "textLen": 82,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/warehouse/outbound",
+      "status": "HTTP200",
+      "textLen": 86,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/warehouse/inbound",
+      "status": "HTTP200",
+      "textLen": 75,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/warehouse/stocktake",
+      "status": "HTTP200",
+      "textLen": 114,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/inventory/report/base",
+      "status": "HTTP200",
+      "textLen": 30,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/inventory/daily",
+      "status": "HTTP200",
+      "textLen": 48,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/inventory/record",
+      "status": "HTTP200",
+      "textLen": 0,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/inventory/shelf/operator",
+      "status": "HTTP200",
+      "textLen": 72,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/inventory/report/turns",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/inventory/report/unsalable",
+      "status": "HTTP200",
+      "textLen": 126,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/transportation",
+      "status": "HTTP200",
+      "textLen": 219,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/address",
+      "status": "HTTP200",
+      "textLen": 30,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/product/label",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/product/customs",
+      "status": "HTTP200",
+      "textLen": 110,
+      "jsErrs": [
+        "canceled"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/shipment/quote",
+      "status": "HTTP200",
+      "textLen": 0,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/shipment/quote_order",
+      "status": "HTTP200",
+      "textLen": 219,
+      "jsErrs": [
+        "canceled",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/shipment/channel",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/shipment/quote_set",
+      "status": "HTTP200",
+      "textLen": 315,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/ship/ship_plan",
+      "status": "HTTP200",
+      "textLen": 0,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/shipv2/shipment_add/list",
+      "status": "HTTP200",
+      "textLen": 283,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/shipv2/shipment_handing",
+      "status": "HTTP200",
+      "textLen": 140,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/erp/ship/shipment_handing",
+      "status": "HTTP200",
+      "textLen": 143,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/inventory/fba",
+      "status": "HTTP200",
+      "textLen": 0,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/holiday",
+      "status": "HTTP200",
+      "textLen": 203,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/amazon/inventory/fba_today",
+      "status": "HTTP200",
+      "textLen": 283,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/shipdetail/new/report",
+      "status": "HTTP200",
+      "textLen": 315,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/ship/report_new",
+      "status": "HTTP200",
+      "textLen": 30,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/shipfee/report_new",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/shipdetail/time",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/customs/rpt",
+      "status": "HTTP200",
+      "textLen": 251,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/manager",
+      "status": "HTTP200",
+      "textLen": 99,
+      "jsErrs": [
+        "Request failed with status code 503"
+      ],
+      "apiFail": [
+        "503 /amazonadv/api/v1/advert/loadProfile"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/amazon/a/record",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Request failed with status code 503",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [
+        "503 /amazonadv/api/v1/advert/loadProfile"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/amazon/a/summary",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Request failed with status code 503",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [
+        "503 /amazonadv/api/v1/advManager/getenablesumtype",
+        "503 /amazonadv/api/v1/advManager/getProductWarningIndicator",
+        "503 /amazonadv/api/v1/advert/loadProfile"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/amazon/a/rules",
+      "status": "HTTP200",
+      "textLen": 187,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/a/download",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Request failed with status code 503",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [
+        "503 /amazonadv/api/v1/advert/loadProfile"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/amazon/payment/record",
+      "status": "HTTP200",
+      "textLen": 315,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/profitGroup",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/payment/transaction",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/profitReport",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/settlementsku",
+      "status": "HTTP200",
+      "textLen": 315,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/performanpce",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/report/reimbursements",
+      "status": "HTTP200",
+      "textLen": 187,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/report/storage",
+      "status": "HTTP200",
+      "textLen": 251,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/report/open",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/costSharing",
+      "status": "HTTP200",
+      "textLen": 315,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/jobCosting",
+      "status": "HTTP200",
+      "textLen": 219,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/account",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/finance/inventoryValue",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/fin/voucher/create",
+      "status": "HTTP200",
+      "textLen": 315,
+      "jsErrs": [
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "获取租户ID失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/voucher/list",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/ledger/general",
+      "status": "HTTP200",
+      "textLen": 187,
+      "jsErrs": [
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/ledger/detail",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/ledger/balance",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/report/items",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "获取租户ID失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "Request failed with status code 503",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/subjects",
+      "status": "HTTP200",
+      "textLen": 315,
+      "jsErrs": [
+        "获取租户ID失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "Request failed with status code 503",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/report/templates",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "获取租户ID失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/vouchertype",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "获取租户ID失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/auxiliary/item",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "获取租户ID失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "Request failed with status code 503",
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/currency",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "获取租户ID失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "Request failed with status code 503",
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/fin/periods",
+      "status": "HTTP200",
+      "textLen": 251,
+      "jsErrs": [
+        "获取租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载租户列表失败: AxiosError: Request failed with status code 503\n    at tB (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:8:11419)\n    at XMLHttpReq",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [
+        "503 /api/finance/periods/groups"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/finance/exchangeRate",
+      "status": "HTTP200",
+      "textLen": 187,
+      "jsErrs": [
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/open1688/bind",
+      "status": "HTTP200",
+      "textLen": 0,
+      "jsErrs": [
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/storeAuth",
+      "status": "HTTP200",
+      "textLen": 219,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/erp/thirdparty",
+      "status": "HTTP200",
+      "textLen": 30,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/feishu",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/transparency/auth",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/subuser",
+      "status": "HTTP200",
+      "textLen": 251,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')",
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/ruleAuth",
+      "status": "HTTP200",
+      "textLen": 283,
+      "jsErrs": [
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/dept",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/menu",
+      "status": "HTTP200",
+      "textLen": 315,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/dict",
+      "status": "HTTP200",
+      "textLen": 187,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/fbafee/detail",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/amazon/inbound/fbacenter",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/task",
+      "status": "HTTP200",
+      "textLen": 0,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/notify",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/online",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [],
+      "apiFail": [],
+      "bad": false
+    },
+    {
+      "url": "/sys/customer/order",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/customer",
+      "status": "HTTP200",
+      "textLen": 251,
+      "jsErrs": [
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/tariffpackages",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/doc/api/index",
+      "status": "HTTP200",
+      "textLen": 30,
+      "jsErrs": [
+        "Refused to display 'http://43.143.28.153:8080/' in a frame because it set 'X-Frame-Options' to 'deny'.",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    },
+    {
+      "url": "/sys/gen",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "Request failed with status code 503"
+      ],
+      "apiFail": [
+        "503 /api/code/gen/list"
+      ],
+      "bad": true
+    },
+    {
+      "url": "/sys/movedata",
+      "status": "HTTP200",
+      "textLen": 155,
+      "jsErrs": [
+        "加载绑定列表失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "检查套餐限制失败: TypeError: Cannot read properties of null (reading 'cancelToken')\n    at NL (http://43.143.28.153:8080/static/js/vendor-CDQ6uO2g.js:12:201)\n",
+        "Cannot read properties of null (reading 'cancelToken')"
+      ],
+      "apiFail": [],
+      "bad": true
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# sudo 旧配置应急恢复办法（草案）
+# 场景：套用最小权限白名单后，若部署/运维命令被拒导致卡死，用本办法恢复。
+
+# 【恢复前提】必须保留一个可用的 root 会话（云控制台 VNC / 已登录 root shell），
+#             不要关闭当前 root 会话，直到确认新 sudoers 不影响部署。
+
+# 1) 恢复前的当前配置备份（套用新配置前先执行，保存原始文件）：
+#    sudo -n cp /etc/sudoers /root/sudoers.before-hardening
+#    sudo -n cp -a /etc/sudoers.d /root/sudoers.d.before-hardening
+
+# 2) 应急恢复命令（在 root 会话执行）：
+#    cp /root/sudoers.before-hardening /etc/sudoers
+#    cp -a /root/sudoers.d.before-hardening/. /etc/sudoers.d/
+#    visudo -c                      # 语法校验，必须 OK
+#    systemctl restart sudo         # 多数系统无需重启，确认生效即可
+
+# 3) 恢复后验证：
+#    sudo -n -u ubuntu sudo -n -l   # 应重新看到 (ALL) NOPASSWD: ALL
+
+# 当前生产状态（审计实测，2026-12-05）：
+#   /etc/sudoers:64  lighthouse ALL=(ALL) NOPASSWD: ALL
+#   /etc/sudoers:65  ubuntu ALL=(ALL:ALL) NOPASSWD: ALL
+#   /etc/sudoers.d/90-cloud-init-users:4  ubuntu ALL=(ALL) NOPASSWD:ALL
+#   sudo -l 实际生效 4 行 ALL 权限
+
+# 注意：本文件仅为恢复说明，不是可直接 source 的脚本。

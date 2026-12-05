@@ -144,7 +144,13 @@ case "$CHANGE_TIER" in
     ;;
 esac
 if [ "$CHANGE_TIER" != "ui" ]; then
-  mvn -B -pl "$BUILD_MODS" -am -DskipTests -Dmaven.test.skip=true -Djava.version=17 package \
+  # 【2026-12-04 根治】必须 clean：mvn 增量编译不会删除 src 中已移除的资源文件，
+  # 残留在 target/classes 会被 package 打进 jar。实测 finance 删除
+  # AutoConfiguration.imports（死配置 RemoteAmazonFallbackFactory）后，旧 imports
+  # 仍残留在 target/classes 被打进 jar，导致 Boot3 启动报
+  # "Unable to read meta-data for RemoteAmazonFallbackFactory" 无限重启。
+  # 加 clean 确保删除的源文件/资源不残留，根治此类删除型改动。
+  mvn -B -pl "$BUILD_MODS" -am -DskipTests -Dmaven.test.skip=true -Djava.version=17 clean package \
     > /tmp/build-on-server-mvn.log 2>&1 || { tail -30 /tmp/build-on-server-mvn.log; fail "后端编译失败"; }
   grep -q "BUILD SUCCESS" /tmp/build-on-server-mvn.log || { tail -30 /tmp/build-on-server-mvn.log; fail "后端编译未成功"; }
   log "[mvn] 编译成功"

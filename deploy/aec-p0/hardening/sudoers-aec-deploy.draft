@@ -1,0 +1,43 @@
+# AEC ERP 部署账号 sudo 最小权限白名单（草案，未生效）
+# 目标：替代 /etc/sudoers 与 /etc/sudoers.d/90-cloud-init-users 中的 3 处 NOPASSWD:ALL
+# 依据：server-deploy.sh / deploy-release.sh / restore.sh / setup-systemd.sh / check-all-services.sh 实际 sudo 调用
+#
+# ============ 实施前置条件（务必先做）============
+# 1. 先创建测试账号 aecdeploytest 并套用本白名单，逐条验证部署/回滚/运维命令。
+# 2. 确认全部命令绝对路径在本机存在（which systemctl docker cp ln mkdir rm nginx certbot）。
+# 3. 保留 sudoers-restore.emergency，确保可一键恢复旧配置。
+# 4. 绝不先删除 NOPASSWD:ALL 再测试——避免锁死部署账号。
+# ================================================
+
+# --- 命令别名：systemd 服务管理（限定 aec-* unit，禁止操作其他服务）---
+Cmnd_Alias AEC_SYSTEMCTL = /usr/bin/systemctl start aec-*, /usr/bin/systemctl stop aec-*, \
+                           /usr/bin/systemctl restart aec-*, /usr/bin/systemctl status aec-*, \
+                           /usr/bin/systemctl enable aec-*, /usr/bin/systemctl is-enabled aec-*, \
+                           /usr/bin/systemctl is-active aec-*, /usr/bin/systemctl show aec-*, \
+                           /usr/bin/systemctl daemon-reload
+
+# --- 命令别名：Docker（限定指定容器，禁止 docker run/exec 任意命令/prune）---
+Cmnd_Alias AEC_DOCKER = /usr/bin/docker ps, /usr/bin/docker logs wm-p0-*, \
+                        /usr/bin/docker inspect wm-p0-*, /usr/bin/docker restart wm-p0-*, \
+                        /usr/bin/docker update --restart unless-stopped wm-p0-*
+
+# --- 命令别名：部署文件操作（限定 /opt/aec 与证书目录，禁止任意路径 cp/rm）---
+Cmnd_Alias AEC_FILEOPS = /bin/cp /opt/aec/*, /usr/bin/cp /opt/aec/*, \
+                         /bin/ln -sfn /opt/aec/*, /usr/bin/ln -sfn /opt/aec/*, \
+                         /bin/mkdir -p /opt/aec/*, /usr/bin/mkdir -p /opt/aec/*, \
+                         /bin/rm -rf /opt/aec/*, /usr/bin/rm -rf /opt/aec/*, \
+                         /usr/bin/chown -R root:root /opt/aec/*, \
+                         /usr/bin/chmod /opt/aec/*
+
+# --- 命令别名：Nginx 健康检查/重载（限定 reload，不开放任意 nginx 配置改写）---
+Cmnd_Alias AEC_NGINX = /usr/bin/systemctl reload nginx, /usr/bin/nginx -s reload
+
+# --- 部署账号授权 ---
+# 注意：本草案以 ubuntu 为例；lighthouse 若仅用于云控制台运维，建议仅保留 AEC_SYSTEMCTL+AEC_DOCKER 只读子集。
+ubuntu ALL=(root) NOPASSWD: AEC_SYSTEMCTL, AEC_DOCKER, AEC_FILEOPS, AEC_NGINX
+
+# ============ 明确禁止（不授予）============
+# - ALL=(ALL) NOPASSWD: ALL（当前风险根因，须移除）
+# - /bin/bash、/bin/sh、python、perl 等可解释器（等于变相 root shell）
+# - 通配符路径的 cp/rm/ln（如 /bin/cp 无参数限制，可能被用于覆盖 /etc/sudoers）
+# - 可修改脚本路径：部署脚本须保持 root:root 644/755，普通用户不可写（当前已满足）

@@ -8,7 +8,9 @@ set -euo pipefail
 
 DOMAIN="${HTTPS_DOMAIN:-esmorah.com}"
 WWW="www.${DOMAIN}"
-BASE_DIR="${BASE_DIR:-/home/ubuntu/tt/deploy/aec-p0}"
+# 默认值跟随生产 current 软链（实测证书在 /opt/aec/current/deploy/aec-p0/certs），
+# 不再硬编码已废弃的 /home/ubuntu/tt 旧项目路径。
+BASE_DIR="${BASE_DIR:-/opt/aec/current/deploy/aec-p0}"
 WEBROOT="${BASE_DIR}/html"
 CERT_SRC="/etc/letsencrypt/live/${DOMAIN}"
 CERT_DST="${BASE_DIR}/certs"

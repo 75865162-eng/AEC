@@ -46,10 +46,11 @@ export default defineConfig(({ mode, command }) => {
 							if (id.includes('element-plus')) {
 								return 'element-plus';
 							}
-							// exceljs 和 lodash 放一起，避免依赖加载顺序问题
-							if (id.includes('exceljs') || id.includes('lodash')) {
-								return 'excel-vendor';
-							}
+							// 注意：exceljs/lodash、编辑器依赖（highlight.js/marked/quill）与主 vendor
+							// 存在双向引用（vendor 从 editor-vendor 导入、editor-vendor 又从 vendor 导入 18 个符号）。
+							// 若拆成独立 chunk 会形成 ES module 循环依赖，触发 TDZ：
+							//   Cannot access 'Ge' before initialization → 全站白屏。
+							// 因此这些库统一并入 vendor，不再单独分包；仅保留 echarts、element-plus 两个单向 chunk。
 							return 'vendor';
 						}
 					}

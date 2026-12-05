@@ -1,0 +1,84 @@
+{
+  "time": "2026-12-04T12:22:49.156Z",
+  "base": "http://43.143.28.153:8080",
+  "total": 15,
+  "pass": 15,
+  "fail": 0,
+  "results": [
+    {
+      "name": "登录-正常登录",
+      "pass": true,
+      "detail": "HTTP=200 返回session=true"
+    },
+    {
+      "name": "登录-错误密码",
+      "pass": true,
+      "detail": "HTTP=200 返回session=false"
+    },
+    {
+      "name": "登录-空账号",
+      "pass": true,
+      "detail": "HTTP=200 返回session=false"
+    },
+    {
+      "name": "登录-空密码",
+      "pass": true,
+      "detail": "HTTP=200 返回session=false"
+    },
+    {
+      "name": "登录-不存在账号",
+      "pass": true,
+      "detail": "HTTP=200 返回session=false"
+    },
+    {
+      "name": "未登录访问菜单API被拒",
+      "pass": true,
+      "detail": "HTTP=403"
+    },
+    {
+      "name": "伪造session被拒",
+      "pass": true,
+      "detail": "HTTP=403"
+    },
+    {
+      "name": "分辨率-桌面1920x1080登录态",
+      "pass": true,
+      "detail": "status=200 文本长度=41 跳登录页=false"
+    },
+    {
+      "name": "刷新后登录态保持",
+      "pass": true,
+      "detail": "跳登录页=false 文本长度=41"
+    },
+    {
+      "name": "分辨率-桌面1366x768登录态",
+      "pass": true,
+      "detail": "status=200 文本长度=41 跳登录页=false"
+    },
+    {
+      "name": "分辨率-平板768x1024登录态",
+      "pass": true,
+      "detail": "status=200 文本长度=41 跳登录页=false"
+    },
+    {
+      "name": "分辨率-手机390x844登录态",
+      "pass": true,
+      "detail": "status=200 文本长度=41 跳登录页=false"
+    },
+    {
+      "name": "连续切换5页面无JS致命错误",
+      "pass": true,
+      "detail": "pageerror=0"
+    },
+    {
+      "name": "异常-404路径",
+      "pass": true,
+      "detail": "HTTP=200（仅记录，不作通过判定）"
+    },
+    {
+      "name": "异常-静态资源探活",
+      "pass": true,
+      "detail": "HTTP=200（仅记录，不作通过判定）"
+    }
+  ]
+}

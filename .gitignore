@@ -25,6 +25,9 @@ logs/
 # Playwright CLI 本地快照/调试产物，不入库
 .playwright-cli/
 
+# 云电脑验收发布准备包（大体积JAR/前端包，仅本地交付不入库）
+outputs/release-artifacts/
+
 # 例外：项目运行必需的私有依赖 jar（Maven 中央仓库没有，必须随源码保留）
 !aec/aec-erp/erp-boot/src/main/resources/lib/
 !aec/aec-erp/erp-boot/src/main/resources/lib/*.jar

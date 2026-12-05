@@ -6,6 +6,8 @@ services:
   mysql:
     image: mysql:8.0
     container_name: wm-p0-mysql
+    # 服务器重启后自愈：避免再次出现 RestartPolicy=no 需人工 docker start（2026-12-04 事故根因）
+    restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: "123456"
     command: >-
@@ -28,6 +30,7 @@ services:
   redis:
     image: redis:8-alpine
     container_name: wm-p0-redis
+    restart: unless-stopped
     command: redis-server --requirepass 123456 --maxmemory 128mb --maxmemory-policy allkeys-lru
     ports:
       - "16379:6379"
@@ -35,6 +38,7 @@ services:
   nacos:
     image: nacos/nacos-server:v2.3.0
     container_name: wm-p0-nacos
+    restart: unless-stopped
     environment:
       MODE: standalone
       JVM_OPT: "-Xms256m -Xmx256m -XX:+UseSerialGC -XX:MaxMetaspaceSize=160m"
@@ -51,6 +55,7 @@ services:
   nginx:
     image: nginx:alpine
     container_name: wm-p0-nginx
+    restart: unless-stopped
     ports:
       - "8080:80"
       - "443:443"

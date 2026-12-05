@@ -46,18 +46,19 @@ jobs:
         with:
           version: 10
 
-      - name: 安装 Node.js 20
+      - name: 安装 Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: pnpm
           cache-dependency-path: aec/aec-ui/pnpm-lock.yaml
 
       - name: 安装依赖并构建
         working-directory: aec/aec-ui
         env:
-          # Vite 构建大型前端默认 2GB 堆会 OOM (exit 134 / heap out of memory)
-          NODE_OPTIONS: --max-old-space-size=4096
+          # Vite 构建本前端 4GB 堆实测仍 OOM (exit 134)，需 6GB。
+          # 与本地实测一致：--max-old-space-size=6144 通过，6895 modules。
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           pnpm install --frozen-lockfile
           pnpm run build
@@ -146,9 +147,16 @@ jobs:
           #    mvn 本地编译 10 jar + 组装 bundle + server-deploy.sh 原子切换/验收/回滚。
           #    TARGET_COMMIT 显式传入，保证 CI 产物与服务器部署的代码版本一致。
           echo "[deploy] 触发方式A：服务器本地编译 + 部署，目标 commit: $COMMIT，服务范围: ${SERVICES:-全量}"
+          # 【2026-12-04 修复部署链路断裂】/opt/aec 属主已由 ubuntu 改为 aec（安全整改），
+          #   ubuntu 无法在其中 mkdir .build.lock，旧写法会误报「另一个部署正在运行」而失败。
+          #   部署脚本必须 sudo -n 提权运行；HOME=/home/ubuntu 复用已缓存的 425M Maven 依赖，
+          #   git safe.directory 避免 root 操作 ubuntu 属主源码目录报 dubious ownership。
           # SERVICES 第二参数透传：空/full=全量；ai 或 ai,erp=增量；ui=只前端。服务端脚本做白名单校验。
           timeout 1800 ssh $SSHOPT ubuntu@"$HOST" \
-            "SOURCE_DIR='$SRC_DIR' ROOT_DIR='$ROOT_DIR' UI_DIST_TAR='$DIST_TAR' bash '$SRC_DIR/scripts/build-on-server.sh' '$COMMIT' '$SERVICES'"
+            "sudo -n git config --global --add safe.directory '$SRC_DIR' 2>/dev/null || true; \
+             sudo -n env HOME=/home/ubuntu JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+             SOURCE_DIR='$SRC_DIR' ROOT_DIR='$ROOT_DIR' UI_DIST_TAR='$DIST_TAR' \
+             bash '$SRC_DIR/scripts/build-on-server.sh' '$COMMIT' '$SERVICES'"
 
       - name: 拉取部署报告并写入 Summary
         if: always()

@@ -5,7 +5,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 P0="$ROOT/deploy/aec-p0"
 WM="$ROOT/aec"
-JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 export JAVA_HOME
 
 echo "== 1/3 拉起基础设施 =="
