@@ -905,4 +905,148 @@
 		                                and amazonAuthId = #{amazonAuthId,jdbcType=CHAR}
 	</select>
 
+	<!-- ===================================================================
+	     产品分析（宽表）—— 对标赛狐，隔离新增，不改动上方任何既有查询。
+	     行级 SKU 维度(t.isparent=0)。所有指标复用生产既有表与算法口径：
+	       · 销售/流量/广告 = t_product_in_order / ses / adv 的 7日窗口
+	       · 利润 = t_product_in_profit.profit_week / margin_week
+	       · 库存快照 = t_inventory_report + reserved + age + planning
+	     库龄表粒度为 0-90/91-180/...（与赛狐 0-30/31-60 不同，如实呈现）。
+	     =================================================================== -->
+	<sql id="analysisWideWhere">
+		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		<if test="param.amazonAuthId != null and param.amazonAuthId != ''">
+			and t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
+		</if>
+		<if test="param.marketplaceid != null and param.marketplaceid != ''">
+			and t.marketplaceid = #{param.marketplaceid,jdbcType=CHAR}
+		</if>
+		<if test="param.groupid != null">
+			and a.groupid=#{param.groupid,jdbcType=CHAR}
+		</if>
+		<if test="param.groupList != null">
+			and a.groupid in(
+			<foreach collection="param.groupList" item="grop" index="index" separator=",">
+				#{grop,jdbcType=BIGINT}
+			</foreach>
+			)
+		</if>
+		<if test="param.myself != null">
+			and (op.owner=#{param.myself,jdbcType=CHAR})
+		</if>
+		<if test="param.search != null and param.search != ''">
+			<choose>
+				<when test="param.searchtype == 'asin'"> and t.asin like #{param.search,jdbcType=CHAR} </when>
+				<when test="param.searchtype == 'sku'"> and t.sku like #{param.search,jdbcType=CHAR} </when>
+				<when test="param.searchtype == 'msku'"> and ifnull(op.msku,t.sku) like #{param.search,jdbcType=CHAR} </when>
+				<when test="param.searchtype == 'parentasin'"> and t.parentasin like #{param.search,jdbcType=CHAR} </when>
+				<otherwise> and (t.sku like #{param.search,jdbcType=CHAR} or t.asin like #{param.search,jdbcType=CHAR} or t.name like #{param.search,jdbcType=CHAR}) </otherwise>
+			</choose>
+		</if>
+		and (op.disable = 0 or op.disable is null) and (t.invalid = 0) and (t.isparent = 0)
+	</sql>
+
+	<select id="selectAnalysisWideList" resultType="com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo" parameterType="java.util.Map">
+		select
+			t.id,
+			ifnull(p.location,p.url) image,
+			t.name,
+			t.asin,
+			t.parentAsin parentasin,
+			t.sku,
+			ifnull(op.msku,t.sku) msku,
+			t.parentAsin spu,
+			gro.id groupid,
+			gro.name groupname,
+			t.marketplaceid,
+			m.name marketplacename,
+			m.market country,
+			date_format(t.openDate,'%Y-%m-%d') opendate,
+			t.brand,
+			t.price,
+			/* 销售窗口 */
+			sy.sales_seven sales7,
+			sy.sales_fifteen sales15,
+			sy.sales_month sales30,
+			sy.order_week order7,
+			sy.order_month order30,
+			sy.avgsales avgSalesDay,
+			sy.price_week salesAmount7,
+			/* 流量：Sessions 取生产预聚合 session_day7；PV 取同源按ASIN销售和流量报表(Page_Views)，与Sessions同口径同时间窗 */
+			ses.session_day7 sessions,
+			ifnull(pvsum.pageViews,0) pv,
+			ses.session_rate7 conversionRate,
+			ses.buybox_rate7 buybox,
+			ses.units_ordered7 unitsOrdered,
+			/* 广告 */
+			adv.adv_impr7 adImpressions,
+			adv.adv_clicks7 adClicks,
+			adv.adv_ctr7 adCtr,
+			adv.adv_spend7 adSpend,
+			adv.adv_cpc7 adCpc,
+			adv.adv_sales7 adSales,
+			adv.adv_acos7 adAcos,
+			/* 利润：复用AEC商品维度生产口径 profit_week(单件毛利×7日销量,未扣广告)=毛利; margin_week=毛利率; 单件毛利=平均毛利润 */
+			ifnull(profit.profit_week,0) grossProfit,
+			ifnull(profit.margin_week,0) grossMargin,
+			case when sy.sales_seven is null or sy.sales_seven=0 then 0 else profit.profit_week/sy.sales_seven end avgGrossProfit,
+			/* 库存快照 */
+			ir.afn_fulfillable_quantity fbaFulfillable,
+			(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)+ifnull(irr.reserved_fc_processing,0)) fbaAvailable,
+			(ifnull(ir.afn_inbound_working_quantity,0)+ifnull(ir.afn_inbound_shipped_quantity,0)+ifnull(ir.afn_inbound_receiving_quantity,0)) fbaInbound,
+			irr.reserved_fc_transfers reservedTransfers,
+			irr.reserved_fc_processing reservedProcessing,
+			irr.reserved_customerorders reservedCustomerOrders,
+			ir.afn_inbound_working_quantity inboundWorking,
+			ir.afn_inbound_shipped_quantity inboundShipped,
+			ir.afn_inbound_receiving_quantity inboundReceiving,
+			ir.afn_unsellable_quantity fbaUnsellable,
+			ir.afn_researching_quantity researching,
+			/* 可售天数复用生产 dayfulfilla 新算法(加权日均,与远端281b81ca同步) */
+			case when m.region='EU' then
+				(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)+ifnull(irr.reserved_fc_processing,0)) /
+				(select nullif(sum(ifnull(tt.sales_month,0)*0.2/30.0+ifnull(tt.sales_seven,0)*0.5/7.0+ifnull(tt.sales_fifteen,0)*0.3/15.0),0)
+				 from t_product_info tp left join t_product_in_order tt on tp.id=tt.pid
+				 left join t_marketplace mt on tp.marketplaceid=mt.marketplaceId
+				 where tp.sku=t.sku and mt.region='EU')
+			else
+				(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)+ifnull(irr.reserved_fc_processing,0)) /
+				nullif(ifnull(sy.sales_month,0)*0.2/30.0+ifnull(sy.sales_seven,0)*0.5/7.0+ifnull(sy.sales_fifteen,0)*0.3/15.0,0)
+			end daysOfSupplyFba,
+			plan.healthy_inventory_level suggestedReplenish,
+			/* 库龄：AEC 粒度 0-90/91-180/181-270/271-365/365+ */
+			age.inv_age_0_to_90_days age0to90,
+			age.inv_age_91_to_180_days age91to180,
+			age.inv_age_181_to_270_days age181to270,
+			age.inv_age_271_to_365_days age271to365,
+			age.inv_age_365_plus_days age365plus,
+			/* 评分/退货 */
+			review.starofrate rating,
+			review.reviewnum reviewCount,
+			sy.sales_return_month returnCount
+		from t_product_info t
+		left join t_amazon_auth a on a.id=t.amazonAuthId
+		left join t_amazon_group gro on a.groupid=gro.id
+		left join t_product_in_opt op on t.id=op.pid
+		left join t_picture p on p.id=t.image
+		left join t_marketplace m on m.marketplaceId=t.marketplaceid
+		left join t_product_in_order sy on t.id=sy.pid
+		left join t_product_in_ses ses on t.id=ses.pid
+		left join (
+			select amazonAuthid,marketplaceid,sku,sum(Page_Views) pageViews
+			from t_amz_product_pageviews
+			where byday >= date_add(curdate(),interval -9 day)
+			  and byday &lt; date_add(curdate(),interval -2 day)
+			group by amazonAuthid,marketplaceid,sku
+		) pvsum on pvsum.amazonAuthid=t.amazonAuthId and pvsum.marketplaceid=t.marketplaceid and pvsum.sku=t.asin
+		left join t_product_in_adv adv on t.id=adv.pid
+		left join t_product_in_profit profit on t.id=profit.pid
+		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
+		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
+		left join t_amz_rpt_inventory_age age on age.authid=t.amazonAuthId and age.sku=t.sku and age.marketplace=case when m.region='EU' then 'EU' else t.marketplaceid end and age.fcondition='New'
+		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'
+		left join t_product_in_review review on review.asin=t.asin and review.marketplaceid=t.marketplaceid
+		<include refid="analysisWideWhere" />
+	</select>
+
 </mapper>

@@ -89,6 +89,46 @@ public class ProductAnalysisController {
 		IPage<Map<String, Object>> list = iProductInfoService.getAsinList(query.getPage(),parameter);
 		return Result.success(list);
 	}
+
+	/**
+	 * 产品分析（宽表）—— 对标赛狐。隔离新增接口，权限过滤口径与 productAsinList 完全一致。
+	 * 数据源与算法复用生产既有表（销售/流量/广告/利润/库存/评分），不改动任何现有接口。
+	 */
+	@PostMapping("/wideList")
+	public Result<IPage<com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo>> wideList(@RequestBody ProductListDTO query) {
+		String search = query.getSearch();
+		String searchtype = query.getFtype();
+		Map<String, Object> parameter = new HashMap<String, Object>();
+		parameter.put("searchtype", searchtype);
+		parameter.put("search", search != null && !search.isEmpty() ? "%" + search.trim() + "%" : null);
+		String marketplaceid = query.getMarketplaceid();
+		String groupid = query.getGroupid();
+		parameter.put("marketplaceid", marketplaceid != null && !marketplaceid.isEmpty() && !"all".equals(marketplaceid) ? marketplaceid.trim() : null);
+		UserInfo userinfo = UserInfoContext.get();
+		if (userinfo.isLimit(UserLimitDataType.operations)) {
+			parameter.put("myself", userinfo.getId());
+		}
+		parameter.put("shopid", userinfo.getCompanyid());
+		if (!"all".equals(groupid) && StrUtil.isNotEmpty(groupid)) {
+			if (StrUtil.isNotEmpty(marketplaceid)) {
+				AmazonAuthority auth = amazonAuthorityService.selectByGroupAndMarket(groupid, marketplaceid);
+				if (auth != null) {
+					parameter.put("amazonAuthId", auth.getId());
+				}
+			}
+		}
+		if (StrUtil.isBlankOrUndefined(groupid) || "all".equals(groupid)) {
+			parameter.put("groupid", null);
+			if (userinfo.getGroups() != null && userinfo.getGroups().size() > 0) {
+				parameter.put("groupList", userinfo.getGroups());
+			}
+		} else {
+			parameter.put("groupid", groupid);
+		}
+		IPage<com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo> list =
+				iProductInfoService.getAnalysisWideList(query.getPage(), parameter);
+		return Result.success(list);
+	}
 	
 	@GetMapping("/productdetail")
 	public Result<Map<String, Object>> productListAction(String pid) {

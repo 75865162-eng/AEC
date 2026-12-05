@@ -35,6 +35,7 @@ import com.aec.amazon.product.pojo.dto.ProductListQuery;
 import com.aec.amazon.product.pojo.entity.*;
 import com.aec.amazon.product.pojo.vo.AmzProductListVo;
 import com.aec.amazon.product.pojo.vo.ProductInfoListVo;
+import com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo;
 import com.aec.amazon.product.service.IProductInOptService;
 import com.aec.amazon.product.service.IProductInfoService;
 import com.aec.amazon.profit.pojo.entity.ProfitConfig;
@@ -1228,6 +1229,10 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 		public IPage<Map<String, Object>> getAsinList(Page<?> page, Map<String, Object> parameter) {
 			// TODO Auto-generated method stub
 			return this.baseMapper.getAsinList(page, parameter) ;
+		}
+		@Override
+		public IPage<ProductAnalysisWideVo> getAnalysisWideList(Page<?> page, Map<String, Object> parameter) {
+			return this.baseMapper.selectAnalysisWideList(page, parameter);
 		}
 		@Override
 		public List<Map<String, Object>> getInfoSimple(Map<String, Object> parameter) {

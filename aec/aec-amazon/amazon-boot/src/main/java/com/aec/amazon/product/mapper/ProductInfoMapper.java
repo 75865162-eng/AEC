@@ -4,6 +4,7 @@ import com.aec.amazon.product.pojo.dto.ProductListDTO;
 import com.aec.amazon.product.pojo.entity.ProductInfo;
 import com.aec.amazon.product.pojo.vo.AmzProductListVo;
 import com.aec.amazon.product.pojo.vo.ProductInfoListVo;
+import com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo;
 
 import java.util.List;
 import java.util.Map;
@@ -63,5 +64,8 @@ public interface ProductInfoMapper extends BaseMapper<ProductInfo> {
     void batchInsertOrUpdate(List<ProductInfo> batchList);
 
     List<String> selectByAsinAndMarketplace(@Param("asin") String asin, @Param("marketplaceid") String marketplaceid, @Param("amazonAuthId") String amazonAuthId);
+
+    /** 产品分析宽表：分页列表（对标赛狐，隔离新增；分页插件自动 count+limit） */
+    IPage<ProductAnalysisWideVo> selectAnalysisWideList(Page<?> page, @Param("param") Map<String, Object> param);
 
 }

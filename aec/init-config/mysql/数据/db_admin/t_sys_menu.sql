@@ -267,7 +267,8 @@ INSERT INTO `t_sys_menu` (`id`, `name`, `parent_id`, `apppath`, `path`, `compone
 	(1012207, '选品研究', 1012171, NULL, '/sys/ai/research', 'sys/ai/research/index', 'Search', '', 13, 1, '', b'1', NULL, '2026-11-25 22:00:00', '2026-11-25 22:00:00', NULL),
 	(1012208, 'AI运行历史', 1012171, NULL, '/sys/ai/history', 'sys/ai/history/index', 'Clock', '', 14, 1, '', b'1', NULL, '2026-11-25 22:00:00', '2026-11-25 22:00:00', NULL),
 	(1012209, '销量统计', 1012171, NULL, '/sys/ai/sellfox', 'sys/ai/sellfox/index', 'TrendCharts', '', 15, 1, '', b'1', NULL, '2026-11-25 22:00:00', '2026-11-25 22:00:00', NULL),
-	(1012210, 'AI模型配置', 1012171, NULL, '/sys/ai/settings', 'sys/ai/settings/index', 'Setting', '', 16, 1, '', b'1', NULL, '2026-12-01 22:00:00', '2026-12-01 22:00:00', NULL);
+	(1012210, 'AI模型配置', 1012171, NULL, '/sys/ai/settings', 'sys/ai/settings/index', 'Setting', '', 16, 1, '', b'1', NULL, '2026-12-01 22:00:00', '2026-12-01 22:00:00', NULL),
+	(1012211, '产品分析', 2, NULL, '/amazon/listing/analysisWide', 'amazon/listing/analysisWide/index', 'TrendCharts', '', 313, 1, '', b'1', NULL, '2026-12-05 22:00:00', '2026-12-05 22:00:00', NULL);
 
 /*!40103 SET TIME_ZONE=IFNULL(@OLD_TIME_ZONE, 'system') */;
 /*!40101 SET SQL_MODE=IFNULL(@OLD_SQL_MODE, '') */;

@@ -171,6 +171,13 @@ for svc, jarname in svc_jar.items():
         n = info.filename
         if n.startswith('BOOT-INF/lib/') and n.endswith('.jar'):
             base = os.path.basename(n)
+            # 【SLF4J 多绑定修复】fat jar 内 slf4j-simple 与 logback 两个 provider 并存。
+            # fat jar 模式由 JarLauncher 固定顺序加载(logback 优先)正常；
+            # 但瘦 jar 扁平 -cp 下 ServiceLoader 可能选中 SimpleServiceProvider，
+            # 触发 "LoggerFactory is not a Logback LoggerContext" 启动失败。
+            # 瘦 jar 模式下排除 slf4j-simple（Spring Boot 使用 logback）；fat jar 模式不受影响。
+            if base.startswith('slf4j-simple-'):
+                continue
             data = z.read(info.filename)
             sha = hashlib.sha256(data).hexdigest()[:16]
             n_jars += 1
