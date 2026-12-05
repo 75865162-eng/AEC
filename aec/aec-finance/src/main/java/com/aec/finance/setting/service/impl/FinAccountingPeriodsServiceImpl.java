@@ -39,6 +39,10 @@ public class FinAccountingPeriodsServiceImpl implements IFinAccountingPeriodsSer
     @Lazy
     @Autowired
     private IFinVouchersService finVouchersService;
+    /** 自身代理：用于同类内调用 @Transactional 方法，避免 this 调用绕过 AOP 导致事务失效 */
+    @Lazy
+    @Autowired
+    private IFinAccountingPeriodsService self;
     /**
      * 查询会计期间管理
      * 
@@ -350,7 +354,7 @@ public class FinAccountingPeriodsServiceImpl implements IFinAccountingPeriodsSer
             calendar.add(Calendar.DAY_OF_MONTH,1);
             currentYear=calendar.get(Calendar.YEAR);
              initAccountingPeriods(groupid,currentYear);
-             this.fixCurrentPeriod(groupid);
+             self.fixCurrentPeriod(groupid);
         }
     }
     public void initAccountingPeriods(Integer year){
@@ -358,7 +362,7 @@ public class FinAccountingPeriodsServiceImpl implements IFinAccountingPeriodsSer
         for(Map<String,Object> group:groupidlist){
             String groupid=group.get("id").toString();
             List<FinAccountingPeriods> periods = initAccountingPeriods(groupid,year);
-            this.fixCurrentPeriod(groupid);
+            self.fixCurrentPeriod(groupid);
         }
     }
 

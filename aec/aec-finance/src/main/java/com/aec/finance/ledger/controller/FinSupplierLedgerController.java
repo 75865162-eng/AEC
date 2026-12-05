@@ -5,6 +5,7 @@ import com.aec.common.core.web.controller.BaseController;
 import com.aec.common.result.Result;
 import com.aec.common.user.UserInfo;
 import com.aec.common.user.UserInfoContext;
+import com.aec.util.GroupAccessUtil;
 import com.aec.finance.ledger.domain.FinSupplierReconcileRecord;
 import com.aec.finance.ledger.domain.dto.SupplierLedgerQueryDTO;
 import com.aec.finance.ledger.service.IFinSupplierLedgerService;
@@ -107,6 +108,8 @@ public class FinSupplierLedgerController extends BaseController {
         if (groupid == null || supplierId == null) {
             return Result.failed("参数不完整，groupid和supplierId不能为空");
         }
+        // 安全加固：校验账套访问权限，防止跨租户对账
+        GroupAccessUtil.requireGroupAccess(userInfo, groupid);
         // 提取对账汇总数据
         Map<String, Object> reconcileData = new HashMap<>();
         reconcileData.put("companyName", params.get("companyName"));
@@ -129,6 +132,8 @@ public class FinSupplierLedgerController extends BaseController {
     public Result reconcileDetail(@RequestParam String groupid,
                                    @RequestParam String supplierId,
                                    @RequestParam(required = false) String reconcileMonth) {
+        // 安全加固：校验账套访问权限，防止跨租户读取对账详情
+        GroupAccessUtil.requireGroupAccess(UserInfoContext.get(), groupid);
         FinSupplierReconcileRecord record = finSupplierLedgerService.getReconcileDetail(groupid, supplierId, reconcileMonth);
         return Result.success(record);
     }
@@ -146,10 +151,11 @@ public class FinSupplierLedgerController extends BaseController {
     }
 
     /**
-     * 设置默认查询参数（groupid完全由前端传入，财务模块的groupid是公司/租户概念）
+     * 校验并设置默认查询参数。
+     * 财务模块的 groupid 是公司/租户概念，由前端传入（支持多账套切换），
+     * 但必须校验其是否在登录用户的可见租户范围内，防止跨租户越权。
      */
     private void setDefaultQueryParams(SupplierLedgerQueryDTO query, UserInfo userInfo) {
-        // groupid完全由前端传入，这里不做任何处理
-        // 财务模块的groupid是公司/租户概念，和ERP的店铺概念不同
+        GroupAccessUtil.requireGroupAccess(userInfo, query.getGroupid());
     }
 }

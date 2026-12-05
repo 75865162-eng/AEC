@@ -250,9 +250,14 @@ public class SysLargeFileController {
     @ApiOperation("获取用户文件下载链接(可分享)")
     @GetMapping(value ="/userfile/link")
     public Result<?> getUserFileLink(@RequestParam("id") String id) {
+        UserInfo userInfo = UserInfoContext.get();
         LargeFileUser fileUser = iLargeFileUserService.getById(id);
         if(fileUser == null){
             throw new BizException("文件不存在");
+        }
+        // 安全加固：与 downloadUserFile 保持一致，只能获取自己文件的链接，防止越权枚举
+        if(!fileUser.getUserid().equals(userInfo.getId())){
+            throw new BizException("无权操作此文件");
         }
         LargeFile largeFile = iLargeFileService.getById(fileUser.getFileid());
         if(largeFile == null || largeFile.getLocation() == null){

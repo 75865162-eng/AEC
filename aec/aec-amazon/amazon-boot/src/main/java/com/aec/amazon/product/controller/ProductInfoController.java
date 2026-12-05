@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.amazon.spapi.model.catalogitems.Item;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.aec.util.SqlSafetyUtil;
 import com.aec.amazon.api.ErpClientOneFeignManager;
 import com.aec.amazon.auth.pojo.entity.AmazonAuthority;
 import com.aec.amazon.auth.pojo.entity.Marketplace;
@@ -170,6 +171,8 @@ public class ProductInfoController {
 				parameter.put("color", color);
 			}
 			if (StrUtil.isNotEmpty(paralist)) {
+				// 安全加固：paralist 会被 ${} 直接拼入 SQL，先做白名单校验阻断注入
+				SqlSafetyUtil.requireSafe(paralist);
 				String para = paralist.substring(0, paralist.length() - 1).replace(",", " and ");
 				parameter.put("paralist", para);
 			} else {
@@ -291,6 +294,8 @@ public class ProductInfoController {
 				parameter.put("color", color);
 			}
 			if (StrUtil.isNotEmpty(paralist)) {
+				// 安全加固：paralist 会被 ${} 直接拼入 SQL，先做白名单校验阻断注入
+				SqlSafetyUtil.requireSafe(paralist);
 				String para = paralist.substring(0, paralist.length() - 1).replace(",", " and ");
 				parameter.put("paralist", para);
 			} else {

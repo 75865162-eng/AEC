@@ -6,6 +6,7 @@ import com.aec.common.service.ISerialNumService;
 import com.aec.common.user.UserInfo;
 import com.aec.common.user.UserInfoContext;
 import com.aec.common.user.UserLimitDataType;
+import com.aec.util.SqlSafetyUtil;
 import com.aec.erp.material.pojo.dto.PlanDTO;
 import com.aec.erp.order.pojo.entity.OrderListing;
 import com.aec.erp.order.pojo.entity.OrderPlan;
@@ -105,6 +106,8 @@ public class OrderPlanController {
         }
         String paralist =dto.getParalist();
         if (StrUtil.isNotEmpty(paralist)) {
+            // 安全加固：paralist 会被 ${} 直接拼入 SQL，先做白名单校验阻断注入
+            SqlSafetyUtil.requireSafe(paralist);
             String para = paralist.substring(0, paralist.length() - 1).replace(",", " and ");
             dto.setParalist(para);
         } else {

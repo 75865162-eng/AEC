@@ -26,6 +26,7 @@ import com.aec.amazon.adv.sp.service.IAmzAdvProductAdsService;
 import com.aec.common.GeneralUtil;
 import com.aec.common.mvc.BizException;
 import com.aec.common.result.Result;
+import com.aec.util.SqlSafetyUtil;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import tk.mybatis.mapper.util.StringUtil;
@@ -273,6 +274,10 @@ public class AdvertController extends ERPBaseController<AmzAdvAuth> {
 			map.put("endDate", endDate);
 		}
 		
+		// 安全加固：paralist/searchlist 会被 ${} 直接拼入 SQL（含派生 serchlist/serchstr），
+		// 在源头做白名单校验阻断注入
+		SqlSafetyUtil.requireSafe(searchlist);
+		SqlSafetyUtil.requireSafe(paralist);
 		map.put("searchlist", searchlist);
 		map.put("paralist", paralist);
 		map.put("isZeroPage", isZeroPage);
