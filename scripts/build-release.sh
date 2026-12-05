@@ -216,10 +216,17 @@ if [ -n "$UI_DIST_TAR" ]; then
     cp -a "$STAGE/html/dist/." "$STAGE/html/" && rm -rf "$STAGE/html/dist"
   fi
 elif [ -d "$REPO/aec/aec-ui/dist" ]; then
-  log "[ui] 复用仓库已构建 dist: $REPO/aec/aec-ui/dist"
+  # 前端新鲜度强校验：dist 的 index.html 必须比任一 aec-ui/src 源码文件新，
+  # 否则拒绝复用（防止源码已更新却打包旧 dist，导致前端功能漏发）。
+  UI_SRC="$REPO/aec/aec-ui/src"
+  UI_DIST_INDEX="$REPO/aec/aec-ui/dist/index.html"
+  NEWEST_SRC="$(find "$UI_SRC" -type f -newer "$UI_DIST_INDEX" 2>/dev/null | head -1)"
+  [ -z "$NEWEST_SRC" ] \
+    || fail "前端 dist 过期：源码有比 dist/index.html 更新的文件（如 ${NEWEST_SRC#$REPO/}），请先 re-build 前端（cd aec-ui && npm run build），或通过 UI_DIST_TAR 传入新产物"
+  log "[ui] 复用仓库 dist（新鲜度校验通过）: $REPO/aec/aec-ui/dist"
   cp -a "$REPO/aec/aec-ui/dist/." "$STAGE/html/"
 else
-  fail "无前端产物：请先 pnpm build，或通过 UI_DIST_TAR 传入 CI 构建产物"
+  fail "无前端产物：请先 npm run build，或通过 UI_DIST_TAR 传入 CI 构建产物"
 fi
 [ -f "$STAGE/html/index.html" ] || fail "html 无 index.html"
 [ "$(find "$STAGE/html" -type f | wc -l)" -gt 100 ] || fail "html 文件数异常（<100）"
