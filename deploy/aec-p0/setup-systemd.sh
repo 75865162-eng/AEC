@@ -55,6 +55,15 @@ SERVICES=(
 # 运行时必须为 JDK17（jar 为 JDK17 字节码）。
 JAVA_HOME_BIN=/usr/lib/jvm/java-17-openjdk-amd64/bin/java
 
+# 【JDK17 强封装修复 2026-12-05】统一注入 --add-opens java.base/java.lang=ALL-UNNAMED。
+# 根因：SP-API 的 LWAException 继承 Throwable，Feign/Jackson 跨服务传递该异常时需
+# 反射写 Throwable.detailMessage 私有字段；JDK17 默认未向 unnamed module 开放 java.lang，
+# 抛 InaccessibleObjectException，导致 14 个 Amazon 数据页（商品分析/订单/报表/店铺利润等）
+# 返回 400 "Could not read JSON: Invalid type definition for type LWAException"。
+# 证据：生产失败响应原文 + 本机 JDK17 最小复现（加此参数后异常消失）。
+# 该参数对所有 JVM 无害，统一注入覆盖全部 10 个服务（含 amazon/amazon-adv/finance/data）。
+COMMON_JVM_OPTS="--add-opens java.base/java.lang=ALL-UNNAMED"
+
 # 【生产整改 2026-12-03】目录属主为 aec（服务运行用户），部署由 sudo 执行后生成的
 # 文件会变成 root:root。此处在写 unit 前把关键目录属主统一归一到 aec，保证后续
 # 服务以 aec 用户可写日志/上传/配置读取。幂等。
@@ -115,7 +124,7 @@ EnvironmentFile=-$AI_ENV
 # seata.enabled=false：源码 @GlobalTransactional 全部注释（业务未用分布式事务），
 # 生产无 Seata Server；Seata 2.1.0 默认 fail-fast，TM 连不上 server 会导致所有
 # 引入 seata starter 的服务启动即失败（实测复现）。显式关闭该自动配置。
-ExecStart=$JAVA_HOME_BIN $JVM_OPTS -Dspring.profiles.active=prod -Dseata.enabled=false -jar $CURRENT/$jar $app
+ExecStart=$JAVA_HOME_BIN $COMMON_JVM_OPTS $JVM_OPTS -Dspring.profiles.active=prod -Dseata.enabled=false -jar $CURRENT/$jar $app
 ExecStop=/bin/kill -TERM \$MAINPID
 KillMode=mixed
 TimeoutStopSec=30

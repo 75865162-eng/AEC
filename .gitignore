@@ -31,3 +31,9 @@ outputs/release-artifacts/
 # 例外：项目运行必需的私有依赖 jar（Maven 中央仓库没有，必须随源码保留）
 !aec/aec-erp/erp-boot/src/main/resources/lib/
 !aec/aec-erp/erp-boot/src/main/resources/lib/*.jar
+
+# 本地保存的长期记忆文档（含明文凭据，禁止入库）
+docs/memory/
+
+# Playwright 生产逐页验收证据（含 node_modules 与生产登录脚本，仅本地交付不入库）
+outputs/aec-final-acceptance/
