@@ -130,6 +130,53 @@ public class ProductAnalysisController {
 		return Result.success(list);
 	}
 	
+	/**
+	 * 产品分析（宽表）—— 时间段 + 对比。独立新增接口，权限过滤口径与 wideList 完全一致。
+	 * 主区间/对比区间的销售类指标由 t_orders_summary 按 purchase_date 真实聚合，
+	 * 无历史数据的区间返回 null（前端显示 '-'），不臆造数值。
+	 */
+	@PostMapping("/wideListByPeriod")
+	public Result<IPage<com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo>> wideListByPeriod(@RequestBody ProductListDTO query) {
+		String search = query.getSearch();
+		String searchtype = query.getFtype();
+		Map<String, Object> parameter = new HashMap<String, Object>();
+		parameter.put("searchtype", searchtype);
+		parameter.put("search", search != null && !search.isEmpty() ? "%" + search.trim() + "%" : null);
+		String marketplaceid = query.getMarketplaceid();
+		String groupid = query.getGroupid();
+		parameter.put("marketplaceid", marketplaceid != null && !marketplaceid.isEmpty() && !"all".equals(marketplaceid) ? marketplaceid.trim() : null);
+		UserInfo userinfo = UserInfoContext.get();
+		if (userinfo.isLimit(UserLimitDataType.operations)) {
+			parameter.put("myself", userinfo.getId());
+		}
+		parameter.put("shopid", userinfo.getCompanyid());
+		if (!"all".equals(groupid) && StrUtil.isNotEmpty(groupid)) {
+			if (StrUtil.isNotEmpty(marketplaceid)) {
+				AmazonAuthority auth = amazonAuthorityService.selectByGroupAndMarket(groupid, marketplaceid);
+				if (auth != null) {
+					parameter.put("amazonAuthId", auth.getId());
+				}
+			}
+		}
+		if (StrUtil.isBlankOrUndefined(groupid) || "all".equals(groupid)) {
+			parameter.put("groupid", null);
+			if (userinfo.getGroups() != null && userinfo.getGroups().size() > 0) {
+				parameter.put("groupList", userinfo.getGroups());
+			}
+		} else {
+			parameter.put("groupid", groupid);
+		}
+		// 时间段 + 对比参数
+		parameter.put("beginDate", query.getBeginDate());
+		parameter.put("endDate", query.getEndDate());
+		parameter.put("compareMode", query.getCompareMode());
+		parameter.put("compareBegin", query.getCompareBegin());
+		parameter.put("compareEnd", query.getCompareEnd());
+		IPage<com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo> list =
+				iProductInfoService.getAnalysisWideByPeriod(query.getPage(), parameter);
+		return Result.success(list);
+	}
+
 	@GetMapping("/productdetail")
 	public Result<Map<String, Object>> productListAction(String pid) {
 		UserInfo userinfo = UserInfoContext.get();

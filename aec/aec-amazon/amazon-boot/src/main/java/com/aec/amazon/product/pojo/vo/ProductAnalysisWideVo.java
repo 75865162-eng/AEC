@@ -143,6 +143,26 @@ public class ProductAnalysisWideVo {
     @ApiModelProperty("库龄365天以上")
     Integer age365plus;
 
+    /* ===== 对比（时间段接口 wideListByPeriod 使用；无数据时为 null，前端显示 '-'） =====
+     * xxxCmp = 对比区间的值；xxxDelta = (本期-对比期)/对比期*100，单位%。
+     * 仅销售类有按天历史表(t_orders_summary)支撑，其余指标为 null。 */
+    @ApiModelProperty("对比期-销量")
+    Integer salesCmp;
+    @ApiModelProperty("销量对比变化率(%)")
+    BigDecimal salesDelta;
+    @ApiModelProperty("对比期-订单量")
+    Integer orderCmp;
+    @ApiModelProperty("订单量对比变化率(%)")
+    BigDecimal orderDelta;
+    @ApiModelProperty("对比期-销售额")
+    BigDecimal salesAmountCmp;
+    @ApiModelProperty("销售额对比变化率(%)")
+    BigDecimal salesAmountDelta;
+    @ApiModelProperty("主区间实际天数(不足自定义区间时按数据覆盖天数)")
+    Integer periodDays;
+    @ApiModelProperty("对比模式回显: yoy/mom/custom/none")
+    String compareMode;
+
     // ===== 评分/退货 =====
     @ApiModelProperty("评分(starofrate)")
     BigDecimal rating;

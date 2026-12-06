@@ -38,6 +38,21 @@ public class ProductListDTO extends BasePageQuery{
 	
 	@ApiModelProperty(value = "查询内容")
 	String searchType;
-	
-	
+
+	/* ===== 产品分析时间段+对比（独立接口 wideListByPeriod 使用，旧接口忽略） ===== */
+	@ApiModelProperty(value = "主区间开始日期 yyyy-MM-dd")
+	String beginDate;
+
+	@ApiModelProperty(value = "主区间结束日期 yyyy-MM-dd")
+	String endDate;
+
+	@ApiModelProperty(value = "对比模式: none/yoy(同比)/mom(环比)/custom(自定义)")
+	String compareMode;
+
+	@ApiModelProperty(value = "对比区间开始日期 yyyy-MM-dd(custom)")
+	String compareBegin;
+
+	@ApiModelProperty(value = "对比区间结束日期 yyyy-MM-dd(custom)")
+	String compareEnd;
+
 }
