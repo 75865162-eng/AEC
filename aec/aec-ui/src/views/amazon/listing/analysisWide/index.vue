@@ -255,7 +255,7 @@ const COL_DEF = {
 	fbaUnsellable:{title:'FBA不可售',width:'110',group:'stock'},
 	researching:{title:'调查中',width:'90',group:'stock'},
 	daysOfSupplyFba:{title:'FBA可售天数',width:'110',group:'stock',fmt:'num'},
-	suggestedReplenish:{title:'建议补货量',width:'110',group:'stock'},
+	suggestedReplenish:{title:'建议补货量',width:'110',group:'stock',sortable:true},
 	age0to90:{title:'0-90天',width:'100',group:'stock'},
 	age91to180:{title:'91-180天',width:'110',group:'stock'},
 	age181to270:{title:'181-270天',width:'115',group:'stock'},

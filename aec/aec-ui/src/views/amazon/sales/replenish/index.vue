@@ -65,6 +65,7 @@
 
 		<!-- 补货建议表格：前几列复用产品分析框架 -->
 		<el-table :data="tableData" v-loading="loading" border stripe height="calc(100vh - 320px)"
+			:default-sort="{ prop: 'finalQty', order: 'descending' }"
 			style="width: 100%" @selection-change="onSelectionChange" @sort-change="handleSortChange" ref="tableRef">
 			<el-table-column type="selection" width="45" fixed />
 			<el-table-column prop="image" fixed label="图片" width="60">
@@ -235,15 +236,16 @@
 
 	const state = reactive({
 		tableData: [], total: 0, loading: false,
-		currentRank: 'coverDays', currentSolt: 'asc',
+		// 默认按建议补货量降序展示（补货量越高越靠前）
+		currentRank: 'finalQty', currentSolt: 'desc',
 		queryParams: {
 			currentpage: 1, pagesize: 50, groupid: '', marketplaceid: '', search: '',
 			owner: '', priority: '', stockoutStatus: '', needReplenish: '', hasInstock: '',
-			sortField: 'coverDays', order: 'asc', priorityTop: '',
+			sortField: 'finalQty', order: 'desc', priorityTop: '',
 		},
 	});
 	let { tableData, total, loading, queryParams, currentRank, currentSolt } = toRefs(state);
-	const rankLabel = ref('覆盖天数↑');
+	const rankLabel = ref('建议补货量↓');
 
 	function formatDate(val) { if (!val) return '-'; try { return dateFormat(val); } catch (e) { return String(val).slice(0, 10); } }
 	function priorityType(p) { return { '紧急': 'danger', '高': 'warning', '中': 'primary', '低': 'info', '无需补货': 'success' }[p] || 'info'; }
