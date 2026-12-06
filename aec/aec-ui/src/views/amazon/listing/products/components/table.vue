@@ -774,7 +774,8 @@
 		emits:["checkRow","searchsku","changeOwner"],
 		props:["indialog","feeRate"],
 		setup(props,context) {			
-			let defaultSort=ref({"prop": 'sku,marketindex', "order": 'ascending' });
+			// 与父组件默认排序保持一致：日均销量降序（销量越高越靠前）
+			let defaultSort=ref({"prop": 'averageSalesDay', "order": 'descending' });
 			let editRow=ref({});
 			let opentype=ref("");
 			let advShowHideRef=ref();
