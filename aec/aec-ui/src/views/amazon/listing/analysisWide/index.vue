@@ -34,6 +34,10 @@
 				<el-radio-button label="profit">利润</el-radio-button>
 				<el-radio-button label="stock">库存</el-radio-button>
 			</el-radio-group>
+			<el-button class="ic-btn" title="自定义列" @click="openColumnSet">
+				<setting-two theme="outline" size="16" :strokeWidth="3" />
+				<span>自定义列</span>
+			</el-button>
 			<span class="tip">共 {{ tableData.total }} 条 · 指标口径复用生产商品分析（销售/流量/广告为7日窗口，库存/评分为最新快照）</span>
 		</div>
 
@@ -41,86 +45,18 @@
 			<el-table :data="tableData.records" border stripe v-loading="loading"
 				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
 				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }">
-				<!-- 基础信息（固定左侧） -->
-				<el-table-column v-if="showGroup('base')" fixed="left" label="图片" width="70">
-					<template #default="{ row }">
-						<el-image v-if="row.image" :src="row.image" style="width:40px;height:40px"
-							:preview-src-list="[row.image]" fit="cover" />
-					</template>
-				</el-table-column>
-				<el-table-column v-if="showGroup('base')" fixed="left" prop="name" label="商品名称" width="200" show-overflow-tooltip />
-				<el-table-column v-if="showGroup('base')" fixed="left" prop="sku" label="SKU" width="130" />
-				<el-table-column v-if="showGroup('base')" prop="asin" label="ASIN" width="130" />
-				<el-table-column v-if="showGroup('base')" prop="msku" label="本地SKU" width="130" />
-				<el-table-column v-if="showGroup('base')" prop="groupname" label="店铺" width="120" />
-				<el-table-column v-if="showGroup('base')" prop="marketplacename" label="站点" width="110" />
-				<el-table-column v-if="showGroup('base')" prop="brand" label="品牌" width="110" />
-				<el-table-column v-if="showGroup('base')" prop="opendate" label="上架日期" width="110" />
-				<el-table-column v-if="showGroup('base')" prop="price" label="售价" width="100" :formatter="fmtMoney" />
-
-				<!-- 销售 -->
-				<el-table-column v-if="showGroup('sale')" label="销售/流量" align="center">
-					<el-table-column prop="sales7" label="7日销量" width="100" sortable />
-					<el-table-column prop="sales15" label="15日销量" width="100" sortable />
-					<el-table-column prop="sales30" label="30日销量" width="100" sortable />
-					<el-table-column prop="order7" label="7日订单量" width="100" sortable />
-					<el-table-column prop="order30" label="30日订单量" width="100" sortable />
-					<el-table-column prop="avgSalesDay" label="日均销量" width="100" :formatter="fmtNum" />
-					<el-table-column prop="sessions" label="Sessions(7日)" width="120" sortable />
-					<el-table-column prop="pv" label="页面浏览量PV(7日)" width="140" :formatter="fmtNum" sortable />
-					<el-table-column prop="conversionRate" label="转化率" width="100" :formatter="fmtPct" />
-					<el-table-column prop="buybox" label="BuyBox占比" width="110" :formatter="fmtPct" />
-					<el-table-column prop="unitsOrdered" label="订单商品数" width="110" />
-				</el-table-column>
-
-				<!-- 广告 -->
-				<el-table-column v-if="showGroup('ad')" label="广告" align="center">
-					<el-table-column prop="adImpressions" label="广告曝光" width="110" :formatter="fmtNum" />
-					<el-table-column prop="adClicks" label="广告点击" width="100" :formatter="fmtNum" />
-					<el-table-column prop="adCtr" label="点击率" width="100" :formatter="fmtPct" />
-					<el-table-column prop="adSpend" label="广告花费" width="110" :formatter="fmtMoney" />
-					<el-table-column prop="adCpc" label="CPC" width="90" :formatter="fmtMoney" />
-					<el-table-column prop="adSales" label="广告销售额" width="120" :formatter="fmtMoney" />
-					<el-table-column prop="adAcos" label="ACoS" width="100" :formatter="fmtPct" />
-				</el-table-column>
-
-				<!-- 利润 -->
-				<el-table-column v-if="showGroup('profit')" label="利润" align="center">
-					<el-table-column prop="grossProfit" label="毛利润" width="110" :formatter="fmtMoney" sortable />
-					<el-table-column prop="grossMargin" label="毛利率" width="100" :formatter="fmtPct" />
-					<el-table-column prop="avgGrossProfit" label="平均毛利润" width="120" :formatter="fmtMoney" />
-				</el-table-column>
-
-				<!-- 库存 -->
-				<el-table-column v-if="showGroup('stock')" label="库存" align="center">
-					<el-table-column prop="fbaFulfillable" label="FBA可售" width="100" />
-					<el-table-column prop="fbaAvailable" label="FBA可用" width="100" />
-					<el-table-column prop="fbaInbound" label="FBA在途" width="100" />
-					<el-table-column prop="reservedTransfers" label="预留转运" width="100" />
-					<el-table-column prop="reservedProcessing" label="预留处理中" width="110" />
-					<el-table-column prop="reservedCustomerOrders" label="预留订单" width="100" />
-					<el-table-column prop="inboundWorking" label="入库处理中" width="110" />
-					<el-table-column prop="inboundShipped" label="入库已发货" width="110" />
-					<el-table-column prop="inboundReceiving" label="入库正在接收" width="120" />
-					<el-table-column prop="fbaUnsellable" label="FBA不可售" width="110" />
-					<el-table-column prop="researching" label="调查中" width="90" />
-					<el-table-column prop="daysOfSupplyFba" label="FBA可售天数" width="110" :formatter="fmtNum" />
-					<el-table-column prop="suggestedReplenish" label="建议补货量" width="110" />
-					<el-table-column label="库龄(0-90)" width="110">
-						<el-table-column prop="age0to90" label="0-90天" width="100" />
+				<!-- 动态列：由后端字段配置(显隐/顺序) + 列组快捷筛选 共同驱动 -->
+				<template v-for="col in displayColumns" :key="col.prop">
+					<el-table-column v-if="col.prop === 'image'" fixed="left" :label="col.title" :width="col.width">
+						<template #default="{ row }">
+							<el-image v-if="row.image" :src="row.image" style="width:40px;height:40px"
+								:preview-src-list="[row.image]" fit="cover" />
+						</template>
 					</el-table-column>
-					<el-table-column prop="age91to180" label="91-180天" width="110" />
-					<el-table-column prop="age181to270" label="181-270天" width="115" />
-					<el-table-column prop="age271to365" label="271-365天" width="115" />
-					<el-table-column prop="age365plus" label="365+天" width="100" />
-				</el-table-column>
-
-				<!-- 评分/退货 -->
-				<el-table-column v-if="showGroup('all')" label="评分/退货" align="center">
-					<el-table-column prop="rating" label="评分" width="90" />
-					<el-table-column prop="reviewCount" label="Review数" width="100" />
-					<el-table-column prop="returnCount" label="30日退货" width="100" />
-				</el-table-column>
+					<el-table-column v-else :fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
+						:label="col.title" :width="col.width" :sortable="col.sortable"
+						:formatter="col.fmt" show-overflow-tooltip />
+				</template>
 			</el-table>
 			<div class="pagination-wrap">
 				<el-pagination background layout="total,sizes,prev,pager,next,jumper"
@@ -129,6 +65,7 @@
 					@size-change="handleQuery" @current-change="handleQuery" />
 			</div>
 		</div>
+		<columnSet ref="columnSetRef" @change="loadFields" />
 	</div>
 </template>
 
@@ -137,14 +74,76 @@ export default { name: "产品分析宽表" };
 </script>
 <script setup>
 import { Search } from '@element-plus/icons-vue';
+import { SettingTwo } from '@icon-park/vue-next';
 import Group from '@/components/header/group.vue';
 import Helper from '@/components/header/helper.vue';
-import { ref, reactive, toRefs, onMounted } from 'vue';
+import columnSet from '@/components/Table/column_set.vue';
+import queryFieldApi from '@/api/sys/tool/queryFieldApi.js';
+import { ref, reactive, toRefs, onMounted, computed } from 'vue';
 import productAnalysisWideApi from '@/api/amazon/product/productAnalysisWideApi.js';
 
 const groupRef = ref();
 const loading = ref(false);
 const colGroup = ref('all');
+const columnSetRef = ref();
+// 字段配置的 queryname：含 "adv" 使后端走"更新同一版本"分支，保证多次保存后显隐/顺序稳定；长度<=20(char)
+const FIELD_QUERY = 'advanalysiswide';
+
+// 列元数据事实源：group 用于列组快捷筛选，fmt 用于格式化，fixedLeft 固定左侧
+const COL_DEF = {
+	image:{title:'图片',width:'70',group:'base',fixedLeft:true},
+	name:{title:'商品名称',width:'200',group:'base',fixedLeft:true},
+	sku:{title:'SKU',width:'130',group:'base',fixedLeft:true},
+	asin:{title:'ASIN',width:'130',group:'base'},
+	msku:{title:'本地SKU',width:'130',group:'base'},
+	groupname:{title:'店铺',width:'120',group:'base'},
+	marketplacename:{title:'站点',width:'110',group:'base'},
+	brand:{title:'品牌',width:'110',group:'base'},
+	opendate:{title:'上架日期',width:'110',group:'base'},
+	price:{title:'售价',width:'100',group:'base',fmt:'money'},
+	sales7:{title:'7日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
+	sales15:{title:'15日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
+	sales30:{title:'30日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
+	order7:{title:'7日订单量',width:'100',group:'sale',sortable:true,fmt:'num'},
+	order30:{title:'30日订单量',width:'100',group:'sale',sortable:true,fmt:'num'},
+	avgSalesDay:{title:'日均销量',width:'100',group:'sale',fmt:'num'},
+	sessions:{title:'Sessions(7日)',width:'120',group:'sale',sortable:true,fmt:'num'},
+	pv:{title:'页面浏览量PV(7日)',width:'140',group:'sale',sortable:true,fmt:'num'},
+	conversionRate:{title:'转化率',width:'100',group:'sale',fmt:'pct'},
+	buybox:{title:'BuyBox占比',width:'110',group:'sale',fmt:'pct'},
+	unitsOrdered:{title:'订单商品数',width:'110',group:'sale'},
+	adImpressions:{title:'广告曝光',width:'110',group:'ad',fmt:'num'},
+	adClicks:{title:'广告点击',width:'100',group:'ad',fmt:'num'},
+	adCtr:{title:'点击率',width:'100',group:'ad',fmt:'pct'},
+	adSpend:{title:'广告花费',width:'110',group:'ad',fmt:'money'},
+	adCpc:{title:'CPC',width:'90',group:'ad',fmt:'money'},
+	adSales:{title:'广告销售额',width:'120',group:'ad',fmt:'money'},
+	adAcos:{title:'ACoS',width:'100',group:'ad',fmt:'pct'},
+	grossProfit:{title:'毛利润',width:'110',group:'profit',sortable:true,fmt:'money'},
+	grossMargin:{title:'毛利率',width:'100',group:'profit',fmt:'pct'},
+	avgGrossProfit:{title:'平均毛利润',width:'120',group:'profit',fmt:'money'},
+	fbaFulfillable:{title:'FBA可售',width:'100',group:'stock'},
+	fbaAvailable:{title:'FBA可用',width:'100',group:'stock'},
+	fbaInbound:{title:'FBA在途',width:'100',group:'stock'},
+	reservedTransfers:{title:'预留转运',width:'100',group:'stock'},
+	reservedProcessing:{title:'预留处理中',width:'110',group:'stock'},
+	reservedCustomerOrders:{title:'预留订单',width:'100',group:'stock'},
+	inboundWorking:{title:'入库处理中',width:'110',group:'stock'},
+	inboundShipped:{title:'入库已发货',width:'110',group:'stock'},
+	inboundReceiving:{title:'入库正在接收',width:'120',group:'stock'},
+	fbaUnsellable:{title:'FBA不可售',width:'110',group:'stock'},
+	researching:{title:'调查中',width:'90',group:'stock'},
+	daysOfSupplyFba:{title:'FBA可售天数',width:'110',group:'stock',fmt:'num'},
+	suggestedReplenish:{title:'建议补货量',width:'110',group:'stock'},
+	age0to90:{title:'0-90天',width:'100',group:'stock'},
+	age91to180:{title:'91-180天',width:'110',group:'stock'},
+	age181to270:{title:'181-270天',width:'115',group:'stock'},
+	age271to365:{title:'271-365天',width:'115',group:'stock'},
+	age365plus:{title:'365+天',width:'100',group:'stock'},
+	rating:{title:'评分',width:'90',group:'score'},
+	reviewCount:{title:'Review数',width:'100',group:'score'},
+	returnCount:{title:'30日退货',width:'100',group:'score'},
+};
 
 const state = reactive({
 	queryParams: {
@@ -159,18 +158,58 @@ const state = reactive({
 		order: 'desc',
 	},
 	tableData: { records: [], total: 0 },
+	fieldCols: [], // 后端字段配置(已按 findex 排序、isShow 过滤)
 });
 const { queryParams, tableData } = toRefs(state);
 
-// 列组显示控制
-function showGroup(g) {
-	if (colGroup.value === 'all') return true;
-	if (g === 'base') return true; // 基础列常驻
-	return colGroup.value === g || (colGroup.value === 'sale' && g === 'sale');
+// 最终展示列 = 字段配置 ∩ 列组快捷筛选
+const displayColumns = computed(() => {
+	return state.fieldCols.filter(col => {
+		if (colGroup.value === 'all') return true;
+		if (col.group === 'base') return true; // 基础列常驻
+		return col.group === colGroup.value;
+	});
+});
+
+// 打开自定义列弹窗（复用项目 column_set.vue：卡片网格 + 显示开关 + 拖拽排序 + 保存）
+function openColumnSet() {
+	if (columnSetRef.value) columnSetRef.value.show(FIELD_QUERY);
+}
+
+// 加载后端字段配置：无勾选时显示全部(与 GlobalTable 一致的安全默认)
+function loadFields() {
+	queryFieldApi.getVersionFieldByUserQueryName({ queryname: FIELD_QUERY }).then(res => {
+		let list = res.data || [];
+		list.sort((a, b) => (a.findex || 0) - (b.findex || 0));
+		const anyShown = list.some(f => f.isShow);
+		const cols = [];
+		list.forEach(f => {
+			const def = COL_DEF[f.ffield];
+			if (!def) return;
+			if (anyShown && !f.isShow) return;
+			cols.push({
+				prop: f.ffield,
+				title: def.title,
+				width: f.width || def.width,
+				group: def.group,
+				fixedLeft: !!def.fixedLeft,
+				sortable: !!def.sortable,
+				fmt: fmtFor(def.fmt),
+			});
+		});
+		state.fieldCols = cols;
+	});
+}
+function fmtFor(type) {
+	if (type === 'money') return fmtMoney;
+	if (type === 'num') return fmtNum;
+	if (type === 'pct') return fmtPct;
+	return undefined;
 }
 
 onMounted(() => {
 	if (groupRef.value) groupRef.value.init(null, null);
+	loadFields();
 	handleQuery();
 });
 
@@ -243,7 +282,8 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 .main-sty { padding: 0; }
 .gird-line-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
 .group-nav { display: flex; align-items: center; gap: 16px; padding: 8px 16px; margin-top: 8px; }
-.group-nav .tip { color: var(--el-text-color-secondary); font-size: 12px; }
+.group-nav .tip { color: var(--el-text-color-secondary); font-size: 12px; margin-left: auto; }
+.group-nav .ic-btn { display: inline-flex; align-items: center; gap: 4px; }
 .table-wrap { margin-top: 8px; padding: 8px 12px; }
 .pagination-wrap { display: flex; justify-content: flex-end; padding: 12px 0; }
 </style>

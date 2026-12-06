@@ -105,7 +105,7 @@ import com.aec.common.mvc.BizException;
 import com.aec.common.result.Result;
 
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.extra.spring.SpringUtil;
+import com.aec.util.SpringUtil;
 @Service
 public class FulfillmentInboundServiceImpl implements IFulfillmentInboundService {
 	@Autowired

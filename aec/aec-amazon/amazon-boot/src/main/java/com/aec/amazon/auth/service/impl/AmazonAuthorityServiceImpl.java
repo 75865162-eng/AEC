@@ -9,7 +9,7 @@ import java.util.concurrent.Future;
 
 import jakarta.annotation.Resource;
 
-import cn.hutool.extra.spring.SpringUtil;
+import com.aec.util.SpringUtil;
 import com.aec.amazon.performance.mapper.AmazonAuthMarketPerformanceMapper;
 import com.aec.amazon.performance.pojo.entity.AmazonAuthMarketPerformance;
 import org.apache.http.HttpException;

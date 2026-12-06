@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aec.amazon.inventory.mapper.ReplenishCalcMapper">
+
+    <!--
+      补货计算批量取数：一次SQL取全量，避免N+1。
+      口径（全部来自真实表，不猜字段）：
+        销量   t_product_in_order: sales_seven/sales_fifteen/sales_month + t_product_info.openDate
+        (生产真实销量在 t_product_in_order，t_product_in_sys 为 0 行)
+        发货量 t_inventory_report 无此字段，置 0(不参与补货量核心计算)
+        FBA库存 t_inventory_report: afn_fulfillable_quantity/reserved/inbound_working/shipped/receiving
+        (生产 t_amz_inventory_planning 为 0 行；t_inventory_report 由任务245/255每日自动更新)
+        海外仓 t_erp_inventory JOIN t_erp_warehouse(ftype->t_erp_warehouse_type.name='oversea_usable')
+        国内仓 t_erp_inventory JOIN t_erp_warehouse(ftype->'self_usable')
+        采购    t_erp_purchase_form_entry: amount - totalin (auditstatus=2已审核)
+      注：跨库同实例(db_amazon/db_erp)用库名前缀，与现有SQL惯例一致。
+    -->
+    <select id="selectCalcSources" resultType="com.aec.amazon.inventory.pojo.vo.ReplenishCalcSourceVo">
+        SELECT
+            ifnull(opt.msku, i.sku) msku,
+            t.sku sku,
+            t.`asin` `asin`,
+            a.groupid groupid,
+            m.marketplaceId marketplaceid,
+            ifnull(p.location, p.url) image,
+            i.name pname,
+            u.name owner,
+            s.name productStatus,
+            i.openDate openDate,
+            ifnull(sys.sales_seven,0) salesSeven,
+            ifnull(sys.sales_fifteen,0) salesFifteen,
+            ifnull(sys.sales_month,0) salesMonth,
+            0 shippedT7,
+            0 shippedT30,
+            0 shippedT60,
+            0 shippedT90,
+            ifnull(sys.lastupdate, t.byday) dataCutoff,
+            ifnull(t.afn_fulfillable_quantity,0) fbaAvailable,
+            ifnull(t.afn_reserved_quantity,0) fbaReserved,
+            ifnull(t.afn_inbound_working_quantity,0) fbaInboundWorking,
+            ifnull(t.afn_inbound_shipped_quantity,0) fbaInboundShipped,
+            ifnull(t.afn_inbound_receiving_quantity,0) fbaInboundReceived,
+            t.byday snapshotDate,
+            ifnull(ov.qty,0) overseaQty,
+            ifnull(ovf.qty,0) overseaToFbaQty,
+            ifnull(dm.qty,0) domesticQty,
+            ifnull(dml.lockedqty,0) domesticLockedQty,
+            ifnull(po.onway,0) purchaseOnway,
+            ifnull(po.undelivered,0) purchaseUndelivered
+        FROM t_inventory_report t
+        LEFT JOIN t_amazon_auth a ON a.id = t.amazonAuthId
+        LEFT JOIN t_marketplace m ON m.marketplaceId = t.marketplaceid
+        LEFT JOIN t_product_info i ON i.amazonAuthId = t.amazonAuthId AND i.marketplaceid = t.marketplaceid AND i.sku = t.sku
+        LEFT JOIN t_picture p ON p.id = i.image
+        LEFT JOIN t_product_in_opt opt ON opt.pid = i.id
+        LEFT JOIN t_product_in_order sys ON sys.pid = i.id
+        LEFT JOIN t_product_info_status_define s ON s.name = i.status AND s.shopid = a.shop_id
+        LEFT JOIN db_erp.t_erp_material ma ON ma.sku = ifnull(opt.msku, i.sku) AND ma.shopid = a.shop_id
+        LEFT JOIN db_admin.t_userinfo u ON u.id = ma.owner
+        -- 海外仓可用库存(ftype=oversea_usable)
+        LEFT JOIN (
+            SELECT inv.materialid, SUM(inv.quantity) qty
+            FROM db_erp.t_erp_inventory inv
+            JOIN db_erp.t_erp_warehouse w ON w.id = inv.warehouseid
+            JOIN db_erp.t_erp_warehouse_type wt ON wt.id = w.ftype AND wt.name = 'oversea_usable'
+            WHERE w.shopid = #{shopid,jdbcType=CHAR} AND w.disabled = '0'
+            GROUP BY inv.materialid
+        ) ov ON ov.materialid = ma.id
+        -- 海外仓->FBA在途(海外仓调拨单，已审核未到货)
+        LEFT JOIN (
+            SELECT d.materialid, SUM(d.amount) qty
+            FROM db_erp.t_erp_dispatch_oversea_form_entry d
+            JOIN db_erp.t_erp_dispatch_oversea_form f ON f.id = d.formid
+            WHERE f.shopid = #{shopid,jdbcType=CHAR} AND f.auditstatus = 2 AND f.arrivalTime IS NULL
+            GROUP BY d.materialid
+        ) ovf ON ovf.materialid = ma.id
+        -- 国内仓可用/锁定库存(ftype=self_usable)
+        LEFT JOIN (
+            SELECT inv.materialid,
+                   SUM(CASE WHEN inv.status = 'available' THEN inv.quantity ELSE 0 END) qty,
+                   SUM(CASE WHEN inv.status = 'locked' THEN inv.quantity ELSE 0 END) lockedqty
+            FROM db_erp.t_erp_inventory inv
+            JOIN db_erp.t_erp_warehouse w ON w.id = inv.warehouseid
+            JOIN db_erp.t_erp_warehouse_type wt ON wt.id = w.ftype AND wt.name = 'self_usable'
+            WHERE w.shopid = #{shopid,jdbcType=CHAR} AND w.disabled = '0'
+            GROUP BY inv.materialid
+        ) dm ON dm.materialid = ma.id
+        LEFT JOIN (
+            SELECT inv.materialid, SUM(inv.quantity) lockedqty
+            FROM db_erp.t_erp_inventory inv
+            JOIN db_erp.t_erp_warehouse w ON w.id = inv.warehouseid
+            JOIN db_erp.t_erp_warehouse_type wt ON wt.id = w.ftype AND wt.name = 'self_usable'
+            WHERE w.shopid = #{shopid,jdbcType=CHAR} AND w.disabled = '0' AND inv.status = 'locked'
+            GROUP BY inv.materialid
+        ) dml ON dml.materialid = ma.id
+        -- 采购在途/未交货(已审核entry，amount-totalin；shopid取自主表)
+        LEFT JOIN (
+            SELECT e.materialid,
+                   SUM(CASE WHEN e.auditstatus = 2 AND e.inwhstatus &lt; 2 THEN ifnull(e.amount,0) - ifnull(e.totalin,0) ELSE 0 END) onway,
+                   SUM(CASE WHEN e.auditstatus = 2 THEN greatest(ifnull(e.amount,0) - ifnull(e.totalin,0), 0) ELSE 0 END) undelivered
+            FROM db_erp.t_erp_purchase_form_entry e
+            JOIN db_erp.t_erp_purchase_form pf ON pf.id = e.formid
+            WHERE pf.shopid = #{shopid,jdbcType=CHAR}
+            GROUP BY e.materialid
+        ) po ON po.materialid = ma.id
+        WHERE a.shop_id = #{shopid,jdbcType=CHAR}
+    </select>
+
+    <select id="selectRules" resultType="java.util.HashMap">
+        SELECT id, shopid, scope, msku, marketplaceid, transtype,
+               purchase_days, domestic_process_days, first_leg_days,
+               oversea_process_days, fba_receive_days, safe_days, target_cover_days,
+               warn_days, moq, pack_size
+        FROM t_replenish_rule
+        WHERE shopid = #{shopid,jdbcType=CHAR} AND enabled = b'1'
+        ORDER BY scope DESC, id DESC
+    </select>
+
+    <select id="selectAllShopids" resultType="java.lang.String">
+        SELECT DISTINCT shop_id FROM t_amazon_auth WHERE shop_id IS NOT NULL AND shop_id != ''
+    </select>
+
+</mapper>

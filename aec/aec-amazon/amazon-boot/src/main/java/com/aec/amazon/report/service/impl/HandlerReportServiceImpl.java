@@ -1,6 +1,6 @@
 package com.aec.amazon.report.service.impl;
 
-import cn.hutool.extra.spring.SpringUtil;
+import com.aec.util.SpringUtil;
 import com.alibaba.fastjson.JSONObject;
 import com.amazon.spapi.SellingPartnerAPIAA.LWAException;
 import com.amazon.spapi.api.ReportsApi;

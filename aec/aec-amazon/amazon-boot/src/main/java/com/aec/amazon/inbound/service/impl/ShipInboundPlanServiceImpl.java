@@ -1,7 +1,7 @@
 package com.aec.amazon.inbound.service.impl;
 
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.extra.spring.SpringUtil;
+import com.aec.util.SpringUtil;
 import com.amazon.spapi.model.fulfillmentinbound.Address;
 import com.amazon.spapi.model.fulfillmentinbound.InboundShipmentInfo;
 import com.amazon.spapi.model.fulfillmentinbound.InboundShipmentList;

@@ -1,0 +1,13 @@
+{
+  "name": "aec-replenish-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "补货建议功能 Playwright 真实浏览器验收（任务书第11节C项）",
+  "scripts": {
+    "test": "playwright test",
+    "install-browser": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

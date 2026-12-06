@@ -158,3 +158,60 @@ REPLACE INTO `t_sys_query_field` (`fquery`, `ffield`, `title`, `titleTooltip`, `
 REPLACE INTO `t_sys_query_field` (`fquery`, `ffield`, `title`, `titleTooltip`, `width`, `findex`, `formatter`, `footerFormatter`, `sortable`, `valign`, `align`, `createdate`) VALUES ('analysistarget', 'spd', '广告花费', NULL, NULL, 12, 'num', NULL, NULL, NULL, NULL, '2019-08-24 14:03:24');
 REPLACE INTO `t_sys_query_field` (`fquery`, `ffield`, `title`, `titleTooltip`, `width`, `findex`, `formatter`, `footerFormatter`, `sortable`, `valign`, `align`, `createdate`) VALUES ('analysistarget', 'tos', '广告销售额', NULL, NULL, 17, 'num', NULL, NULL, NULL, NULL, '2019-08-24 14:03:25');
 REPLACE INTO `t_sys_query_field` (`fquery`, `ffield`, `title`, `titleTooltip`, `width`, `findex`, `formatter`, `footerFormatter`, `sortable`, `valign`, `align`, `createdate`) VALUES ('analysistarget', 'uns', '销量', NULL, NULL, 5, 'num', NULL, NULL, NULL, NULL, '2019-08-21 17:00:51');
+
+
+
+
+
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','image','图片','70',1,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','name','商品名称','200',2,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','sku','SKU','130',3,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','asin','ASIN','130',4,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','msku','本地SKU','130',5,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','groupname','店铺','120',6,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','marketplacename','站点','110',7,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','brand','品牌','110',8,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','opendate','上架日期','110',9,NULL,NULL,NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','price','售价','100',10,NULL,'money',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','sales7','7日销量','100',11,b'1','num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','sales15','15日销量','100',12,b'1','num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','sales30','30日销量','100',13,b'1','num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','order7','7日订单量','100',14,b'1','num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','order30','30日订单量','100',15,b'1','num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','avgSalesDay','日均销量','100',16,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','sessions','Sessions(7日)','120',17,b'1','num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','pv','页面浏览量PV(7日)','140',18,b'1','num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','conversionRate','转化率','100',19,NULL,'pct',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','buybox','BuyBox占比','110',20,NULL,'pct',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','unitsOrdered','订单商品数','110',21,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','adImpressions','广告曝光','110',22,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','adClicks','广告点击','100',23,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','adCtr','点击率','100',24,NULL,'pct',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','adSpend','广告花费','110',25,NULL,'money',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','adCpc','CPC','90',26,NULL,'money',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','adSales','广告销售额','120',27,NULL,'money',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','adAcos','ACoS','100',28,NULL,'pct',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','grossProfit','毛利润','110',29,b'1','money',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','grossMargin','毛利率','100',30,NULL,'pct',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','avgGrossProfit','平均毛利润','120',31,NULL,'money',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','fbaFulfillable','FBA可售','100',32,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','fbaAvailable','FBA可用','100',33,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','fbaInbound','FBA在途','100',34,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','reservedTransfers','预留转运','100',35,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','reservedProcessing','预留处理中','110',36,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','reservedCustomerOrders','预留订单','100',37,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','inboundWorking','入库处理中','110',38,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','inboundShipped','入库已发货','110',39,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','inboundReceiving','入库正在接收','120',40,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','fbaUnsellable','FBA不可售','110',41,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','researching','调查中','90',42,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','daysOfSupplyFba','FBA可售天数','110',43,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','suggestedReplenish','建议补货量','110',44,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','age0to90','0-90天','100',45,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','age91to180','91-180天','110',46,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','age181to270','181-270天','115',47,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','age271to365','271-365天','115',48,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','age365plus','365+天','100',49,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','rating','评分','90',50,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','reviewCount','Review数','100',51,NULL,'num',NOW());
+REPLACE INTO `t_sys_query_field` (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`) VALUES ('advanalysiswide','returnCount','30日退货','100',52,NULL,'num',NOW());

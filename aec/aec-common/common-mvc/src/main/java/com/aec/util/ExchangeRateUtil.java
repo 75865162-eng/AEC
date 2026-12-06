@@ -11,7 +11,7 @@ import com.aec.common.mvc.BizException;
 import com.aec.common.result.Result;
 
 import cn.hutool.core.collection.CollUtil;
-import cn.hutool.extra.spring.SpringUtil;
+import com.aec.util.SpringUtil;
 
 public class ExchangeRateUtil {
 	
