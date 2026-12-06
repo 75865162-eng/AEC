@@ -70,6 +70,10 @@
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
     </update>
 
+    <select id="listResultIdsByPlan" resultType="java.lang.Long">
+        SELECT result_id FROM t_replenish_plan_item WHERE plan_id = #{planId} AND result_id IS NOT NULL
+    </select>
+
     <insert id="saveLog">
         INSERT INTO t_replenish_opt_log (
             shopid, biz_type, biz_id, msku, action, before_value, after_value, reason,

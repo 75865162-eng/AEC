@@ -129,11 +129,11 @@ public class ReplenishPlanServiceImpl {
     @Transactional(rollbackFor = Exception.class)
     public void cancelPlan(Long planId, UserInfo user) {
         String shopid = user.getCompanyid();
-        Map<String, Object> plan = planMapper.getPlan(planId, shopid);
         planMapper.updatePlanStatus(planId, "已取消", null);
-        if (plan != null && plan.get("result_id") != null) {
-            List<Long> ids = new ArrayList<>();
-            ids.add(toLong(plan.get("result_id")));
+        // 来源建议ID从明细表取(主表 result_id  historically 未写入，恒为 null)，
+        // 保证取消计划后所有来源建议都能退回"待处理"，状态闭环真正生效。
+        List<Long> ids = planMapper.listResultIdsByPlan(planId);
+        if (ids != null && !ids.isEmpty()) {
             planMapper.markResultPlanned(ids, "待处理");
         }
         writeLog(shopid, "cancel", planId, null, "取消补货计划", "已加入计划", "已取消", "", user);

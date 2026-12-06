@@ -38,6 +38,8 @@ public class ReplenishResultDTO extends BasePageQuery {
     /** 预计断货日期区间 */
     private String stockoutDateStart;
     private String stockoutDateEnd;
-    /** 排序字段：coverDays/avgSales/finalQty，排序方向由基类 sort/order 提供 */
+    /** 排序字段：coverDays/avgSales/finalQty/salesSeven/salesFifteen/salesMonth/priority，排序方向由基类 sort/order 提供 */
     private String sortField;
+    /** 优先级置顶：点击某优先级标签时把该状态排到最前，与 sortField='priority' 配合使用 */
+    private String priorityTop;
 }
