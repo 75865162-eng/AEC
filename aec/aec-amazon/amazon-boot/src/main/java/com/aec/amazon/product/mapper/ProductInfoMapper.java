@@ -68,4 +68,7 @@ public interface ProductInfoMapper extends BaseMapper<ProductInfo> {
     /** 产品分析宽表：分页列表（对标赛狐，隔离新增；分页插件自动 count+limit） */
     IPage<ProductAnalysisWideVo> selectAnalysisWideList(Page<?> page, @Param("param") Map<String, Object> param);
 
+    /** 产品分析时间段：按天表聚合主区间/对比区间的销量/订单/销售额，按 pid 返回 */
+    List<Map<String, Object>> selectSalesPeriodAgg(@Param("param") Map<String, Object> param);
+
 }

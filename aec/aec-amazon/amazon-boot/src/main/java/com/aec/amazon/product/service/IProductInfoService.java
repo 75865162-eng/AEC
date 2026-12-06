@@ -89,4 +89,7 @@ public interface IProductInfoService extends IService<ProductInfo> {
 	/** 产品分析宽表：分页列表（对标赛狐），隔离新增 */
 	IPage<ProductAnalysisWideVo> getAnalysisWideList(Page<?> page, Map<String, Object> parameter);
 
+	/** 产品分析宽表——时间段+对比（独立接口，权限口径与 getAnalysisWideList 一致） */
+	IPage<ProductAnalysisWideVo> getAnalysisWideByPeriod(Page<?> page, Map<String, Object> parameter);
+
 }

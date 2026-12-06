@@ -7,6 +7,12 @@ function wideList(data) {
 	return request.post("/amazon/api/v1/report/product/analysis/wideList", data);
 }
 
+/** 时间段+对比：按日期区间真实聚合销售类指标并计算对比值 */
+function wideListByPeriod(data) {
+	return request.post("/amazon/api/v1/report/product/analysis/wideListByPeriod", data);
+}
+
 export default {
 	wideList,
+	wideListByPeriod,
 };

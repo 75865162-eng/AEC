@@ -1049,4 +1049,46 @@
 		<include refid="analysisWideWhere" />
 	</select>
 
+	<!--
+	  产品分析(宽表)时间段+对比：从按天历史表 t_orders_summary 真实聚合。
+	  仅聚合当前页 pid 列表(由 Service 传入)，避免全表扫描。
+	  主区间: beginDate~endDate；对比区间: compareBegin~compareEnd(同比时去年同区间，存量库无数据则返回0)。
+	  三组指标: 销量合计(quantity)、订单量(ordersum)、销售额(orderprice)。
+	-->
+	<select id="selectSalesPeriodAgg" resultType="java.util.Map">
+		select
+			os.sku as sku,
+			os.marketplaceid as marketplaceid,
+			os.amazonAuthId as amazonAuthId,
+			sum(case when os.purchase_date &gt;= #{param.beginDate} and os.purchase_date &lt;= #{param.endDate}
+				then ifnull(os.quantity,0) else 0 end) as curQty,
+			sum(case when os.purchase_date &gt;= #{param.beginDate} and os.purchase_date &lt;= #{param.endDate}
+				then ifnull(os.ordersum,0) else 0 end) as curOrders,
+			sum(case when os.purchase_date &gt;= #{param.beginDate} and os.purchase_date &lt;= #{param.endDate}
+				then ifnull(os.orderprice,0) else 0 end) as curAmount,
+			sum(case when os.purchase_date &gt;= #{param.compareBegin} and os.purchase_date &lt;= #{param.compareEnd}
+				then ifnull(os.quantity,0) else 0 end) as cmpQty,
+			sum(case when os.purchase_date &gt;= #{param.compareBegin} and os.purchase_date &lt;= #{param.compareEnd}
+				then ifnull(os.ordersum,0) else 0 end) as cmpOrders,
+			sum(case when os.purchase_date &gt;= #{param.compareBegin} and os.purchase_date &lt;= #{param.compareEnd}
+				then ifnull(os.orderprice,0) else 0 end) as cmpAmount
+		from t_orders_summary os
+		where 1=1
+		<if test="param.skuList != null and param.skuList.size() > 0">
+			and os.sku in
+			<foreach collection="param.skuList" item="s" open="(" separator="," close=")">
+				#{s}
+			</foreach>
+		</if>
+		<if test="param.marketplaceid != null and param.marketplaceid != ''">
+			and os.marketplaceid = #{param.marketplaceid}
+		</if>
+		<if test="param.amazonAuthId != null and param.amazonAuthId != ''">
+			and os.amazonAuthId = #{param.amazonAuthId}
+		</if>
+		and (os.purchase_date between #{param.beginDate} and #{param.endDate}
+		     or os.purchase_date between #{param.compareBegin} and #{param.compareEnd})
+		group by os.sku, os.marketplaceid, os.amazonAuthId
+	</select>
+
 </mapper>

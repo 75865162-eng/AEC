@@ -24,6 +24,49 @@
 			<Helper name="产品分析" />
 		</div>
 
+		<!-- 时间段 + 对比（参考竞品：顶部日期范围 + 右上角对比选择器） -->
+		<div class="period-bar el-white-bg">
+			<el-select v-model="periodPreset" @change="onPeriodPreset" style="width:110px">
+				<el-option label="近7天" value="7" />
+				<el-option label="近15天" value="15" />
+				<el-option label="近30天" value="30" />
+				<el-option label="自定义" value="custom" />
+			</el-select>
+			<el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
+				range-separator="~" start-placeholder="开始日期" end-placeholder="结束日期"
+				:disabled-date="d => d.getTime() > Date.now()" :clearable="false" @change="onDateChange"
+				style="width:250px" />
+			<el-popover v-model:visible="comparePop" placement="bottom-start" :width="250" trigger="click">
+				<template #reference>
+					<el-button class="ic-btn">
+						<span>对比</span>
+						<el-icon><edit-pen /></el-icon>
+					</el-button>
+				</template>
+				<div class="compare-pop">
+					<div class="compare-title">对比方式</div>
+					<el-radio-group v-model="cmpDraft" class="compare-opts">
+						<el-radio value="yoy">同比</el-radio>
+						<el-radio value="mom">环比</el-radio>
+						<el-radio value="custom">自定义对比</el-radio>
+					</el-radio-group>
+					<div v-if="cmpDraft === 'custom'" class="cmp-range">
+						<el-date-picker v-model="cmpRange" type="daterange" value-format="YYYY-MM-DD"
+							range-separator="~" start-placeholder="对比开始" end-placeholder="对比结束"
+							:disabled-date="d => d.getTime() > Date.now()" style="width:100%" />
+					</div>
+					<div v-if="cmpDraft === 'yoy'" class="cmp-hint">生产库无去年同期数据，同比值将显示 `-`</div>
+					<div class="compare-actions">
+						<el-button size="small" @click="comparePop = false">取消</el-button>
+						<el-button size="small" type="primary" @click="applyCompare">确定</el-button>
+					</div>
+				</div>
+			</el-popover>
+			<el-tag v-if="compareMode !== 'none'" size="small" closable @close="clearCompare"
+				class="cmp-tag">{{ compareLabel }}</el-tag>
+			<el-button class="ic-btn" title="重置" @click="resetPeriod">重置</el-button>
+		</div>
+
 		<!-- 列组快捷定位 -->
 		<div class="group-nav el-white-bg">
 			<el-radio-group v-model="colGroup" size="small">
@@ -38,7 +81,7 @@
 				<setting-two theme="outline" size="16" :strokeWidth="3" />
 				<span>自定义列</span>
 			</el-button>
-			<span class="tip">共 {{ tableData.total }} 条 · 指标口径复用生产商品分析（销售/流量/广告为7日窗口，库存/评分为最新快照）</span>
+			<span class="tip">共 {{ tableData.total }} 条 · 销售类随所选区间真实聚合（t_orders_summary）；广告/利润/库存/评分为最新快照</span>
 		</div>
 
 		<div class="table-wrap el-white-bg">
@@ -51,6 +94,18 @@
 						<template #default="{ row }">
 							<el-image v-if="row.image" :src="row.image" style="width:40px;height:40px"
 								:preview-src-list="[row.image]" fit="cover" />
+						</template>
+					</el-table-column>
+					<!-- 支持对比的列：主值 + 对比变化率(红涨绿跌) -->
+					<el-table-column v-else-if="cmpFields[col.prop]" :fixed="col.fixedLeft ? 'left' : false"
+						:label="dynamicLabel(col)" :width="Number(col.width) + (compareMode !== 'none' ? 40 : 0)"
+						:sortable="col.sortable">
+						<template #default="{ row }">
+							<div class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</div>
+							<div v-if="compareMode !== 'none'" class="cell-cmp">
+								<span class="cmp-label">{{ compareLabel }}</span>
+								<span :class="cmpClass(row, col.prop)">{{ cmpText(row, col.prop) }}</span>
+							</div>
 						</template>
 					</el-table-column>
 					<el-table-column v-else :fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
@@ -73,7 +128,7 @@
 export default { name: "产品分析宽表" };
 </script>
 <script setup>
-import { Search } from '@element-plus/icons-vue';
+import { Search, EditPen } from '@element-plus/icons-vue';
 import { SettingTwo } from '@icon-park/vue-next';
 import Group from '@/components/header/group.vue';
 import Helper from '@/components/header/helper.vue';
@@ -86,6 +141,72 @@ const groupRef = ref();
 const loading = ref(false);
 const colGroup = ref('all');
 const columnSetRef = ref();
+
+// ===== 时间段 + 对比 =====
+function fmtDate(d) {
+	const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
+	return `${y}-${m}-${day}`;
+}
+function dateBefore(days) {
+	const d = new Date(); d.setTime(d.getTime() - 3600 * 1000 * 24 * days); return d;
+}
+const periodPreset = ref('30');
+const dateRange = ref([fmtDate(dateBefore(30)), fmtDate(dateBefore(1))]);
+const comparePop = ref(false);
+const cmpDraft = ref('none');       // 弹窗草稿：none/yoy/mom/custom
+const compareMode = ref('none');    // 已生效：none/yoy/mom/custom
+const cmpRange = ref([fmtDate(dateBefore(60)), fmtDate(dateBefore(31))]);
+// 支持对比的列 -> 后端对比变化率字段
+const cmpFields = {
+	sales7: 'salesDelta',
+	order7: 'orderDelta',
+	salesAmount7: 'salesAmountDelta',
+};
+const compareLabel = computed(() => ({
+	yoy: '同比', mom: '环比', custom: '自定义对比', none: ''
+}[compareMode.value] || ''));
+// 切换时间段预设
+function onPeriodPreset(val) {
+	if (val !== 'custom') {
+		const n = Number(val);
+		dateRange.value = [fmtDate(dateBefore(n)), fmtDate(dateBefore(1))];
+	}
+	handleQuery();
+}
+function onDateChange() { periodPreset.value = 'custom'; handleQuery(); }
+function applyCompare() {
+	if (cmpDraft.value === 'custom' && (!cmpRange.value || cmpRange.value.length !== 2)) return;
+	compareMode.value = cmpDraft.value;
+	comparePop.value = false;
+	handleQuery();
+}
+function clearCompare() { compareMode.value = 'none'; cmpDraft.value = 'none'; handleQuery(); }
+function resetPeriod() {
+	periodPreset.value = '30';
+	dateRange.value = [fmtDate(dateBefore(30)), fmtDate(dateBefore(1))];
+	compareMode.value = 'none'; cmpDraft.value = 'none';
+	handleQuery();
+}
+// 列标题：选时间段后销售类改为"区间"口径，避免"7日"误导
+function dynamicLabel(col) {
+	if (compareMode.value !== 'none' && cmpFields[col.prop] && periodPreset.value === 'custom') {
+		return col.title.replace(/7日|15日|30日/, '区间');
+	}
+	return col.title;
+}
+// 对比值文案与颜色(中国习惯：涨红跌绿)；无数据显示 '-'
+function cmpText(row, prop) {
+	const delta = row[cmpFields[prop]];
+	if (delta === null || delta === undefined || delta === '') return '-';
+	const v = Number(delta);
+	return (v > 0 ? '+' : '') + v.toFixed(2) + '%';
+}
+function cmpClass(row, prop) {
+	const delta = row[cmpFields[prop]];
+	if (delta === null || delta === undefined || delta === '') return 'cmp-flat';
+	const v = Number(delta);
+	return v > 0 ? 'cmp-up' : (v < 0 ? 'cmp-down' : 'cmp-flat');
+}
 // 字段配置的 queryname：含 "adv" 使后端走"更新同一版本"分支，保证多次保存后显隐/顺序稳定；长度<=20(char)
 const FIELD_QUERY = 'advanalysiswide';
 
@@ -222,9 +343,25 @@ function groupChange(obj) {
 
 function handleQuery() {
 	loading.value = true;
-	productAnalysisWideApi.wideList(state.queryParams).then(res => {
+	const params = Object.assign({}, state.queryParams);
+	if (dateRange.value && dateRange.value.length === 2) {
+		params.beginDate = dateRange.value[0];
+		params.endDate = dateRange.value[1];
+	}
+	params.compareMode = compareMode.value;
+	if (compareMode.value === 'custom' && cmpRange.value && cmpRange.value.length === 2) {
+		params.compareBegin = cmpRange.value[0];
+		params.compareEnd = cmpRange.value[1];
+	}
+	productAnalysisWideApi.wideListByPeriod(params).then(res => {
 		state.tableData.records = (res.data && res.data.records) || [];
 		state.tableData.total = (res.data && res.data.total) || 0;
+	}).catch(() => {
+		// 新接口异常时回退旧接口，保证页面可用
+		return productAnalysisWideApi.wideList(state.queryParams).then(res => {
+			state.tableData.records = (res.data && res.data.records) || [];
+			state.tableData.total = (res.data && res.data.total) || 0;
+		});
 	}).finally(() => { loading.value = false; });
 }
 
@@ -281,9 +418,26 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 <style scoped="scoped">
 .main-sty { padding: 0; }
 .gird-line-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
-.group-nav { display: flex; align-items: center; gap: 16px; padding: 8px 16px; margin-top: 8px; }
+.period-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; margin-top: 8px; flex-wrap: wrap; }
+.period-bar .ic-btn { display: inline-flex; align-items: center; gap: 4px; }
+.period-bar .cmp-tag { margin-left: 4px; }
+.group-nav { display: flex; align-items: center; gap: 16px; padding: 8px 16px; margin-top: 4px; }
 .group-nav .tip { color: var(--el-text-color-secondary); font-size: 12px; margin-left: auto; }
 .group-nav .ic-btn { display: inline-flex; align-items: center; gap: 4px; }
 .table-wrap { margin-top: 8px; padding: 8px 12px; }
 .pagination-wrap { display: flex; justify-content: flex-end; padding: 12px 0; }
+/* 对比弹窗 */
+.compare-pop { padding: 4px; }
+.compare-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+.compare-opts { display: flex; flex-direction: column; gap: 8px; }
+.cmp-range { margin-top: 12px; }
+.cmp-hint { margin-top: 10px; font-size: 12px; color: var(--el-color-warning); }
+.compare-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* 单元格对比值：中国习惯 涨红跌绿 */
+.cell-main { line-height: 1.3; }
+.cell-cmp { font-size: 11px; line-height: 1.3; margin-top: 2px; white-space: nowrap; }
+.cmp-label { color: var(--el-text-color-secondary); margin-right: 3px; }
+.cmp-up { color: #d9001b; font-weight: 600; }
+.cmp-down { color: #16a34a; font-weight: 600; }
+.cmp-flat { color: var(--el-text-color-placeholder); }
 </style>

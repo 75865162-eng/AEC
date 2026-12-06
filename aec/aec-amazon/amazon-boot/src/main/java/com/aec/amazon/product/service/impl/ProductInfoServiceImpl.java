@@ -1234,6 +1234,116 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 		public IPage<ProductAnalysisWideVo> getAnalysisWideList(Page<?> page, Map<String, Object> parameter) {
 			return this.baseMapper.selectAnalysisWideList(page, parameter);
 		}
+
+		@Override
+		public IPage<ProductAnalysisWideVo> getAnalysisWideByPeriod(Page<?> page, Map<String, Object> parameter) {
+			// 1) 主列表：完全复用生产宽表 SQL，权限/口径/分页零改动
+			IPage<ProductAnalysisWideVo> result = this.baseMapper.selectAnalysisWideList(page, parameter);
+			List<ProductAnalysisWideVo> records = result.getRecords();
+			String mode = (String) parameter.get("compareMode");
+			for (ProductAnalysisWideVo vo : records) {
+				vo.setCompareMode(mode == null ? "none" : mode);
+			}
+			if (records == null || records.isEmpty()) return result;
+
+			// 2) 归一化主区间（缺省近30天）
+			java.time.LocalDate end, begin;
+			try {
+				end = java.time.LocalDate.parse((String) parameter.get("endDate"));
+				begin = java.time.LocalDate.parse((String) parameter.get("beginDate"));
+			} catch (Exception e) {
+				end = java.time.LocalDate.now().minusDays(1);
+				begin = end.minusDays(29);
+			}
+			if (begin.isAfter(end)) { java.time.LocalDate t = begin; begin = end; end = t; }
+			final java.time.LocalDate fBegin = begin, fEnd = end;
+			final int days = (int) (java.time.temporal.ChronoUnit.DAYS.between(begin, end) + 1);
+
+			// 3) 计算对比区间：环比=紧邻的前等长区间；同比=去年同区间；自定义=前端传入
+			java.time.LocalDate cmpBegin, cmpEnd;
+			if ("mom".equals(mode)) {
+				cmpEnd = begin.minusDays(1);
+				cmpBegin = cmpEnd.minusDays(days - 1);
+			} else if ("yoy".equals(mode)) {
+				cmpBegin = begin.minusYears(1);
+				cmpEnd = end.minusYears(1);
+			} else if ("custom".equals(mode)) {
+				try {
+					cmpBegin = java.time.LocalDate.parse((String) parameter.get("compareBegin"));
+					cmpEnd = java.time.LocalDate.parse((String) parameter.get("compareEnd"));
+				} catch (Exception e) {
+					cmpBegin = fBegin; cmpEnd = fEnd;
+				}
+			} else {
+				cmpBegin = fBegin; cmpEnd = fEnd;
+			}
+			final java.time.LocalDate cBegin = cmpBegin, cEnd = cmpEnd;
+
+			// 4) 当前页 sku 集合（用于按天聚合只查本页，避免全表扫描）
+			List<String> skuList = new java.util.ArrayList<String>();
+			for (ProductAnalysisWideVo vo : records) {
+				if (vo.getSku() != null && !skuList.contains(vo.getSku())) skuList.add(vo.getSku());
+			}
+			Map<String, Object> aggParam = new java.util.HashMap<String, Object>(parameter);
+			aggParam.put("skuList", skuList);
+			aggParam.put("beginDate", fBegin.toString());
+			aggParam.put("endDate", fEnd.toString());
+			aggParam.put("compareBegin", cBegin.toString());
+			aggParam.put("compareEnd", cEnd.toString());
+			List<Map<String, Object>> aggs = this.baseMapper.selectSalesPeriodAgg(aggParam);
+
+			// 5) 按 sku 建索引（同一 sku 多站点时取合计）
+			Map<String, Map<String, Object>> aggBySku = new java.util.HashMap<String, Map<String, Object>>();
+			if (aggs != null) {
+				for (Map<String, Object> a : aggs) {
+					String k = String.valueOf(a.get("sku"));
+					Map<String, Object> exist = aggBySku.get(k);
+					if (exist == null) { aggBySku.put(k, a); continue; }
+					exist.put("curQty", num(exist.get("curQty")) + num(a.get("curQty")));
+					exist.put("curOrders", num(exist.get("curOrders")) + num(a.get("curOrders")));
+					exist.put("curAmount", num(exist.get("curAmount")) + num(a.get("curAmount")));
+					exist.put("cmpQty", num(exist.get("cmpQty")) + num(a.get("cmpQty")));
+					exist.put("cmpOrders", num(exist.get("cmpOrders")) + num(a.get("cmpOrders")));
+					exist.put("cmpAmount", num(exist.get("cmpAmount")) + num(a.get("cmpAmount")));
+				}
+			}
+
+			// 6) 覆盖销售类字段为主区间真实值，并填充对比值
+			for (ProductAnalysisWideVo vo : records) {
+				vo.setPeriodDays(days);
+				Map<String, Object> a = aggBySku.get(vo.getSku());
+				if (a == null) continue;
+				int curQty = (int) num(a.get("curQty"));
+				int curOrders = (int) num(a.get("curOrders"));
+				double curAmt = num(a.get("curAmount"));
+				int cmpQty = (int) num(a.get("cmpQty"));
+				int cmpOrders = (int) num(a.get("cmpOrders"));
+				double cmpAmt = num(a.get("cmpAmount"));
+				// 主区间值（真实按天聚合）
+				vo.setSales7(curQty);
+				vo.setOrder7(curOrders);
+				vo.setSalesAmount7(java.math.BigDecimal.valueOf(curAmt));
+				vo.setAvgSalesDay(java.math.BigDecimal.valueOf(days == 0 ? 0 : curQty * 1.0 / days).setScale(1, java.math.RoundingMode.HALF_UP));
+				// 对比值 + 变化率：对比期为0或无数据时置 null（前端显示 '-'），不臆造
+				vo.setSalesCmp(cmpQty);
+				vo.setOrderCmp(cmpOrders);
+				vo.setSalesAmountCmp(java.math.BigDecimal.valueOf(cmpAmt));
+				vo.setSalesDelta(cmpQty == 0 ? null : pct(curQty, cmpQty));
+				vo.setOrderDelta(cmpOrders == 0 ? null : pct(curOrders, cmpOrders));
+				vo.setSalesAmountDelta(cmpAmt == 0 ? null : pct(curAmt, cmpAmt));
+			}
+			return result;
+		}
+
+		private static double num(Object o) {
+			if (o == null) return 0d;
+			try { return Double.parseDouble(o.toString()); } catch (Exception e) { return 0d; }
+		}
+		private static java.math.BigDecimal pct(double cur, double cmp) {
+			return java.math.BigDecimal.valueOf((cur - cmp) / Math.abs(cmp) * 100)
+					.setScale(2, java.math.RoundingMode.HALF_UP);
+		}
+
 		@Override
 		public List<Map<String, Object>> getInfoSimple(Map<String, Object> parameter) {
 			// TODO Auto-generated method stub
