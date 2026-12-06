@@ -87,7 +87,7 @@
 		<div class="table-wrap el-white-bg">
 			<el-table :data="tableData.records" border stripe v-loading="loading"
 				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
-				:default-sort="{ prop: 'sales7', order: 'descending' }">
+				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }">
 				<!-- 动态列：由后端字段配置(显隐/顺序) + 列组快捷筛选 共同驱动 -->
 				<template v-for="col in displayColumns" :key="col.prop">
 					<el-table-column v-if="col.prop === 'image'" fixed="left" :label="col.title" :width="col.width">
@@ -274,6 +274,9 @@ const state = reactive({
 		search: '',
 		groupid: 'all',
 		marketplaceid: '',
+		// 默认按建议补货量降序展示 SKU（补货量越高越靠前）
+		sort: 'suggestedReplenish',
+		order: 'desc',
 	},
 	tableData: { records: [], total: 0 },
 	fieldCols: [], // 后端字段配置(已按 findex 排序、isShow 过滤)
