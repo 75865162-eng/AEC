@@ -1,0 +1,138 @@
+<template>
+	<div>
+		<el-tabs v-model="activeTab">
+			<!-- Tab1：备货周期规则 -->
+			<el-tab-pane label="备货规则" name="lead">
+				<div class="tip">规则优先级：产品规则 &gt; 物流渠道规则 &gt; 店铺站点规则 &gt; 全局默认。数值越大优先级越高。</div>
+				<el-table :data="rules" border size="small">
+					<el-table-column label="级别" width="100"><template #default="s">{{ scopeName(s.row.scope) }}</template></el-table-column>
+					<el-table-column prop="msku" label="产品SKU" width="120" />
+					<el-table-column prop="marketplaceid" label="站点" width="90" />
+					<el-table-column label="物流渠道" width="130"><template #default="s">{{ routeName(s.row.transtype) }}</template></el-table-column>
+					<el-table-column prop="purchase_days" label="采购+生产(天)" width="110" align="right" />
+					<el-table-column prop="domestic_process_days" label="国内处理(天)" width="110" align="right" />
+					<el-table-column prop="first_leg_days" label="头程(天)" width="90" align="right" />
+					<el-table-column prop="oversea_process_days" label="海外仓处理(天)" width="120" align="right" />
+					<el-table-column prop="fba_receive_days" label="FBA接收(天)" width="110" align="right" />
+					<el-table-column prop="safe_days" label="安全天数" width="90" align="right" />
+					<el-table-column prop="target_cover_days" label="目标覆盖天数" width="110" align="right" />
+					<el-table-column prop="moq" label="MOQ" width="70" align="right" />
+					<el-table-column prop="pack_size" label="包装倍数" width="90" align="right" />
+					<el-table-column label="操作" width="120" fixed="right">
+						<template #default="s">
+							<el-button link type="primary" @click="editRule(s.row)">编辑</el-button>
+							<el-button link type="danger" v-if="s.row.scope > 0" @click="delRule(s.row)">删除</el-button>
+						</template>
+					</el-table-column>
+				</el-table>
+				<el-button type="primary" size="small" style="margin-top:10px" @click="addRule">新增规则</el-button>
+
+				<el-dialog v-model="ruleEditVisible" title="编辑备货规则" width="50%" append-to-body>
+					<el-form :model="editing" label-width="130px" size="small">
+						<el-form-item label="规则级别">
+							<el-select v-model="editing.scope">
+								<el-option label="全局默认" :value="0" />
+								<el-option label="店铺站点" :value="1" />
+								<el-option label="物流渠道" :value="2" />
+								<el-option label="产品" :value="3" />
+							</el-select>
+						</el-form-item>
+						<el-form-item label="产品SKU" v-if="editing.scope === 3"><el-input v-model="editing.msku" /></el-form-item>
+						<el-form-item label="站点"><el-input v-model="editing.marketplaceid" placeholder="留空=不限" /></el-form-item>
+						<el-form-item label="物流渠道" v-if="editing.scope === 2">
+							<el-select v-model="editing.transtype">
+								<el-option label="国内仓直发FBA" :value="1" />
+								<el-option label="海外仓中转" :value="2" />
+							</el-select>
+						</el-form-item>
+						<el-form-item label="采购+生产(天)"><el-input-number v-model="editing.purchase_days" :min="0" /></el-form-item>
+						<el-form-item label="国内仓处理(天)"><el-input-number v-model="editing.domestic_process_days" :min="0" /></el-form-item>
+						<el-form-item label="头程(天)"><el-input-number v-model="editing.first_leg_days" :min="0" /></el-form-item>
+						<el-form-item label="海外仓处理(天)"><el-input-number v-model="editing.oversea_process_days" :min="0" /></el-form-item>
+						<el-form-item label="FBA接收(天)"><el-input-number v-model="editing.fba_receive_days" :min="0" /></el-form-item>
+						<el-form-item label="安全天数"><el-input-number v-model="editing.safe_days" :min="0" /></el-form-item>
+						<el-form-item label="目标覆盖天数"><el-input-number v-model="editing.target_cover_days" :min="1" /></el-form-item>
+						<el-form-item label="断货预警天数"><el-input-number v-model="editing.warn_days" :min="1" /></el-form-item>
+						<el-form-item label="MOQ"><el-input-number v-model="editing.moq" :min="1" /></el-form-item>
+						<el-form-item label="包装倍数"><el-input-number v-model="editing.pack_size" :min="1" /></el-form-item>
+						<el-form-item label="备注"><el-input v-model="editing.remark" type="textarea" /></el-form-item>
+					</el-form>
+					<template #footer>
+						<el-button @click="ruleEditVisible = false">取消</el-button>
+						<el-button type="primary" @click="saveRule">保存</el-button>
+					</template>
+				</el-dialog>
+			</el-tab-pane>
+
+			<!-- Tab2：日销量规则(复用现有公式) -->
+			<el-tab-pane label="日销量规则" name="sales">
+				<div class="tip">加权日均销量 = 各周期日均 × 权重之和。使用可读公式，如：月销量×0.2+15日销量×0.3+7日销量×0.5。可用字段：月销量/30日销量、15日销量、7日销量。</div>
+				<el-input v-model="formulaText" type="textarea" :rows="4" placeholder="例如：月销量×0.2+15日销量×0.3+7日销量×0.5" />
+				<el-alert :closable="false" type="info" style="margin-top:10px"
+					title="权重合计应为100%。保存时后端会校验表达式合法性与字段，公式错误将拒绝保存。" />
+			</el-tab-pane>
+		</el-tabs>
+
+		<div class="dialog-footer">
+			<el-button @click="$emit('cancel')">取消</el-button>
+			<el-button type="primary" @click="save">保存</el-button>
+		</div>
+	</div>
+</template>
+
+<script setup>
+	import { ref, reactive, onMounted } from 'vue';
+	import { ElMessage, ElMessageBox } from 'element-plus';
+	import replenishApi from '@/api/amazon/sales/replenishApi.js';
+
+	const emit = defineEmits(['saved', 'cancel']);
+	const activeTab = ref('lead');
+	const rules = ref([]);
+	const formulaText = ref('');
+	const ruleEditVisible = ref(false);
+	const editing = reactive({});
+
+	function scopeName(s) { return { 0: '全局默认', 1: '店铺站点', 2: '物流渠道', 3: '产品' }[Number(s)] || s; }
+	function routeName(t) { return t === 2 ? '海外仓中转' : (t === 1 ? '国内直发FBA' : '不限'); }
+
+	function loadRules() { replenishApi.rules().then(res => { rules.value = res.data || []; }); }
+	function loadFormula() {
+		replenishApi.loadSalesFormula().then(res => { formulaText.value = res.data || ''; });
+	}
+	function addRule() {
+		Object.assign(editing, {
+			id: null, scope: 0, msku: '', marketplaceid: '', transtype: 1,
+			purchase_days: 3, domestic_process_days: 2, first_leg_days: 25,
+			oversea_process_days: 3, fba_receive_days: 3, safe_days: 10,
+			target_cover_days: 30, warn_days: 15, moq: 1, pack_size: 1, remark: '',
+		});
+		ruleEditVisible.value = true;
+	}
+	function editRule(row) { Object.assign(editing, row); ruleEditVisible.value = true; }
+	function saveRule() {
+		replenishApi.saveRule({ ...editing }).then(() => {
+			ruleEditVisible.value = false; ElMessage.success('规则已保存'); loadRules();
+		});
+	}
+	function delRule(row) {
+		ElMessageBox.confirm('确认删除该规则？', '提示', { type: 'warning' }).then(() =>
+			replenishApi.deleteRule(row.id).then(() => { ElMessage.success('已删除'); loadRules(); })
+		).catch(() => {});
+	}
+	function save() {
+		if (activeTab.value === 'sales') {
+			if (!formulaText.value || !formulaText.value.trim()) { ElMessage.warning('请输入日销量公式'); return; }
+			replenishApi.saveSalesFormula(formulaText.value).then(() => {
+				ElMessage.success('日销量规则已保存'); emit('saved');
+			});
+		} else {
+			emit('saved');
+		}
+	}
+	onMounted(() => { loadRules(); loadFormula(); });
+</script>
+
+<style scoped>
+	.tip { font-size: 12px; color: var(--el-text-color-secondary); margin-bottom: 10px; line-height: 1.6; }
+	.dialog-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+</style>

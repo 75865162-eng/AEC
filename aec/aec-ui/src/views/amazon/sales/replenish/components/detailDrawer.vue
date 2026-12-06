@@ -1,0 +1,109 @@
+<template>
+	<div v-loading="loading">
+		<template v-if="data">
+			<el-descriptions title="产品基础信息" :column="3" border size="small">
+				<el-descriptions-item label="本地SKU">{{ data.msku }}</el-descriptions-item>
+				<el-descriptions-item label="平台SKU">{{ data.sku }}</el-descriptions-item>
+				<el-descriptions-item label="ASIN">{{ data.asin }}</el-descriptions-item>
+				<el-descriptions-item label="产品名称">{{ data.pname || '-' }}</el-descriptions-item>
+				<el-descriptions-item label="站点">{{ data.marketplaceid || '-' }}</el-descriptions-item>
+				<el-descriptions-item label="负责人">{{ data.owner || '-' }}</el-descriptions-item>
+				<el-descriptions-item label="产品状态">{{ data.productStatus || '-' }}</el-descriptions-item>
+				<el-descriptions-item label="数据充足">{{ data.dataEnough ? '是' : '否(新品/销量不足)' }}</el-descriptions-item>
+				<el-descriptions-item label="销量截止">{{ fmt(data.dataCutoff) }}</el-descriptions-item>
+			</el-descriptions>
+
+			<el-divider content-position="left">历史销量与加权计算</el-divider>
+			<el-table :data="salesRows" border size="small">
+				<el-table-column prop="period" label="周期" />
+				<el-table-column prop="qty" label="销量" align="right" />
+			</el-table>
+			<el-alert :closable="false" type="info" style="margin-top:10px">
+				<template #title>加权日均销量 = <b>{{ data.avgSales == null ? '-' : data.avgSales }}</b> 件/天</template>
+				<div>计算公式：{{ data.formula }}</div>
+				<div>统计截止：{{ fmt(data.dataCutoff) }}　｜　规则版本ID：{{ data.ruleVersionId || '默认' }}</div>
+			</el-alert>
+
+			<el-divider content-position="left">各仓库存分布(口径分离，不重复相加)</el-divider>
+			<el-table :data="stockRows" border size="small">
+				<el-table-column prop="wh" label="仓库/阶段" />
+				<el-table-column prop="qty" label="数量" align="right" />
+				<el-table-column prop="note" label="说明" />
+			</el-table>
+
+			<el-divider content-position="left">库存覆盖与断货预测</el-divider>
+			<el-descriptions :column="3" border size="small">
+				<el-descriptions-item label="库存位置">{{ data.inventoryPosition }}</el-descriptions-item>
+				<el-descriptions-item label="覆盖天数">{{ data.coverDays == null ? '无有效销量' : data.coverDays + ' 天' }}</el-descriptions-item>
+				<el-descriptions-item label="预计断货">{{ fmt(data.stockoutDate) }}</el-descriptions-item>
+				<el-descriptions-item label="补货总周期">{{ data.leadDays == null ? '-' : data.leadDays + ' 天' }}</el-descriptions-item>
+				<el-descriptions-item label="物流路径">{{ data.routeType === 2 ? '国内仓→海外仓→FBA' : '国内仓直发FBA' }}</el-descriptions-item>
+				<el-descriptions-item label="预计到达">{{ fmt(data.arriveDate) }}</el-descriptions-item>
+			</el-descriptions>
+			<el-alert :closable="false" type="info" style="margin-top:10px" :title="'周期分解：' + (data.leadDetail || '-')" />
+
+			<el-divider content-position="left">补货建议计算过程</el-divider>
+			<el-descriptions :column="3" border size="small">
+				<el-descriptions-item label="目标库存">{{ data.targetStock == null ? '数据不足' : data.targetStock }}</el-descriptions-item>
+				<el-descriptions-item label="建议补货量">{{ data.suggestQty == null ? '-' : data.suggestQty }}</el-descriptions-item>
+				<el-descriptions-item label="MOQ / 包装倍数">{{ data.moq }} / {{ data.packSize }}</el-descriptions-item>
+				<el-descriptions-item label="最终建议量"><b class="hl">{{ data.finalQty == null ? '-' : data.finalQty }}</b></el-descriptions-item>
+				<el-descriptions-item label="建议采购日">{{ fmt(data.suggestPurchaseDate) }}</el-descriptions-item>
+				<el-descriptions-item label="建议发货日">{{ fmt(data.suggestShipDate) }}</el-descriptions-item>
+				<el-descriptions-item label="建议到货日">{{ fmt(data.suggestArriveDate) }}</el-descriptions-item>
+				<el-descriptions-item label="建议渠道">{{ data.suggestChannel || '-' }}</el-descriptions-item>
+				<el-descriptions-item label="优先级">{{ data.priority || '-' }}</el-descriptions-item>
+			</el-descriptions>
+			<el-alert :closable="false" :type="data.stockoutStatus === '补货时间不足' ? 'error' : 'warning'"
+				style="margin-top:10px" :title="'断货状态：' + (data.stockoutStatus || '-')" :description="data.reason || ''" />
+		</template>
+		<el-empty v-else-if="!loading" description="无数据" />
+	</div>
+</template>
+
+<script setup>
+	import { ref, computed, watch } from 'vue';
+	import replenishApi from '@/api/amazon/sales/replenishApi.js';
+	import { dateFormat } from '@/utils/index.js';
+
+	const props = defineProps({ resultId: [String, Number] });
+	const loading = ref(false);
+	const data = ref(null);
+
+	function fmt(v) { if (!v) return '-'; try { return dateFormat(v); } catch (e) { return String(v).slice(0, 10); } }
+
+	const salesRows = computed(() => data.value ? [
+		{ period: '近7天(订单)', qty: data.value.salesSeven },
+		{ period: '近15天(订单)', qty: data.value.salesFifteen },
+		{ period: '近30天(订单)', qty: data.value.salesMonth },
+		{ period: '近7天(发货)', qty: data.value.shippedT7 },
+		{ period: '近30天(发货)', qty: data.value.shippedT30 },
+		{ period: '近60天(发货)', qty: data.value.shippedT60 },
+		{ period: '近90天(发货)', qty: data.value.shippedT90 },
+	] : []);
+
+	const stockRows = computed(() => data.value ? [
+		{ wh: 'FBA可售', qty: data.value.fbaAvailable, note: '计入库存位置' },
+		{ wh: 'FBA预留', qty: data.value.fbaReserved, note: '已占用，从位置扣减' },
+		{ wh: 'FBA在途-发货中', qty: data.value.fbaInboundWorking, note: '确认在途，计入位置' },
+		{ wh: 'FBA在途-已发货', qty: data.value.fbaInboundShipped, note: '确认在途，计入位置' },
+		{ wh: 'FBA在途-接收中', qty: data.value.fbaInboundReceived, note: '确认在途，计入位置' },
+		{ wh: '海外仓库存', qty: data.value.overseaQty, note: '不计入FBA可售，按路径使用' },
+		{ wh: '海外仓→FBA在途', qty: data.value.overseaToFbaQty, note: '路径B在途' },
+		{ wh: '国内仓可用', qty: data.value.domesticQty, note: '不计入FBA可售，按路径使用' },
+		{ wh: '国内仓锁定', qty: data.value.domesticLockedQty, note: '不可用' },
+		{ wh: '采购在途', qty: data.value.purchaseOnway, note: '避免重复补货参考' },
+		{ wh: '采购未交货', qty: data.value.purchaseUndelivered, note: '避免重复补货参考' },
+	] : []);
+
+	function load() {
+		if (!props.resultId) return;
+		loading.value = true;
+		replenishApi.detail(props.resultId).then((res) => { data.value = res.data; }).finally(() => { loading.value = false; });
+	}
+	watch(() => props.resultId, load, { immediate: true });
+</script>
+
+<style scoped>
+	.hl { color: var(--el-color-primary); font-size: 16px; }
+</style>

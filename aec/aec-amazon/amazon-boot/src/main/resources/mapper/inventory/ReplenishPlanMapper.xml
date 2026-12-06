@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aec.amazon.inventory.mapper.ReplenishPlanMapper">
+
+    <insert id="savePlan" parameterType="java.util.HashMap" useGeneratedKeys="true" keyProperty="plan.id">
+        INSERT INTO t_replenish_plan (
+            plan_no, shopid, status, result_id, route_type,
+            total_suggest_qty, total_plan_qty, remark, creator, operator, createdate, opttime
+        ) VALUES (
+            #{plan.plan_no}, #{plan.shopid}, #{plan.status}, #{plan.result_id}, #{plan.route_type},
+            #{plan.total_suggest_qty}, #{plan.total_plan_qty}, #{plan.remark}, #{plan.creator}, #{plan.operator}, NOW(), NOW()
+        )
+    </insert>
+
+    <insert id="savePlanItems">
+        INSERT INTO t_replenish_plan_item (
+            plan_id, result_id, shopid, msku, asin, marketplaceid, suggest_qty, plan_qty,
+            route_type, channel, plan_ship_date, plan_arrive_date, adjust_reason, status, createdate, opttime
+        ) VALUES
+        <foreach collection="items" item="x" separator=",">
+            (
+            #{x.plan_id}, #{x.result_id}, #{x.shopid}, #{x.msku}, #{x.asin}, #{x.marketplaceid}, #{x.suggest_qty}, #{x.plan_qty},
+            #{x.route_type}, #{x.channel}, #{x.plan_ship_date}, #{x.plan_arrive_date}, #{x.adjust_reason}, #{x.status}, NOW(), NOW()
+            )
+        </foreach>
+    </insert>
+
+    <select id="listPlans" resultType="java.util.HashMap">
+        SELECT * FROM t_replenish_plan
+        WHERE shopid = #{shopid,jdbcType=CHAR}
+        <if test="status!=null and status!=''">
+            AND status = #{status,jdbcType=CHAR}
+        </if>
+        ORDER BY createdate DESC
+    </select>
+
+    <select id="getPlan" resultType="java.util.HashMap">
+        SELECT * FROM t_replenish_plan WHERE id = #{id} AND shopid = #{shopid,jdbcType=CHAR}
+    </select>
+
+    <select id="listPlanItems" resultType="java.util.HashMap">
+        SELECT * FROM t_replenish_plan_item WHERE plan_id = #{planId} ORDER BY id ASC
+    </select>
+
+    <update id="updatePlanItem">
+        UPDATE t_replenish_plan_item SET
+            plan_qty = #{planQty},
+            route_type = #{routeType},
+            channel = #{channel},
+            plan_ship_date = #{shipDate},
+            plan_arrive_date = #{arriveDate},
+            adjust_reason = #{reason},
+            status = #{status},
+            opttime = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <update id="updatePlanStatus">
+        UPDATE t_replenish_plan SET status = #{status},
+            <if test="purchaseFormId!=null">
+                purchase_form_id = #{purchaseFormId},
+            </if>
+            opttime = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <update id="markResultPlanned">
+        UPDATE t_replenish_result SET plan_status = #{status}, opttime = NOW()
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <insert id="saveLog">
+        INSERT INTO t_replenish_opt_log (
+            shopid, biz_type, biz_id, msku, action, before_value, after_value, reason,
+            operator, operator_name, opttime
+        ) VALUES (
+            #{log.shopid}, #{log.biz_type}, #{log.biz_id}, #{log.msku}, #{log.action},
+            #{log.before_value}, #{log.after_value}, #{log.reason},
+            #{log.operator}, #{log.operator_name}, NOW()
+        )
+    </insert>
+
+    <select id="listLogs" resultType="java.util.HashMap">
+        SELECT * FROM t_replenish_opt_log
+        WHERE shopid = #{shopid,jdbcType=CHAR}
+        <if test="bizType!=null and bizType!=''">
+            AND biz_type = #{bizType,jdbcType=CHAR}
+        </if>
+        ORDER BY opttime DESC LIMIT 500
+    </select>
+
+    <!-- 计划单号：RL + 时间戳后10位，与仓库现有单号风格一致；不用序列号服务避免跨服务依赖 -->
+    <select id="nextPlanNo" resultType="java.lang.String">
+        SELECT CONCAT('RL', DATE_FORMAT(NOW(),'%y%m%d'), LPAD(FLOOR(RAND()*1000000000),9,'0'))
+    </select>
+
+</mapper>
