@@ -1020,9 +1020,10 @@
 			age.inv_age_181_to_270_days age181to270,
 			age.inv_age_271_to_365_days age271to365,
 			age.inv_age_365_plus_days age365plus,
-			/* 评分/退货 */
-			review.starofrate rating,
-			review.reviewnum reviewCount,
+			/* 评论洞察(官方Customer Feedback话题级,非商品星级)/退货 */
+			neg.topic majorNegativeTopic,
+			neg.number_of_mentions negativeMentions,
+			neg.star_rating_impact negativeStarImpact,
 			sy.sales_return_month returnCount
 		from t_product_info t
 		left join t_amazon_auth a on a.id=t.amazonAuthId
@@ -1045,7 +1046,17 @@
 		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
 		left join t_amz_rpt_inventory_age age on age.authid=t.amazonAuthId and age.sku=t.sku and age.marketplace=case when m.region='EU' then 'EU' else t.marketplaceid end and age.fcondition='New'
 		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'
-		left join t_product_in_review review on review.asin=t.asin and review.marketplaceid=t.marketplaceid
+		/* 主要负面话题：CF话题表中该asin负面话题按星级影响分降序取第一条 */
+		left join (
+			select asin, marketplaceid, topic, number_of_mentions, star_rating_impact
+			from (
+				select asin, marketplaceid, topic, number_of_mentions, star_rating_impact,
+				       row_number() over (partition by asin, marketplaceid
+				                          order by star_rating_impact desc, number_of_mentions desc) rn
+				from t_product_in_review_topic
+				where sentiment = 1
+			) ranked where rn = 1
+		) neg on neg.asin = t.asin and neg.marketplaceid = t.marketplaceid
 		<include refid="analysisWideWhere" />
 	</select>
 

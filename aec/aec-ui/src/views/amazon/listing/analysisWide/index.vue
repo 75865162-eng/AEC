@@ -38,7 +38,7 @@
 				<setting-two theme="outline" size="16" :strokeWidth="3" />
 				<span>自定义列</span>
 			</el-button>
-			<span class="tip">共 {{ tableData.total }} 条 · 指标口径复用生产商品分析（销售/流量/广告为7日窗口，库存/评分为最新快照）</span>
+			<span class="tip">共 {{ tableData.total }} 条 · 指标口径复用生产商品分析（销售/流量/广告为7日窗口，库存为最新快照；负面话题来自亚马逊官方Customer Feedback，仅7站点，话题级数据非商品星级）</span>
 		</div>
 
 		<div class="table-wrap el-white-bg">
@@ -140,9 +140,10 @@ const COL_DEF = {
 	age181to270:{title:'181-270天',width:'115',group:'stock'},
 	age271to365:{title:'271-365天',width:'115',group:'stock'},
 	age365plus:{title:'365+天',width:'100',group:'stock'},
-	rating:{title:'评分',width:'90',group:'score'},
-	reviewCount:{title:'Review数',width:'100',group:'score'},
-	returnCount:{title:'30日退货',width:'100',group:'score'},
+	majorNegativeTopic:{title:'主要负面话题',width:'140',group:'score'},
+	negativeMentions:{title:'负面提及人数',width:'110',group:'score',fmt:'num'},
+	negativeStarImpact:{title:'负面星级影响',width:'110',group:'score',fmt:'num'},
+	returnCount:{title:'30日退货',width:'100',group:'score',fmt:'num'},
 };
 
 const state = reactive({
@@ -245,7 +246,7 @@ const SUM_COLS = ['sales7','sales15','sales30','order7','order30','unitsOrdered'
 	'fbaFulfillable','fbaAvailable','fbaInbound','reservedTransfers','reservedProcessing',
 	'reservedCustomerOrders','inboundWorking','inboundShipped','inboundReceiving','fbaUnsellable',
 	'researching','suggestedReplenish','age0to90','age91to180','age181to270','age271to365','age365plus',
-	'reviewCount','returnCount'];
+	'returnCount'];
 function getSummaries({ columns, data }) {
 	const sums = [];
 	const sum = {};

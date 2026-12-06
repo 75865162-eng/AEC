@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aec.amazon.product.mapper.ProductInReviewTopicMapper">
+
+    <insert id="upsertBatch">
+        INSERT INTO t_product_in_review_topic
+          (asin, marketplaceid, topic, sentiment, number_of_mentions, occurrence_percentage, star_rating_impact, refreshtime)
+        VALUES
+        <foreach collection="list" item="it" separator=",">
+          (#{it.asin}, #{it.marketplaceid}, #{it.topic}, #{it.sentiment},
+           #{it.numberOfMentions}, #{it.occurrencePercentage}, #{it.starRatingImpact}, #{it.refreshtime})
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+          number_of_mentions = VALUES(number_of_mentions),
+          occurrence_percentage = VALUES(occurrence_percentage),
+          star_rating_impact = VALUES(star_rating_impact),
+          refreshtime = VALUES(refreshtime)
+    </insert>
+
+</mapper>
