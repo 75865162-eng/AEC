@@ -19,6 +19,8 @@ artifacts/
 bundle/
 *.tar.gz
 *.tgz
+*.tar.gz.sha256
+*.sha256
 # 运行时日志与本地状态
 *.log
 logs/

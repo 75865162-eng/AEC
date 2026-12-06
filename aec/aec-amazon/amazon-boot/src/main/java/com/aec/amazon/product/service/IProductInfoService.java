@@ -14,6 +14,7 @@ import com.aec.amazon.product.pojo.entity.ProductInfo;
 import com.aec.amazon.product.pojo.entity.ProductInfoStatusDefine;
 import com.aec.amazon.product.pojo.vo.AmzProductListVo;
 import com.aec.amazon.product.pojo.vo.ProductInfoListVo;
+import com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo;
 import com.aec.common.user.UserInfo;
 
 /**
@@ -84,5 +85,8 @@ public interface IProductInfoService extends IService<ProductInfo> {
 
 	List<AmzProductListVo> getListDetailByUser(UserInfo userinfo, ProductListQuery query,
 			Map<String, Object> parameter);
- 
+
+	/** 产品分析宽表：分页列表（对标赛狐），隔离新增 */
+	IPage<ProductAnalysisWideVo> getAnalysisWideList(Page<?> page, Map<String, Object> parameter);
+
 }

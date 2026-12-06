@@ -33,8 +33,10 @@
   </insert>
   
   <delete id="deleteProductInOrderAndProfitByDate">
-  	update t_product_in_order set avgsales=0,sales_week=0,sales_month=0,order_week=0,order_month=0,sales_seven=0,sales_fifteen=0,lastupdate=now()  where lastupdate &lt; DATE_FORMAT(now(),'%Y-%m-%d');
-	update t_product_in_profit set profit_week=null , lastupdate=now() where lastupdate &lt; DATE_FORMAT(now(),'%Y-%m-%d');
+    <!-- 滚动保留窗口：由"当日未更新即清零"改为"超过7天未更新才清零"，避免低销量/隔日出单商品
+         因某天无订单被误清零 avgsales（可售天数/补货计划依赖该值）。清零后刷新 lastupdate 避免重复处理。 -->
+  	update t_product_in_order set avgsales=0,sales_week=0,sales_month=0,order_week=0,order_month=0,sales_seven=0,sales_fifteen=0,lastupdate=now()  where lastupdate &lt; DATE_SUB(CURDATE(), INTERVAL 7 DAY);
+	update t_product_in_profit set profit_week=null , lastupdate=now() where lastupdate &lt; DATE_SUB(CURDATE(), INTERVAL 7 DAY);
   </delete>
    
 </mapper>
