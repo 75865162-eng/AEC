@@ -24,6 +24,10 @@ public class ReplenishResultVo {
     private String sku;
     private String asin;
     private String marketplaceid;
+    /** 展示用：站点国别缩写(US/CA/MX/BR)，查询时由 t_marketplace 带出，不落库 */
+    private String market;
+    /** 展示用：店铺名(如 Aecob)，查询时由 t_amazon_group 带出，不落库 */
+    private String shopName;
     private String image;
     private String pname;
     private String owner;

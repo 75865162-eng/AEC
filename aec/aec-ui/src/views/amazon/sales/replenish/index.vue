@@ -65,7 +65,7 @@
 
 		<!-- 补货建议表格：前几列复用产品分析框架 -->
 		<el-table :data="tableData" v-loading="loading" border stripe height="calc(100vh - 320px)"
-			style="width: 100%" @selection-change="onSelectionChange" ref="tableRef">
+			style="width: 100%" @selection-change="onSelectionChange" @sort-change="handleSortChange" ref="tableRef">
 			<el-table-column type="selection" width="45" fixed />
 			<el-table-column prop="image" fixed label="图片" width="60">
 				<template #default="scope">
@@ -80,14 +80,14 @@
 					<div v-if="scope.row.pname" class="font-extraSmall">{{ scope.row.pname }}</div>
 				</template>
 			</el-table-column>
-			<el-table-column v-if="col('shop')" label="店铺/站点" width="130" show-overflow-tooltip>
-				<template #default="scope"><div>{{ scope.row.pname ? scope.row.marketplaceid : '' }}</div><div class="font-extraSmall">{{ scope.row.owner }}</div></template>
+			<el-table-column v-if="col('shop')" label="店铺/站点" width="150" show-overflow-tooltip>
+				<template #default="scope"><div>{{ shopLabel(scope.row) }}</div><div class="font-extraSmall">{{ scope.row.owner || '' }}</div></template>
 			</el-table-column>
 
-			<!-- B 销售分析 -->
-			<el-table-column v-if="col('sales')" label="销量(7/15/30天)" width="130" align="right">
-				<template #default="scope">{{ scope.row.salesSeven || 0 }} / {{ scope.row.salesFifteen || 0 }} / {{ scope.row.salesMonth || 0 }}</template>
-			</el-table-column>
+			<!-- B 销售分析：7/15/30天分三列，各自可排序 -->
+			<el-table-column v-if="col('sales7')" prop="salesSeven" label="7日销量" width="100" align="right" sortable="custom" />
+			<el-table-column v-if="col('sales15')" prop="salesFifteen" label="15日销量" width="100" align="right" sortable="custom" />
+			<el-table-column v-if="col('sales30')" prop="salesMonth" label="30日销量" width="100" align="right" sortable="custom" />
 			<el-table-column v-if="col('avg')" prop="avgSales" label="加权日均" width="90" align="right" />
 			<!-- C FBA库存 -->
 			<el-table-column v-if="col('fba')" label="FBA可用/预留" width="120" align="right">
@@ -103,11 +103,15 @@
 				<template #default="scope">{{ scope.row.purchaseOnway || 0 }} / {{ scope.row.purchaseUndelivered || 0 }}</template>
 			</el-table-column>
 			<!-- F 库存分析 -->
-			<el-table-column v-if="col('cover')" prop="coverDays" label="覆盖天数" width="100" align="right">
+			<el-table-column v-if="col('cover')" prop="coverDays" label="可售天数" width="100" align="right" sortable="custom">
 				<template #default="scope"><span :class="{ 'text-red': scope.row.coverDays != null && scope.row.coverDays < 15 }">{{ scope.row.coverDays == null ? '-' : scope.row.coverDays }}</span></template>
 			</el-table-column>
-			<el-table-column v-if="col('stockout')" prop="stockoutDate" label="预计断货" width="120" align="center">
-				<template #default="scope"><span :class="{ 'text-red': ['补货时间不足','即将断货','已断货'].includes(scope.row.stockoutStatus) }">{{ scope.row.stockoutDate ? formatDate(scope.row.stockoutDate) : '-' }}</span></template>
+			<el-table-column v-if="col('stockout')" prop="stockoutDate" label="预计断货" width="160" align="center">
+				<template #default="scope">
+					<span :class="{ 'text-red': ['补货时间不足','即将断货','已断货'].includes(scope.row.stockoutStatus) }">
+						{{ stockoutLabel(scope.row) }}
+					</span>
+				</template>
 			</el-table-column>
 			<el-table-column v-if="col('lead')" label="补货周期/路径" width="120" align="right">
 				<template #default="scope">{{ scope.row.leadDays || '-' }}天 / {{ scope.row.routeType === 2 ? '海外中转' : '国内直发' }}</template>
@@ -116,10 +120,21 @@
 			<el-table-column v-if="col('suggest')" prop="finalQty" label="建议补货量" width="110" align="right" sortable="custom">
 				<template #default="scope"><span class="text-blue">{{ scope.row.finalQty == null ? (scope.row.dataEnough ? '0' : '数据不足') : scope.row.finalQty }}</span></template>
 			</el-table-column>
-			<el-table-column v-if="col('priority')" prop="priority" label="优先级" width="90" align="center">
-				<template #default="scope"><el-tag :type="priorityType(scope.row.priority)" size="small">{{ scope.row.priority || '-' }}</el-tag></template>
+			<el-table-column v-if="col('priority')" label="优先级" width="110" align="center">
+				<template #header>
+					<span>优先级</span>
+					<el-tooltip content="点击状态标签可置顶该状态" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
+				</template>
+				<template #default="scope">
+					<el-tag :type="priorityType(scope.row.priority)" size="small"
+						class="priority-tag" @click="togglePriorityTop(scope.row.priority)">{{ scope.row.priority || '-' }}</el-tag>
+				</template>
 			</el-table-column>
-			<el-table-column v-if="col('status')" prop="planStatus" label="计划状态" width="100" align="center" />
+			<el-table-column v-if="col('status')" prop="planStatus" label="计划状态" width="110" align="center">
+				<template #default="scope">
+					<el-tag :type="scope.row.planStatus === '已加入计划' ? 'success' : 'info'" size="small" effect="plain">{{ scope.row.planStatus || '待处理' }}</el-tag>
+				</template>
+			</el-table-column>
 			<el-table-column v-if="col('cutoff')" prop="dataCutoff" label="销量截止" width="120" align="center">
 				<template #default="scope"><span class="font-extraSmall">{{ scope.row.dataCutoff ? formatDate(scope.row.dataCutoff) : '-' }}</span></template>
 			</el-table-column>
@@ -150,7 +165,7 @@
 
 		<!-- 规则弹窗 -->
 		<el-dialog v-model="ruleVisible" title="补货规则设置" width="70%">
-			<RuleDialog @saved="onRuleSaved" />
+			<RuleDialog @saved="onRuleSaved" @recalc="onRuleRecalc" />
 		</el-dialog>
 
 		<!-- 补货计划抽屉 -->
@@ -164,7 +179,7 @@
 <script setup>
 	import { ref, reactive, toRefs, onMounted } from "vue";
 	import { ElMessage, ElMessageBox } from 'element-plus';
-	import { Search, Setting, Operation, Download } from '@element-plus/icons-vue';
+	import { Search, Setting, Operation, Download, QuestionFilled } from '@element-plus/icons-vue';
 	import { SortOne } from '@icon-park/vue-next';
 	import Group from '@/components/header/group.vue';
 	import replenishApi from '@/api/amazon/sales/replenishApi.js';
@@ -186,16 +201,22 @@
 	const ownerOptions = ref([]);
 
 	const rankData = [
-		{ name: '覆盖天数', value: 'coverDays' },
+		{ name: '7日销量', value: 'salesSeven' },
+		{ name: '15日销量', value: 'salesFifteen' },
+		{ name: '30日销量', value: 'salesMonth' },
+		{ name: '可售天数', value: 'coverDays' },
 		{ name: '加权日均', value: 'avgSales' },
 		{ name: '建议补货量', value: 'finalQty' },
+		{ name: '优先级', value: 'priority' },
 	];
 	const soltData = [{ name: '从低到高', value: 'asc' }, { name: '从高到低', value: 'desc' }];
 
 	// 列显隐配置
 	const allColumns = reactive([
 		{ prop: 'shop', label: '店铺/站点', visible: true },
-		{ prop: 'sales', label: '各周期销量', visible: true },
+		{ prop: 'sales7', label: '7日销量', visible: true },
+		{ prop: 'sales15', label: '15日销量', visible: true },
+		{ prop: 'sales30', label: '30日销量', visible: true },
 		{ prop: 'avg', label: '加权日均', visible: true },
 		{ prop: 'fba', label: 'FBA可用/预留', visible: true },
 		{ prop: 'fbaIn', label: 'FBA在途', visible: true },
@@ -218,7 +239,7 @@
 		queryParams: {
 			currentpage: 1, pagesize: 50, groupid: '', marketplaceid: '', search: '',
 			owner: '', priority: '', stockoutStatus: '', needReplenish: '', hasInstock: '',
-			sortField: 'coverDays', order: 'asc',
+			sortField: 'coverDays', order: 'asc', priorityTop: '',
 		},
 	});
 	let { tableData, total, loading, queryParams, currentRank, currentSolt } = toRefs(state);
@@ -226,6 +247,52 @@
 
 	function formatDate(val) { if (!val) return '-'; try { return dateFormat(val); } catch (e) { return String(val).slice(0, 10); } }
 	function priorityType(p) { return { '紧急': 'danger', '高': 'warning', '中': 'primary', '低': 'info', '无需补货': 'success' }[p] || 'info'; }
+
+	// 店铺展示：国别缩写-店铺名，如 US-Aecob（后端查询已带出 market / shopName）
+	function shopLabel(row) {
+		const market = row.market || '';
+		const shop = row.shopName || '';
+		if (market && shop) return market + '-' + shop;
+		return market || shop || row.marketplaceid || '-';
+	}
+	// 预计断货展示：复用 coverDays(按当前销量卖完库存天数) + stockoutDate(断货日期)
+	function stockoutLabel(row) {
+		const st = row.stockoutStatus || '';
+		if (st === '已断货' || (row.coverDays != null && row.coverDays <= 0)) return '已断货';
+		if (st === '无法预测' || st === '数据异常') return st;
+		if (row.stockoutDate) {
+			const days = row.coverDays == null ? '' : '（约' + row.coverDays + '天）';
+			return formatDate(row.stockoutDate) + days;
+		}
+		return '-';
+	}
+	// 点击优先级标签：把该状态置顶，再点一次取消
+	function togglePriorityTop(p) {
+		if (!p) return;
+		state.currentRank = 'priority';
+		if (state.queryParams.priorityTop === p) {
+			state.queryParams.priorityTop = '';
+		} else {
+			state.queryParams.priorityTop = p;
+		}
+		state.queryParams.sortField = 'priority';
+		state.queryParams.order = 'asc';
+		state.queryParams.currentpage = 1;
+		updateRankLabel();
+		loadData();
+	}
+	// 表头点击排序（custom）：与右上角排序下拉共用同一套 sortField/order
+	function handleSortChange({ prop, order }) {
+		if (!prop || !order) return; // 取消排序时保持当前排序，避免跳回无序列
+		state.currentRank = prop;
+		state.currentSolt = order === 'ascending' ? 'asc' : 'desc';
+		state.queryParams.sortField = prop;
+		state.queryParams.order = state.currentSolt;
+		state.queryParams.priorityTop = ''; // 列排序时清除优先级置顶
+		state.queryParams.currentpage = 1;
+		updateRankLabel();
+		loadData();
+	}
 
 	function loadData() {
 		state.loading = true;
@@ -249,14 +316,20 @@
 		state.queryParams.marketplaceid = obj.marketplaceid;
 		handleQuery();
 	}
-	function rankChange(val) { state.currentRank = val; state.queryParams.sortField = val; state.queryParams.order = state.currentSolt; state.queryParams.currentpage = 1; updateRankLabel(); loadData(); }
+	function rankChange(val) { state.currentRank = val; state.queryParams.sortField = val; state.queryParams.order = state.currentSolt; if (val !== 'priority') state.queryParams.priorityTop = ''; state.queryParams.currentpage = 1; updateRankLabel(); loadData(); }
 	function soltChange(val) { state.currentSolt = val; state.queryParams.sortField = state.currentRank; state.queryParams.order = val; state.queryParams.currentpage = 1; updateRankLabel(); loadData(); }
-	function updateRankLabel() { const n = rankData.find(x => x.value === state.currentRank); rankLabel.value = (n ? n.name : '') + (state.currentSolt === 'asc' ? '↑' : '↓'); }
+	function updateRankLabel() {
+		const n = rankData.find(x => x.value === state.currentRank);
+		const base = n ? n.name : '';
+		const top = state.queryParams.priorityTop ? '(' + state.queryParams.priorityTop + '置顶)' : '';
+		rankLabel.value = base + top + (state.currentSolt === 'asc' ? '↑' : '↓');
+	}
 	function onSelectionChange(rows) { selected.value = rows; }
 
 	function openDetail(row) { currentId.value = row.id; detailVisible.value = true; }
 	function openRuleDialog() { ruleVisible.value = true; }
 	function onRuleSaved() { ruleVisible.value = false; ElMessage.success('规则已保存'); handleCalculate(); }
+	function onRuleRecalc() { handleCalculate(); }
 
 	function handleCalculate() {
 		calculating.value = true;
@@ -270,12 +343,12 @@
 		if (!ids || !ids.length) return;
 		ElMessageBox.prompt('请输入调整说明(可选)', '加入补货计划', { inputPlaceholder: '如：618大促备货', inputType: 'textarea' })
 			.then(({ value }) => replenishApi.planAdd({ resultIds: ids, header: { remark: value || '' } }))
-			.then(() => { ElMessage.success('已加入补货计划'); handleQuery(); })
+			.then(() => { ElMessage.success('已加入补货计划，状态已更新为「已加入计划」（可在补货计划中取消并退回「待处理」）'); handleQuery(); })
 			.catch(() => {});
 	}
 
 	function exportCsv() {
-		const cols = ['msku','sku','asin','salesSeven','salesFifteen','salesMonth','avgSales','fbaAvailable','fbaReserved','overseaQty','domesticQty','coverDays','leadDays','finalQty','priority','stockoutDate'];
+		const cols = ['market','shopName','msku','sku','asin','salesSeven','salesFifteen','salesMonth','avgSales','fbaAvailable','fbaReserved','overseaQty','domesticQty','coverDays','leadDays','finalQty','priority','stockoutStatus','stockoutDate','planStatus'];
 		const lines = [cols.join(',')];
 		state.tableData.forEach(r => lines.push(cols.map(c => {
 			let v = r[c]; if (v instanceof Object && v instanceof Date) v = formatDate(v);
@@ -303,6 +376,9 @@
 	.plan-entry { margin-top: 10px; }
 	.sku-code { color: var(--el-color-primary); font-weight: 500; }
 	.text-blue { color: var(--el-color-primary); font-weight: 600; }
+	.text-red { color: var(--el-color-danger); }
+	.priority-tag { cursor: pointer; }
+	.priority-tag:hover { box-shadow: 0 0 0 1px var(--el-color-primary) inset; }
 	.sort-dropdown, .col-dropdown { min-width: 150px; padding: 8px; }
 	.col-dropdown { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
 	.sort-title { padding: 4px 12px; color: var(--el-text-color-secondary); }

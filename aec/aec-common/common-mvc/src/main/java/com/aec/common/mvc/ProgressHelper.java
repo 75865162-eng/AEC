@@ -7,7 +7,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 
 import com.aec.common.user.UserInfo;
 
-import cn.hutool.extra.spring.SpringUtil;
+import com.aec.util.SpringUtil;
 
 public class ProgressHelper {
 	String key;

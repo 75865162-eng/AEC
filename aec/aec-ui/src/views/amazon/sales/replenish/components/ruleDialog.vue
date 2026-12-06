@@ -85,7 +85,7 @@
 	import { ElMessage, ElMessageBox } from 'element-plus';
 	import replenishApi from '@/api/amazon/sales/replenishApi.js';
 
-	const emit = defineEmits(['saved', 'cancel']);
+	const emit = defineEmits(['saved', 'cancel', 'recalc']);
 	const activeTab = ref('lead');
 	const rules = ref([]);
 	const formulaText = ref('');
@@ -111,7 +111,9 @@
 	function editRule(row) { Object.assign(editing, row); ruleEditVisible.value = true; }
 	function saveRule() {
 		replenishApi.saveRule({ ...editing }).then(() => {
-			ruleEditVisible.value = false; ElMessage.success('规则已保存'); loadRules();
+			ruleEditVisible.value = false; ElMessage.success('备货规则已保存，正在按新规则重新计算…'); loadRules();
+			// 规则变更后立即触发重算，让新规则在建议列表中生效（弹窗保持打开，避免打断连续配置）
+			emit('recalc');
 		});
 	}
 	function delRule(row) {

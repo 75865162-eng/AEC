@@ -4,6 +4,8 @@
 
     <sql id="resultColumns">
         id, shopid, groupid, msku, sku, asin, marketplaceid, image, pname, owner, product_status,
+        (SELECT mk.market FROM t_marketplace mk WHERE mk.marketplaceId = marketplaceid LIMIT 1) AS market,
+        (SELECT gp.name FROM t_amazon_group gp WHERE gp.id = groupid LIMIT 1) AS shopName,
         sales_today, sales_seven, sales_fifteen, sales_month, shipped_t7, shipped_t30, shipped_t60, shipped_t90,
         data_enough, avg_sales, formula, data_cutoff,
         fba_available, fba_reserved, fba_inbound_working, fba_inbound_shipped, fba_inbound_received,
@@ -130,6 +132,26 @@
             </when>
             <when test="param.sortField!=null and param.sortField=='finalQty'">
                 ORDER BY final_qty ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='salesSeven'">
+                ORDER BY sales_seven ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='salesFifteen'">
+                ORDER BY sales_fifteen ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='salesMonth'">
+                ORDER BY sales_month ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='priority'">
+                <choose>
+                    <when test="param.priorityTop!=null and param.priorityTop!=''">
+                        ORDER BY (priority = #{param.priorityTop}) DESC,
+                                 FIELD(priority,'紧急','高','中','低','无需补货') ASC, stockout_date ASC, msku ASC
+                    </when>
+                    <otherwise>
+                        ORDER BY FIELD(priority,'紧急','高','中','低','无需补货') ${param.order}, stockout_date ASC, msku ASC
+                    </otherwise>
+                </choose>
             </when>
             <otherwise>
                 ORDER BY FIELD(priority,'紧急','高','中','低','无需补货') ASC, stockout_date ASC, msku ASC
