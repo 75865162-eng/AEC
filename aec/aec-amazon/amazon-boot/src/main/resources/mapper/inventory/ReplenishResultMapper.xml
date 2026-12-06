@@ -4,8 +4,8 @@
 
     <sql id="resultColumns">
         id, shopid, groupid, msku, sku, asin, marketplaceid, image, pname, owner, product_status,
-        (SELECT mk.market FROM t_marketplace mk WHERE mk.marketplaceId = marketplaceid LIMIT 1) AS market,
-        (SELECT gp.name FROM t_amazon_group gp WHERE gp.id = groupid LIMIT 1) AS shopName,
+        (SELECT mk.market FROM t_marketplace mk WHERE mk.marketplaceId = t_replenish_result.marketplaceid LIMIT 1) AS market,
+        (SELECT gp.name FROM t_amazon_group gp WHERE gp.id = t_replenish_result.groupid LIMIT 1) AS shopName,
         sales_today, sales_seven, sales_fifteen, sales_month, shipped_t7, shipped_t30, shipped_t60, shipped_t90,
         data_enough, avg_sales, formula, data_cutoff,
         fba_available, fba_reserved, fba_inbound_working, fba_inbound_shipped, fba_inbound_received,
