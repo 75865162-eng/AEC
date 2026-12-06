@@ -42,7 +42,7 @@
             ifnull(ov.qty,0) overseaQty,
             ifnull(ovf.qty,0) overseaToFbaQty,
             ifnull(dm.qty,0) domesticQty,
-            ifnull(dml.qty,0) domesticLockedQty,
+            ifnull(dml.lockedqty,0) domesticLockedQty,
             ifnull(po.onway,0) purchaseOnway,
             ifnull(po.undelivered,0) purchaseUndelivered
         FROM t_amz_inventory_planning t

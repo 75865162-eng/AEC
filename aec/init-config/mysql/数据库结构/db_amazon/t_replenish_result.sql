@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS `t_replenish_result` (
   `final_qty` int DEFAULT NULL COMMENT '按MOQ/包装倍数取整后的最终建议量',
   `suggest_purchase_date` date DEFAULT NULL COMMENT '建议采购日期',
   `suggest_ship_date` date DEFAULT NULL COMMENT '建议发货日期',
+  `suggest_arrive_date` date DEFAULT NULL COMMENT '建议最晚到货日期(需在断货前到货)',
   `suggest_channel` varchar(100) DEFAULT NULL COMMENT '建议补货渠道',
   `stockout_status` varchar(30) DEFAULT NULL COMMENT '断货状态：已断货/即将断货/补货时间不足/正常/库存过高/无法预测/数据异常',
   `priority` varchar(20) DEFAULT NULL COMMENT '补货优先级：紧急/高/中/低/无需补货',
