@@ -108,14 +108,15 @@
 		tableData:[],
 		total:10,
 		showmarket:false,
-		currentRank:'',
+		// 默认按近7日销量降序展示 SKU（销量越高越靠前）
+		currentRank:'sumweek',
 		currentSolt:'desc',
 		queryParams:{
 		pagesize:10,
 		currentpage:1,
 		ftype:'sku',
 		search:'',
-		sort:'',
+		sort:'sumweek',
 		order:'desc'
 	}
 	})

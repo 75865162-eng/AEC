@@ -347,7 +347,8 @@ export default{ name:"商品分析" };
 			let radio2 = ref('ASIN')
 			let salerangecheck =ref("")
 			let trantype=ref()
-			let currentRank =ref('')
+			// 默认按日均销量降序展示 SKU（销量越高越靠前）
+			let currentRank =ref('averageSalesDay')
 			let currentSolt =ref("desc")
 			let isload=ref(true)
 			let searchtype=ref("sku")
@@ -380,7 +381,7 @@ export default{ name:"商品分析" };
 			let dataColumn=ref("v.advacos");
 	    let props = { multiple: true }
 		let soltData=reactive([{name:'从高到低',value:'desc'},{name:'从低到高',value:"asc"}])
-		var queryParam=reactive({});
+		var queryParam=reactive({sort:'averageSalesDay',order:'desc'});
 		let router=useRouter();
     let syncForm=reactive({
       types:["info"],

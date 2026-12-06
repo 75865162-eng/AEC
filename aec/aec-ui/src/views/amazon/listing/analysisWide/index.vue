@@ -40,7 +40,7 @@
 		<div class="table-wrap el-white-bg">
 			<el-table :data="tableData.records" border stripe v-loading="loading"
 				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
-				:default-sort="{ prop: 'sales7', order: 'descending' }">
+				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }">
 				<!-- 基础信息（固定左侧） -->
 				<el-table-column v-if="showGroup('base')" fixed="left" label="图片" width="70">
 					<template #default="{ row }">
@@ -154,6 +154,9 @@ const state = reactive({
 		search: '',
 		groupid: 'all',
 		marketplaceid: '',
+		// 默认按建议补货量降序展示 SKU（补货量越高越靠前）
+		sort: 'suggestedReplenish',
+		order: 'desc',
 	},
 	tableData: { records: [], total: 0 },
 });
