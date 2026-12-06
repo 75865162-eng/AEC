@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aec.amazon.inventory.mapper.ReplenishRuleMapper">
+
+    <select id="listRules" resultType="java.util.HashMap">
+        SELECT * FROM t_replenish_rule
+        WHERE shopid = #{shopid,jdbcType=CHAR}
+        ORDER BY scope DESC, id DESC
+    </select>
+
+    <select id="getRule" resultType="java.util.HashMap">
+        SELECT * FROM t_replenish_rule WHERE id = #{id}
+    </select>
+
+    <insert id="saveRule" parameterType="java.util.HashMap" useGeneratedKeys="true" keyProperty="rule.id">
+        INSERT INTO t_replenish_rule (
+            id, shopid, scope, msku, marketplaceid, transtype,
+            purchase_days, domestic_process_days, first_leg_days, oversea_process_days, fba_receive_days,
+            safe_days, target_cover_days, warn_days, moq, pack_size, enabled, remark, operator, opttime
+        ) VALUES (
+            #{rule.id}, #{rule.shopid}, #{rule.scope}, #{rule.msku}, #{rule.marketplaceid}, #{rule.transtype},
+            #{rule.purchase_days}, #{rule.domestic_process_days}, #{rule.first_leg_days}, #{rule.oversea_process_days}, #{rule.fba_receive_days},
+            #{rule.safe_days}, #{rule.target_cover_days}, #{rule.warn_days}, #{rule.moq}, #{rule.pack_size}, #{rule.enabled}, #{rule.remark}, #{rule.operator}, NOW()
+        )
+        ON DUPLICATE KEY UPDATE
+            scope=VALUES(scope), msku=VALUES(msku), marketplaceid=VALUES(marketplaceid), transtype=VALUES(transtype),
+            purchase_days=VALUES(purchase_days), domestic_process_days=VALUES(domestic_process_days),
+            first_leg_days=VALUES(first_leg_days), oversea_process_days=VALUES(oversea_process_days),
+            fba_receive_days=VALUES(fba_receive_days), safe_days=VALUES(safe_days),
+            target_cover_days=VALUES(target_cover_days), warn_days=VALUES(warn_days),
+            moq=VALUES(moq), pack_size=VALUES(pack_size), enabled=VALUES(enabled), remark=VALUES(remark),
+            operator=VALUES(operator), opttime=NOW()
+    </insert>
+
+    <delete id="deleteRule">
+        DELETE FROM t_replenish_rule WHERE id = #{id} AND shopid = #{shopid,jdbcType=CHAR}
+    </delete>
+
+    <insert id="saveVersion">
+        INSERT INTO t_replenish_rule_version (
+            rule_id, shopid, snapshot, change_type, change_reason, operator, opttime
+        ) VALUES (
+            #{ruleId}, #{shopid}, #{snapshot}, #{changeType}, #{reason}, #{operator}, NOW()
+        )
+    </insert>
+
+    <select id="listVersions" resultType="java.util.HashMap">
+        SELECT * FROM t_replenish_rule_version WHERE rule_id = #{ruleId} ORDER BY opttime DESC
+    </select>
+
+</mapper>

@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aec.amazon.inventory.mapper.ReplenishResultMapper">
+
+    <sql id="resultColumns">
+        id, shopid, groupid, msku, sku, asin, marketplaceid, image, pname, owner, product_status,
+        sales_today, sales_seven, sales_fifteen, sales_month, shipped_t7, shipped_t30, shipped_t60, shipped_t90,
+        data_enough, avg_sales, formula, data_cutoff,
+        fba_available, fba_reserved, fba_inbound_working, fba_inbound_shipped, fba_inbound_received,
+        oversea_qty, oversea_to_fba_qty, domestic_qty, domestic_locked_qty, purchase_onway, purchase_undelivered,
+        available_for_sale, inventory_position, cover_days, lead_days, lead_detail, route_type,
+        stockout_date, arrive_date, target_stock, suggest_qty, moq, pack_size, final_qty,
+        suggest_purchase_date, suggest_ship_date, suggest_arrive_date, suggest_channel,
+        stockout_status, priority, reason, rule_id, rule_version_id, plan_status, calc_time, createdate, opttime
+    </sql>
+
+    <!-- 批量 upsert：uk_product(shopid,msku,marketplaceid) 冲突更新，保留首次生成时间 -->
+    <insert id="batchUpsert">
+        INSERT INTO t_replenish_result (
+            shopid, groupid, msku, sku, asin, marketplaceid, image, pname, owner, product_status,
+            sales_today, sales_seven, sales_fifteen, sales_month, shipped_t7, shipped_t30, shipped_t60, shipped_t90,
+            data_enough, avg_sales, formula, data_cutoff,
+            fba_available, fba_reserved, fba_inbound_working, fba_inbound_shipped, fba_inbound_received,
+            oversea_qty, oversea_to_fba_qty, domestic_qty, domestic_locked_qty, purchase_onway, purchase_undelivered,
+            available_for_sale, inventory_position, cover_days, lead_days, lead_detail, route_type,
+            stockout_date, arrive_date, target_stock, suggest_qty, moq, pack_size, final_qty,
+            suggest_purchase_date, suggest_ship_date, suggest_arrive_date, suggest_channel,
+            stockout_status, priority, reason, rule_id, rule_version_id, plan_status, calc_time, createdate, opttime
+        ) VALUES
+        <foreach collection="list" item="x" separator=",">
+            (
+            #{x.shopid}, #{x.groupid}, #{x.msku}, #{x.sku}, #{x.asin}, #{x.marketplaceid}, #{x.image}, #{x.pname}, #{x.owner}, #{x.productStatus},
+            #{x.salesToday}, #{x.salesSeven}, #{x.salesFifteen}, #{x.salesMonth}, #{x.shippedT7}, #{x.shippedT30}, #{x.shippedT60}, #{x.shippedT90},
+            #{x.dataEnough}, #{x.avgSales}, #{x.formula}, #{x.dataCutoff},
+            #{x.fbaAvailable}, #{x.fbaReserved}, #{x.fbaInboundWorking}, #{x.fbaInboundShipped}, #{x.fbaInboundReceived},
+            #{x.overseaQty}, #{x.overseaToFbaQty}, #{x.domesticQty}, #{x.domesticLockedQty}, #{x.purchaseOnway}, #{x.purchaseUndelivered},
+            #{x.availableForSale}, #{x.inventoryPosition}, #{x.coverDays}, #{x.leadDays}, #{x.leadDetail}, #{x.routeType},
+            #{x.stockoutDate}, #{x.arriveDate}, #{x.targetStock}, #{x.suggestQty}, #{x.moq}, #{x.packSize}, #{x.finalQty},
+            #{x.suggestPurchaseDate}, #{x.suggestShipDate}, #{x.suggestArriveDate}, #{x.suggestChannel},
+            #{x.stockoutStatus}, #{x.priority}, #{x.reason}, #{x.ruleId}, #{x.ruleVersionId}, #{x.planStatus}, #{x.calcTime}, NOW(), NOW()
+            )
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            sku=VALUES(sku), asin=VALUES(asin), marketplaceid=VALUES(marketplaceid), image=VALUES(image),
+            pname=VALUES(pname), owner=VALUES(owner), product_status=VALUES(product_status),
+            sales_today=VALUES(sales_today), sales_seven=VALUES(sales_seven), sales_fifteen=VALUES(sales_fifteen),
+            sales_month=VALUES(sales_month), shipped_t7=VALUES(shipped_t7), shipped_t30=VALUES(shipped_t30),
+            shipped_t60=VALUES(shipped_t60), shipped_t90=VALUES(shipped_t90), data_enough=VALUES(data_enough),
+            avg_sales=VALUES(avg_sales), formula=VALUES(formula), data_cutoff=VALUES(data_cutoff),
+            fba_available=VALUES(fba_available), fba_reserved=VALUES(fba_reserved),
+            fba_inbound_working=VALUES(fba_inbound_working), fba_inbound_shipped=VALUES(fba_inbound_shipped),
+            fba_inbound_received=VALUES(fba_inbound_received), oversea_qty=VALUES(oversea_qty),
+            oversea_to_fba_qty=VALUES(oversea_to_fba_qty), domestic_qty=VALUES(domestic_qty),
+            domestic_locked_qty=VALUES(domestic_locked_qty), purchase_onway=VALUES(purchase_onway),
+            purchase_undelivered=VALUES(purchase_undelivered), available_for_sale=VALUES(available_for_sale),
+            inventory_position=VALUES(inventory_position), cover_days=VALUES(cover_days), lead_days=VALUES(lead_days),
+            lead_detail=VALUES(lead_detail), route_type=VALUES(route_type), stockout_date=VALUES(stockout_date),
+            arrive_date=VALUES(arrive_date), target_stock=VALUES(target_stock), suggest_qty=VALUES(suggest_qty),
+            moq=VALUES(moq), pack_size=VALUES(pack_size), final_qty=VALUES(final_qty),
+            suggest_purchase_date=VALUES(suggest_purchase_date), suggest_ship_date=VALUES(suggest_ship_date),
+            suggest_arrive_date=VALUES(suggest_arrive_date), suggest_channel=VALUES(suggest_channel),
+            stockout_status=VALUES(stockout_status), priority=VALUES(priority), reason=VALUES(reason),
+            rule_id=VALUES(rule_id), rule_version_id=VALUES(rule_version_id), calc_time=VALUES(calc_time), opttime=NOW()
+    </insert>
+
+    <!-- 主页面筛选条件（统计与列表共用，保证口径一致） -->
+    <sql id="resultWhere">
+        WHERE shopid = #{param.shopid,jdbcType=CHAR}
+        <if test="param.groupid!=null and param.groupid!=''">
+            AND groupid = #{param.groupid,jdbcType=CHAR}
+        </if>
+        <if test="param.marketplaceid!=null and param.marketplaceid!=''">
+            AND marketplaceid = #{param.marketplaceid,jdbcType=CHAR}
+        </if>
+        <if test="param.search!=null and param.search!=''">
+            AND (msku LIKE CONCAT('%',#{param.search,jdbcType=CHAR},'%')
+                 OR sku LIKE CONCAT('%',#{param.search,jdbcType=CHAR},'%')
+                 OR asin LIKE CONCAT('%',#{param.search,jdbcType=CHAR},'%')
+                 OR pname LIKE CONCAT('%',#{param.search,jdbcType=CHAR},'%'))
+        </if>
+        <if test="param.owner!=null and param.owner!=''">
+            AND owner = #{param.owner,jdbcType=CHAR}
+        </if>
+        <if test="param.productStatus!=null and param.productStatus!=''">
+            AND product_status = #{param.productStatus,jdbcType=CHAR}
+        </if>
+        <if test="param.priority!=null and param.priority!=''">
+            AND priority = #{param.priority,jdbcType=CHAR}
+        </if>
+        <if test="param.stockoutStatus!=null and param.stockoutStatus!=''">
+            AND stockout_status = #{param.stockoutStatus,jdbcType=CHAR}
+        </if>
+        <if test="param.needReplenish!=null and param.needReplenish=='1'">
+            AND ifnull(final_qty,0) &gt; 0
+        </if>
+        <if test="param.needReplenish!=null and param.needReplenish=='0'">
+            AND ifnull(final_qty,0) = 0
+        </if>
+        <if test="param.hasInstock!=null and param.hasInstock=='1'">
+            AND (ifnull(fba_inbound_working,0)+ifnull(fba_inbound_shipped,0)+ifnull(fba_inbound_received,0)
+                 +ifnull(oversea_to_fba_qty,0)+ifnull(purchase_onway,0)) &gt; 0
+        </if>
+        <if test="param.hasInstock!=null and param.hasInstock=='0'">
+            AND (ifnull(fba_inbound_working,0)+ifnull(fba_inbound_shipped,0)+ifnull(fba_inbound_received,0)
+                 +ifnull(oversea_to_fba_qty,0)+ifnull(purchase_onway,0)) = 0
+        </if>
+        <if test="param.coverDaysMin!=null">
+            <![CDATA[ AND cover_days >= #{param.coverDaysMin} ]]>
+        </if>
+        <if test="param.coverDaysMax!=null">
+            <![CDATA[ AND cover_days <= #{param.coverDaysMax} ]]>
+        </if>
+        <if test="param.stockoutDateStart!=null and param.stockoutDateStart!=''">
+            <![CDATA[ AND stockout_date >= #{param.stockoutDateStart} ]]>
+        </if>
+        <if test="param.stockoutDateEnd!=null and param.stockoutDateEnd!=''">
+            <![CDATA[ AND stockout_date <= #{param.stockoutDateEnd} ]]>
+        </if>
+    </sql>
+
+    <select id="selectResultPage" resultType="com.aec.amazon.inventory.pojo.vo.ReplenishResultVo">
+        SELECT <include refid="resultColumns"/> FROM t_replenish_result
+        <include refid="resultWhere"/>
+        <choose>
+            <when test="param.sortField!=null and param.sortField=='coverDays'">
+                ORDER BY cover_days ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='avgSales'">
+                ORDER BY avg_sales ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='finalQty'">
+                ORDER BY final_qty ${param.order}, msku ASC
+            </when>
+            <otherwise>
+                ORDER BY FIELD(priority,'紧急','高','中','低','无需补货') ASC, stockout_date ASC, msku ASC
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectById" resultType="com.aec.amazon.inventory.pojo.vo.ReplenishResultVo">
+        SELECT <include refid="resultColumns"/> FROM t_replenish_result WHERE id = #{id}
+    </select>
+
+    <!--
+      统计卡片：与列表共用筛选条件。
+      建议采购金额需要采购单价，当前无可靠且统一的取数口径（采购价在采购单明细 itemprice，
+      按物料+供应商+时间波动），为避免伪造金额，此处返回 null，前端显示"暂不可计算"。
+      待后续接入采购价快照字段后再启用（在 t_replenish_result 增 unit_price 列）。
+    -->
+    <select id="selectSummary" resultType="java.util.HashMap">
+        SELECT
+            COUNT(*) total,
+            SUM(CASE WHEN ifnull(final_qty,0) &gt; 0 THEN 1 ELSE 0 END) needReplenishCount,
+            SUM(CASE WHEN stockout_status = '即将断货' THEN 1 ELSE 0 END) soonStockoutCount,
+            SUM(CASE WHEN stockout_status = '已断货' OR (cover_days IS NOT NULL AND cover_days &lt;= 0) THEN 1 ELSE 0 END) stockoutCount,
+            SUM(ifnull(final_qty,0)) suggestTotalQty,
+            CAST(NULL AS DECIMAL(16,2)) suggestAmount,
+            SUM(CASE WHEN plan_status = '待处理' AND ifnull(final_qty,0) &gt; 0 THEN 1 ELSE 0 END) pendingCount
+        FROM t_replenish_result
+        <include refid="resultWhere"/>
+    </select>
+
+</mapper>

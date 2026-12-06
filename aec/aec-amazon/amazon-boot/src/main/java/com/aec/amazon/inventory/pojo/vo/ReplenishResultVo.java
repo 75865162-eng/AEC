@@ -1,0 +1,86 @@
+package com.aec.amazon.inventory.pojo.vo;
+
+import java.math.BigDecimal;
+import java.util.Date;
+
+import io.swagger.annotations.ApiModel;
+import io.swagger.annotations.ApiModelProperty;
+import lombok.Data;
+
+/**
+ * 补货建议结果VO：与 t_replenish_result 字段一一对应，承载完整计算过程供详情追溯。
+ *
+ * @author aec team
+ * @since 2026-12-06
+ */
+@Data
+@ApiModel(value = "ReplenishResultVo", description = "补货建议计算结果(可追溯)")
+public class ReplenishResultVo {
+
+    private Long id;
+    private String shopid;
+    private String groupid;
+    private String msku;
+    private String sku;
+    private String asin;
+    private String marketplaceid;
+    private String image;
+    private String pname;
+    private String owner;
+    private String productStatus;
+
+    private Integer salesToday;
+    private Integer salesSeven;
+    private Integer salesFifteen;
+    private Integer salesMonth;
+    private Integer shippedT7;
+    private Integer shippedT30;
+    private Integer shippedT60;
+    private Integer shippedT90;
+    private Boolean dataEnough;
+
+    private BigDecimal avgSales;
+    private String formula;
+    private Date dataCutoff;
+
+    private Integer fbaAvailable;
+    private Integer fbaReserved;
+    private Integer fbaInboundWorking;
+    private Integer fbaInboundShipped;
+    private Integer fbaInboundReceived;
+    private Integer overseaQty;
+    private Integer overseaToFbaQty;
+    private Integer domesticQty;
+    private Integer domesticLockedQty;
+    private Integer purchaseOnway;
+    private Integer purchaseUndelivered;
+
+    private Integer availableForSale;
+    private Integer inventoryPosition;
+    private BigDecimal coverDays;
+    private Integer leadDays;
+    private String leadDetail;
+    private Integer routeType;
+    private Date stockoutDate;
+    private Date arriveDate;
+
+    private Integer targetStock;
+    private Integer suggestQty;
+    private Integer moq;
+    private Integer packSize;
+    private Integer finalQty;
+    private Date suggestPurchaseDate;
+    private Date suggestShipDate;
+    private Date suggestArriveDate;
+    private String suggestChannel;
+    private String stockoutStatus;
+    private String priority;
+    private String reason;
+
+    private Long ruleId;
+    private Long ruleVersionId;
+    private String planStatus;
+    private Date calcTime;
+    private Date createdate;
+    private Date opttime;
+}
