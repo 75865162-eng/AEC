@@ -26,17 +26,18 @@ CREATE TABLE IF NOT EXISTS db_amazon.t_product_in_review_topic (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC;
 
 -- 2. 评论洞察话题采集 quartz 任务（每日 5:20 低频执行，纯 HTTP path 调用）
--- id 282 为当前已知 max(281) 之后的空闲号；按 name 判重，重复执行不新增。
+-- id 283 为当前 max(282, 补货任务已占282) 之后的空闲号；按 name 判重，重复执行不新增。
 INSERT INTO db_admin.t_sys_quartz_task
   (`id`,`name`,`fgroup`,`target`,`priority`,`description`,`cron`,`server`,`bean`,`method`,`parameter`,`path`,`isdelete`,`createdate`)
-SELECT 282, 'AEC-SYNC-CF-REVIEW-TOPIC', 'aec-sync', '#', 5,
+SELECT 283, 'AEC-SYNC-CF-REVIEW-TOPIC', 'aec-sync', '#', 5,
        UNHEX('E8AF84E8AEBAE6B49EE5AF9FE8AF9DE9A298E98787E99B86'),
        '0 20 5 * * ?', '', '', '', '',
        'http://127.0.0.1:8080/amazon/api/v1/report/product/review/refreshAllTopics', b'0', NOW()
 WHERE NOT EXISTS (SELECT 1 FROM db_admin.t_sys_quartz_task WHERE name='AEC-SYNC-CF-REVIEW-TOPIC');
 
--- 3. 产品分析宽表列配置：移除旧评分列，登记三项官方评论洞察列（保持 findex 50/51/52 顺序）
+-- 3. 产品分析宽表列配置：移除旧评分列，登记三项官方评论洞察列（findex 50/51/52），30日退货顺延至 53
 DELETE FROM db_admin.t_sys_query_field WHERE fquery='advanalysiswide' AND ffield IN ('rating','reviewCount');
+UPDATE db_admin.t_sys_query_field SET findex=53 WHERE fquery='advanalysiswide' AND ffield='returnCount' AND findex=52;
 
 INSERT INTO db_admin.t_sys_query_field
   (`fquery`,`ffield`,`title`,`width`,`findex`,`sortable`,`formatter`,`createdate`)
