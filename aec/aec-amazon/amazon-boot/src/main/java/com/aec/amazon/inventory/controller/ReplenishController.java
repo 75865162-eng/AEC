@@ -1,5 +1,6 @@
 package com.aec.amazon.inventory.controller;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -153,8 +154,15 @@ public class ReplenishController {
     @PostMapping("/plan/add")
     public Result<Map<String, Object>> planAdd(@RequestBody Map<String, Object> body) {
         UserInfo u = UserInfoContext.get();
-        @SuppressWarnings("unchecked")
-        List<Long> ids = (List<Long>) body.get("resultIds");
+        // Jackson 将 JSON 数字解析为 Integer，直接强转 List<Long> 会 ClassCastException；
+        // 逐元素转 Long，兼容 Integer/Long/String
+        List<Long> ids = new ArrayList<>();
+        Object rawIds = body.get("resultIds");
+        if (rawIds instanceof List<?>) {
+            for (Object o : (List<?>) rawIds) {
+                if (o != null) ids.add(Long.valueOf(o.toString()));
+            }
+        }
         Map<String, Object> header = body.get("header") instanceof Map
                 ? (Map<String, Object>) body.get("header") : new HashMap<>();
         return Result.success(planService.addToPlan(ids, header, u));
