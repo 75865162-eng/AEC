@@ -15,7 +15,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import com.aec.common.GeneralUtil;
 
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.extra.spring.SpringUtil;
+import com.aec.util.SpringUtil;
 
 public class AdvUtils {
 	public static String getRequestValue(HttpServletRequest request, String key) {
