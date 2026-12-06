@@ -34,7 +34,7 @@
             0 shippedT30,
             0 shippedT60,
             0 shippedT90,
-            ifnull(sys.saleDate, sys.lastupdate) dataCutoff,
+            ifnull(sys.lastupdate, t.byday) dataCutoff,
             ifnull(t.afn_fulfillable_quantity,0) fbaAvailable,
             ifnull(t.afn_reserved_quantity,0) fbaReserved,
             ifnull(t.afn_inbound_working_quantity,0) fbaInboundWorking,
