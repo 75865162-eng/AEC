@@ -85,7 +85,7 @@
 		</div>
 
 		<div class="table-wrap el-white-bg">
-			<el-table :data="tableData.records" border stripe v-loading="loading"
+			<el-table ref="tableRef" :data="tableData.records" border stripe v-loading="loading"
 				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
 				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }">
 				<!-- 动态列：由后端字段配置(显隐/顺序) + 列组快捷筛选 共同驱动 -->
@@ -134,10 +134,11 @@ import Group from '@/components/header/group.vue';
 import Helper from '@/components/header/helper.vue';
 import columnSet from '@/components/Table/column_set.vue';
 import queryFieldApi from '@/api/sys/tool/queryFieldApi.js';
-import { ref, reactive, toRefs, onMounted, computed } from 'vue';
+import { ref, reactive, toRefs, onMounted, computed, nextTick } from 'vue';
 import productAnalysisWideApi from '@/api/amazon/product/productAnalysisWideApi.js';
 
 const groupRef = ref();
+const tableRef = ref();
 const loading = ref(false);
 const colGroup = ref('all');
 const columnSetRef = ref();
@@ -319,6 +320,12 @@ function loadFields() {
 			});
 		});
 		state.fieldCols = cols;
+		// 动态列异步加载：default-sort 在表格首次渲染时列尚未就绪，需列就绪后手动同步默认降序箭头
+		nextTick(() => {
+			if (tableRef.value && state.fieldCols.some(c => c.prop === 'suggestedReplenish')) {
+				tableRef.value.sort('suggestedReplenish', 'descending');
+			}
+		});
 	});
 }
 function fmtFor(type) {
