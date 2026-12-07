@@ -87,7 +87,7 @@
 		<div class="table-wrap el-white-bg">
 			<el-table ref="tableRef" :data="tableData.records" border stripe v-loading="loading"
 				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
-				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }">
+				:default-sort="{ prop: 'sales7', order: 'descending' }">
 				<!-- 动态列：由后端字段配置(显隐/顺序) + 列组快捷筛选 共同驱动 -->
 				<template v-for="col in displayColumns" :key="col.prop">
 					<el-table-column v-if="col.prop === 'image'" fixed="left" :label="col.title" :width="col.width">
@@ -276,8 +276,8 @@ const state = reactive({
 		search: '',
 		groupid: 'all',
 		marketplaceid: '',
-		// 默认按建议补货量降序展示 SKU（补货量越高越靠前）
-		sort: 'suggestedReplenish',
+		// 默认按 7 日销量降序展示（建议补货量源数据稀疏，不适合做默认排序）
+		sort: 'sales7',
 		order: 'desc',
 	},
 	tableData: { records: [], total: 0 },
@@ -323,8 +323,8 @@ function loadFields() {
 		state.fieldCols = cols;
 		// 动态列异步加载：default-sort 在表格首次渲染时列尚未就绪，需列就绪后手动同步默认降序箭头
 		nextTick(() => {
-			if (tableRef.value && state.fieldCols.some(c => c.prop === 'suggestedReplenish')) {
-				tableRef.value.sort('suggestedReplenish', 'descending');
+			if (tableRef.value && state.fieldCols.some(c => c.prop === 'sales7')) {
+				tableRef.value.sort('sales7', 'descending');
 			}
 		});
 	});

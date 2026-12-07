@@ -945,6 +945,27 @@
 		</if>
 		and (op.disable = 0 or op.disable is null) and (t.invalid = 0) and (t.isparent = 0)
 		and t.name is not null and t.name != ''
+		/* 排序白名单：仅允许已知列，防止SQL注入；缺省按7日销量降序 */
+		<choose>
+			<when test="param.sort == 'sales7'"> order by sales7 </when>
+			<when test="param.sort == 'sales15'"> order by sales15 </when>
+			<when test="param.sort == 'sales30'"> order by sales30 </when>
+			<when test="param.sort == 'order7'"> order by order7 </when>
+			<when test="param.sort == 'order30'"> order by order30 </when>
+			<when test="param.sort == 'sessions'"> order by sessions </when>
+			<when test="param.sort == 'pv'"> order by pv </when>
+			<when test="param.sort == 'grossProfit'"> order by grossProfit </when>
+			<when test="param.sort == 'grossMargin'"> order by grossMargin </when>
+			<when test="param.sort == 'avgGrossProfit'"> order by avgGrossProfit </when>
+			<when test="param.sort == 'suggestedReplenish'"> order by suggestedReplenish </when>
+			<when test="param.sort == 'fbaAvailable'"> order by fbaAvailable </when>
+			<when test="param.sort == 'daysOfSupplyFba'"> order by daysOfSupplyFba </when>
+			<otherwise> order by sales7 </otherwise>
+		</choose>
+		<choose>
+			<when test="param.order == 'asc'"> asc </when>
+			<otherwise> desc </otherwise>
+		</choose>
 	</sql>
 
 	<select id="selectAnalysisWideList" resultType="com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo" parameterType="java.util.Map">
@@ -1014,13 +1035,15 @@
 				(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)+ifnull(irr.reserved_fc_processing,0)) /
 				nullif(ifnull(sy.sales_month,0)*0.2/30.0+ifnull(sy.sales_seven,0)*0.5/7.0+ifnull(sy.sales_fifteen,0)*0.3/15.0,0)
 			end daysOfSupplyFba,
-			plan.healthy_inventory_level suggestedReplenish,
-			/* 库龄：AEC 粒度 0-90/91-180/181-270/271-365/365+ */
-			age.inv_age_0_to_90_days age0to90,
-			age.inv_age_91_to_180_days age91to180,
-			age.inv_age_181_to_270_days age181to270,
-			age.inv_age_271_to_365_days age271to365,
-			age.inv_age_365_plus_days age365plus,
+			/* 建议补货：复用AEC补货结果表 final_qty(与补货页"建议补货量"口径一致)，sku+站点唯一 */
+			rep.final_qty suggestedReplenish,
+			/* 库龄：复用在库报告(GET_FBA_INVENTORY_PLANNING_DATA)同表planning，AEC粒度 0-90/91-180/181-270/271-365/365+
+			   原 t_amz_rpt_inventory_age 是已废弃的GET_FBA_INVENTORY_AGED_DATA(生产0行)，故改取plan */
+			plan.inv_age_0_to_90_days age0to90,
+			plan.inv_age_91_to_180_days age91to180,
+			plan.inv_age_181_to_270_days age181to270,
+			plan.inv_age_271_to_365_days age271to365,
+			plan.inv_age_365_plus_days age365plus,
 			/* 评论洞察(官方Customer Feedback话题级,非商品星级)/退货 */
 			neg.topic majorNegativeTopic,
 			neg.number_of_mentions negativeMentions,
@@ -1045,8 +1068,9 @@
 		left join t_product_in_profit profit on t.id=profit.pid
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
-		left join t_amz_rpt_inventory_age age on age.authid=t.amazonAuthId and age.sku=t.sku and age.marketplace=case when m.region='EU' then 'EU' else t.marketplaceid end and age.fcondition='New'
 		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'
+		/* 建议补货量：补货结果表按 sku+marketplaceid 唯一(实测无重复)，取最终建议量 final_qty */
+		left join t_replenish_result rep on rep.sku=t.sku and rep.marketplaceid=t.marketplaceid and rep.shopid=a.shop_id
 		/* 主要负面话题：CF话题表中该asin负面话题按星级影响分降序取第一条 */
 		left join (
 			select asin, marketplaceid, topic, number_of_mentions, star_rating_impact

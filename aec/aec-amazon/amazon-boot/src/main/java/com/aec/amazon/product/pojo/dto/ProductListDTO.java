@@ -55,4 +55,11 @@ public class ProductListDTO extends BasePageQuery{
 	@ApiModelProperty(value = "对比区间结束日期 yyyy-MM-dd(custom)")
 	String compareEnd;
 
+	/* ===== 产品分析宽表排序（SQL 白名单，仅允许已知列） ===== */
+	@ApiModelProperty(value = "排序字段(宽表白名单列)")
+	String sort;
+
+	@ApiModelProperty(value = "排序方向 asc/desc")
+	String order;
+
 }

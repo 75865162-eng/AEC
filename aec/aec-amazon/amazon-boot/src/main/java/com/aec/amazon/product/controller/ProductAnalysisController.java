@@ -125,6 +125,9 @@ public class ProductAnalysisController {
 		} else {
 			parameter.put("groupid", groupid);
 		}
+		// 排序（SQL 白名单，仅允许已知列；缺省由 SQL 按 sales7 降序）
+		parameter.put("sort", query.getSort());
+		parameter.put("order", query.getOrder());
 		IPage<com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo> list =
 				iProductInfoService.getAnalysisWideList(query.getPage(), parameter);
 		return Result.success(list);
@@ -172,6 +175,9 @@ public class ProductAnalysisController {
 		parameter.put("compareMode", query.getCompareMode());
 		parameter.put("compareBegin", query.getCompareBegin());
 		parameter.put("compareEnd", query.getCompareEnd());
+		// 排序（SQL 白名单，仅允许已知列；缺省由 SQL 按 sales7 降序）
+		parameter.put("sort", query.getSort());
+		parameter.put("order", query.getOrder());
 		IPage<com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo> list =
 				iProductInfoService.getAnalysisWideByPeriod(query.getPage(), parameter);
 		return Result.success(list);
