@@ -51,4 +51,14 @@ public class ProductReviewController {
         return Result.success(iProductInReviewService.getBrowseNodeReturnTrends(amazonauthid,marketplaceid,browsenode));
     }
 
+    /**
+     * 批量采集所有商品的 Customer Feedback 评论洞察话题并落库（quartz 每日调用）。
+     * 异步执行，立即返回；仅处理 CF API 支持的 7 站点。
+     */
+    @GetMapping("/refreshAllTopics")
+    public Result<?> refreshAllTopicsAction() {
+        new Thread(() -> iProductInReviewService.refreshAllTopics()).start();
+        return Result.success("true");
+    }
+
 }

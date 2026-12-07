@@ -81,13 +81,14 @@
 				<setting-two theme="outline" size="16" :strokeWidth="3" />
 				<span>自定义列</span>
 			</el-button>
-			<span class="tip">共 {{ tableData.total }} 条 · 销售类随所选区间真实聚合（t_orders_summary）；广告/利润/库存/评分为最新快照</span>
+			<span class="tip">共 {{ tableData.total }} 条 · 销售类随所选区间真实聚合（t_orders_summary），广告/利润/库存为最新快照；负面话题来自亚马逊官方Customer Feedback，仅7站点，话题级数据非商品星级</span>
 		</div>
 
 		<div class="table-wrap el-white-bg">
 			<el-table ref="tableRef" :data="tableData.records" border stripe v-loading="loading"
 				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
-				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }">
+				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }"
+				@sort-change="handleSortChange">
 				<!-- 动态列：由后端字段配置(显隐/顺序) + 列组快捷筛选 共同驱动 -->
 				<template v-for="col in displayColumns" :key="col.prop">
 					<el-table-column v-if="col.prop === 'image'" fixed="left" :label="col.title" :width="col.width">
@@ -98,7 +99,8 @@
 					</el-table-column>
 					<!-- 支持对比的列：主值 + 对比变化率(红涨绿跌) -->
 					<el-table-column v-else-if="cmpFields[col.prop]" :fixed="col.fixedLeft ? 'left' : false"
-						:label="dynamicLabel(col)" :width="Number(col.width) + (compareMode !== 'none' ? 40 : 0)"
+						:prop="col.prop" :label="dynamicLabel(col)"
+						:width="Number(col.width) + (compareMode !== 'none' ? 40 : 0)"
 						:sortable="col.sortable">
 						<template #default="{ row }">
 							<div class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</div>
@@ -223,19 +225,19 @@ const COL_DEF = {
 	brand:{title:'品牌',width:'110',group:'base'},
 	opendate:{title:'上架日期',width:'110',group:'base'},
 	price:{title:'售价',width:'100',group:'base',fmt:'money'},
-	sales7:{title:'7日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	sales15:{title:'15日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	sales30:{title:'30日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	order7:{title:'7日订单量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	order30:{title:'30日订单量',width:'100',group:'sale',sortable:true,fmt:'num'},
+	sales7:{title:'7日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
+	sales15:{title:'15日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
+	sales30:{title:'30日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
+	order7:{title:'7日订单量',width:'100',group:'sale',sortable:true,fmt:'int'},
+	order30:{title:'30日订单量',width:'100',group:'sale',sortable:true,fmt:'int'},
 	avgSalesDay:{title:'日均销量',width:'100',group:'sale',fmt:'num'},
-	sessions:{title:'Sessions(7日)',width:'120',group:'sale',sortable:true,fmt:'num'},
-	pv:{title:'页面浏览量PV(7日)',width:'140',group:'sale',sortable:true,fmt:'num'},
+	sessions:{title:'Sessions(7日)',width:'120',group:'sale',sortable:true,fmt:'int'},
+	pv:{title:'页面浏览量PV(7日)',width:'140',group:'sale',sortable:true,fmt:'int'},
 	conversionRate:{title:'转化率',width:'100',group:'sale',fmt:'pct'},
 	buybox:{title:'BuyBox占比',width:'110',group:'sale',fmt:'pct'},
-	unitsOrdered:{title:'订单商品数',width:'110',group:'sale'},
-	adImpressions:{title:'广告曝光',width:'110',group:'ad',fmt:'num'},
-	adClicks:{title:'广告点击',width:'100',group:'ad',fmt:'num'},
+	unitsOrdered:{title:'订单商品数',width:'110',group:'sale',fmt:'int'},
+	adImpressions:{title:'广告曝光',width:'110',group:'ad',fmt:'int'},
+	adClicks:{title:'广告点击',width:'100',group:'ad',fmt:'int'},
 	adCtr:{title:'点击率',width:'100',group:'ad',fmt:'pct'},
 	adSpend:{title:'广告花费',width:'110',group:'ad',fmt:'money'},
 	adCpc:{title:'CPC',width:'90',group:'ad',fmt:'money'},
@@ -262,9 +264,10 @@ const COL_DEF = {
 	age181to270:{title:'181-270天',width:'115',group:'stock'},
 	age271to365:{title:'271-365天',width:'115',group:'stock'},
 	age365plus:{title:'365+天',width:'100',group:'stock'},
-	rating:{title:'评分',width:'90',group:'score'},
-	reviewCount:{title:'Review数',width:'100',group:'score'},
-	returnCount:{title:'30日退货',width:'100',group:'score'},
+	majorNegativeTopic:{title:'主要负面话题',width:'140',group:'score'},
+	negativeMentions:{title:'负面提及人数',width:'110',group:'score',fmt:'int'},
+	negativeStarImpact:{title:'负面星级影响',width:'110',group:'score',fmt:'num'},
+	returnCount:{title:'30日退货',width:'100',group:'score',fmt:'int'},
 };
 
 const state = reactive({
@@ -331,6 +334,7 @@ function loadFields() {
 function fmtFor(type) {
 	if (type === 'money') return fmtMoney;
 	if (type === 'num') return fmtNum;
+	if (type === 'int') return fmtInt;
 	if (type === 'pct') return fmtPct;
 	return undefined;
 }
@@ -348,24 +352,42 @@ function groupChange(obj) {
 	handleQuery();
 }
 
+// 表头排序：Element Plus(ascending/descending/null) -> 后端 sort/order -> 重新全局查询
+function handleSortChange({ prop, order }) {
+	if (!prop) return;
+	state.queryParams.sort = prop;
+	state.queryParams.order = order === 'ascending' ? 'asc' : 'desc';
+	state.queryParams.currentpage = 1;
+	handleQuery();
+}
+
 function handleQuery() {
 	loading.value = true;
 	const params = Object.assign({}, state.queryParams);
-	if (dateRange.value && dateRange.value.length === 2) {
-		params.beginDate = dateRange.value[0];
-		params.endDate = dateRange.value[1];
+	// 销量列复用补货建议同源的 t_product_in_order 快照口径：
+	// 不对比时走 wideList —— 显示值与 ORDER BY 同源，排序全局生效；
+	// 仅启用对比时才走 wideListByPeriod（区间聚合会覆盖销量，用于对比展示）。
+	const usePeriod = compareMode.value !== 'none';
+	if (usePeriod) {
+		if (dateRange.value && dateRange.value.length === 2) {
+			params.beginDate = dateRange.value[0];
+			params.endDate = dateRange.value[1];
+		}
+		params.compareMode = compareMode.value;
+		if (compareMode.value === 'custom' && cmpRange.value && cmpRange.value.length === 2) {
+			params.compareBegin = cmpRange.value[0];
+			params.compareEnd = cmpRange.value[1];
+		}
 	}
-	params.compareMode = compareMode.value;
-	if (compareMode.value === 'custom' && cmpRange.value && cmpRange.value.length === 2) {
-		params.compareBegin = cmpRange.value[0];
-		params.compareEnd = cmpRange.value[1];
-	}
-	productAnalysisWideApi.wideListByPeriod(params).then(res => {
+	const apiCall = usePeriod
+		? productAnalysisWideApi.wideListByPeriod(params)
+		: productAnalysisWideApi.wideList(params);
+	apiCall.then(res => {
 		state.tableData.records = (res.data && res.data.records) || [];
 		state.tableData.total = (res.data && res.data.total) || 0;
 	}).catch(() => {
-		// 新接口异常时回退旧接口，保证页面可用
-		return productAnalysisWideApi.wideList(state.queryParams).then(res => {
+		// 回退快照接口，保证页面可用
+		return productAnalysisWideApi.wideList(params).then(res => {
 			state.tableData.records = (res.data && res.data.records) || [];
 			state.tableData.total = (res.data && res.data.total) || 0;
 		});
@@ -381,6 +403,11 @@ function fmtNum(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(1);
 }
+// 整数计数指标（销量/订单量/曝光/点击等）：后端为整数，不显示 .0
+function fmtInt(row, col, val) {
+	const v = val ?? row[col.property];
+	return (v === null || v === undefined || v === '') ? '-' : Math.round(Number(v)).toLocaleString('zh-CN');
+}
 function fmtPct(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2) + '%';
@@ -392,7 +419,7 @@ const SUM_COLS = ['sales7','sales15','sales30','order7','order30','unitsOrdered'
 	'fbaFulfillable','fbaAvailable','fbaInbound','reservedTransfers','reservedProcessing',
 	'reservedCustomerOrders','inboundWorking','inboundShipped','inboundReceiving','fbaUnsellable',
 	'researching','suggestedReplenish','age0to90','age91to180','age181to270','age271to365','age365plus',
-	'reviewCount','returnCount'];
+	'returnCount'];
 function getSummaries({ columns, data }) {
 	const sums = [];
 	const sum = {};

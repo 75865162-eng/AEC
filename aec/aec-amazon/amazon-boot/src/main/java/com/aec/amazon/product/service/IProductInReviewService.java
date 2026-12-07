@@ -20,4 +20,11 @@ public interface IProductInReviewService extends IService<ProductInReview> {
     public BrowseNodeReviewTrendsResponse getBrowseNodeReviewTrends(String amazonauthid, String marketplaceid, String browsenode);
     public BrowseNodeReturnTopicsResponse getBrowseNodeReturnTopics(String amazonauthid, String marketplaceid, String browsenode);
     public BrowseNodeReturnTrendsResponse getBrowseNodeReturnTrends(String amazonauthid, String marketplaceid, String browsenode);
+
+    /**
+     * 批量采集所有商品的 Customer Feedback 评论洞察话题并落库（quartz 调用）。
+     * 仅处理 CF API 支持的站点，其余站点跳过。
+     * @return 本次处理摘要
+     */
+    String refreshAllTopics();
 }

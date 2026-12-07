@@ -181,6 +181,24 @@ public class AmzProductRefreshController {
         return Result.success(stat);
     }
 
+    @ApiOperation(value = "全量补全残缺商品名(name为空且有asin)，异步执行，quartz自愈入口")
+    @GetMapping("/refreshAllMissingNames")
+    public Result<?> refreshAllMissingNamesAction() {
+        log.info("refreshAllMissingNamesAction-----" + new Date());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Map<String, Object> stat = iProductCatalogItemService.refreshAllMissingNames();
+                    log.info("refreshAllMissingNamesAction 完成: {}", stat);
+                } catch (Exception e) {
+                    log.error("refreshAllMissingNamesAction 异常", e);
+                }
+            }
+        }, "name-backfill").start();
+        return Result.judge(true);
+    }
+
     @ApiOperation(value = "刷新产品关系")
     @PostMapping("/searchCatalogProducts")
     public Result<?> searchCatalogProductsAction(@RequestBody ProductCatalogItemsDTO dto) {

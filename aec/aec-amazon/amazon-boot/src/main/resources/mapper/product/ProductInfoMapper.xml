@@ -202,6 +202,7 @@
 
 		 </if>
 		where i.amazonAuthId=#{param.amazonauthid,jdbcType=CHAR}
+		and i.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		     and ifnull(o.disable,false)=false
 		     and i.invalid=0 and i.isparent=0
 			and i.marketplaceid=#{param.marketplaceid,jdbcType=CHAR}
@@ -338,6 +339,7 @@
 		left join t_product_in_review review2 on review2.asin=t.parentAsin and review2.marketplaceid=t.marketplaceid
 		left JOIN t_product_price_locked lo ON lo.pid=t.id AND lo.`disable`=1
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		<if test="param.sku != null">
 			and (t.sku like #{param.sku,jdbcType=CHAR})
 		</if>
@@ -565,6 +567,7 @@
 		left join t_marketplace m on m.marketplaceId=t.marketplaceid
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		<if test="param.sku != null">
 			and (t.sku like #{param.sku,jdbcType=CHAR})
 		</if>
@@ -735,6 +738,7 @@
 										and inv.shopid=#{param.shopid,jdbcType=CHAR}
 		left join t_userinfo u on u.id=m.operator
 		where i.amazonAuthId=#{param.amazonauthid,jdbcType=CHAR}
+		and i.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 			and i.marketplaceid=#{param.marketplaceid,jdbcType=CHAR}
 		<if test="param.searchsku != null">
 			and
@@ -763,6 +767,7 @@
 		left join t_product_in_opt o on o.pid=t.id
 		left join t_inventory_report r on r.sku=t.sku and r.amazonAuthId=t.amazonAuthId and  r.marketplaceid=case when mk.region='EU' then 'EU' else t.marketplaceid end
 		WHERE   t.amazonAuthId=#{param.authid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		and t.marketplaceid=#{param.marketplaceid,jdbcType=CHAR} 
 		and t.invalid =false
 		and t.isparent=false
@@ -799,6 +804,7 @@
 		left join t_product_in_ses ses on t.id=ses.pid
 		left join t_product_in_profit profit on t.id=profit.pid
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 	    <if test="param.amazonAuthId != null">
 			and  t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
 		</if>
@@ -915,6 +921,7 @@
 	     =================================================================== -->
 	<sql id="analysisWideWhere">
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		<if test="param.amazonAuthId != null and param.amazonAuthId != ''">
 			and t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
 		</if>
@@ -938,12 +945,13 @@
 			<choose>
 				<when test="param.searchtype == 'asin'"> and t.asin like #{param.search,jdbcType=CHAR} </when>
 				<when test="param.searchtype == 'sku'"> and t.sku like #{param.search,jdbcType=CHAR} </when>
-				<when test="param.searchtype == 'msku'"> and ifnull(op.msku,t.sku) like #{param.search,jdbcType=CHAR} </when>
+				<when test="param.searchtype == 'msku'"> and op.msku like #{param.search,jdbcType=CHAR} </when>
 				<when test="param.searchtype == 'parentasin'"> and t.parentasin like #{param.search,jdbcType=CHAR} </when>
 				<otherwise> and (t.sku like #{param.search,jdbcType=CHAR} or t.asin like #{param.search,jdbcType=CHAR} or t.name like #{param.search,jdbcType=CHAR}) </otherwise>
 			</choose>
 		</if>
 		and (op.disable = 0 or op.disable is null) and (t.invalid = 0) and (t.isparent = 0)
+		and t.name is not null and t.name != ''
 	</sql>
 
 	<select id="selectAnalysisWideList" resultType="com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo" parameterType="java.util.Map">
@@ -954,7 +962,7 @@
 			t.asin,
 			t.parentAsin parentasin,
 			t.sku,
-			ifnull(op.msku,t.sku) msku,
+			op.msku msku,
 			t.parentAsin spu,
 			gro.id groupid,
 			gro.name groupname,
@@ -1020,9 +1028,10 @@
 			age.inv_age_181_to_270_days age181to270,
 			age.inv_age_271_to_365_days age271to365,
 			age.inv_age_365_plus_days age365plus,
-			/* 评分/退货 */
-			review.starofrate rating,
-			review.reviewnum reviewCount,
+			/* 评论洞察(官方Customer Feedback话题级,非商品星级)/退货 */
+			neg.topic majorNegativeTopic,
+			neg.number_of_mentions negativeMentions,
+			neg.star_rating_impact negativeStarImpact,
 			sy.sales_return_month returnCount
 		from t_product_info t
 		left join t_amazon_auth a on a.id=t.amazonAuthId
@@ -1045,7 +1054,17 @@
 		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
 		left join t_amz_rpt_inventory_age age on age.authid=t.amazonAuthId and age.sku=t.sku and age.marketplace=case when m.region='EU' then 'EU' else t.marketplaceid end and age.fcondition='New'
 		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'
-		left join t_product_in_review review on review.asin=t.asin and review.marketplaceid=t.marketplaceid
+		/* 主要负面话题：CF话题表中该asin负面话题按星级影响分降序取第一条 */
+		left join (
+			select asin, marketplaceid, topic, number_of_mentions, star_rating_impact
+			from (
+				select asin, marketplaceid, topic, number_of_mentions, star_rating_impact,
+				       row_number() over (partition by asin, marketplaceid
+				                          order by star_rating_impact desc, number_of_mentions desc) rn
+				from t_product_in_review_topic
+				where sentiment = 1
+			) ranked where rn = 1
+		) neg on neg.asin = t.asin and neg.marketplaceid = t.marketplaceid
 		<include refid="analysisWideWhere" />
 	</select>
 

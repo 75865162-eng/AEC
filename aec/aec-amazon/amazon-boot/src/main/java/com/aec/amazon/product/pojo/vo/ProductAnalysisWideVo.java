@@ -163,11 +163,13 @@ public class ProductAnalysisWideVo {
     @ApiModelProperty("对比模式回显: yoy/mom/custom/none")
     String compareMode;
 
-    // ===== 评分/退货 =====
-    @ApiModelProperty("评分(starofrate)")
-    BigDecimal rating;
-    @ApiModelProperty("Review数")
-    Integer reviewCount;
+    // ===== 评论洞察/退货（官方 Customer Feedback API 话题级数据，非商品星级/评论总数）=====
+    @ApiModelProperty("主要负面话题(负面话题中starRatingImpact最高者)")
+    String majorNegativeTopic;
+    @ApiModelProperty("负面话题提及人数(话题级,非评论总数)")
+    Integer negativeMentions;
+    @ApiModelProperty("负面话题星级影响分(话题级,非商品星级)")
+    BigDecimal negativeStarImpact;
     @ApiModelProperty("30日退货数")
     Integer returnCount;
 }
