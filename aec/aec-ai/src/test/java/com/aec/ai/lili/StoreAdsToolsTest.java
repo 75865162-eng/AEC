@@ -60,6 +60,17 @@ class StoreAdsToolsTest {
     }
 
     @Test
+    void jsonSafeHandlesJdbcTypes() throws Exception {
+        // 反射调用私有 jsonSafe，确认 java.sql.Date/BigDecimal/byte[] 被转成 JSON 安全类型
+        var m = StoreAdsTools.class.getDeclaredMethod("jsonSafe", Object.class);
+        m.setAccessible(true);
+        assertTrue(m.invoke(tools, new java.sql.Date(0)) instanceof String);
+        assertEquals(42L, m.invoke(tools, new java.math.BigDecimal("42")));
+        assertTrue(m.invoke(tools, new byte[]{1, 2, 3}) instanceof String);
+        assertEquals("x", m.invoke(tools, "x"));
+    }
+
+    @Test
     void unsupportedEntityTypeRejectedWithWhitelist() {
         @SuppressWarnings("unchecked")
         Map<String, Object> r = (Map<String, Object>) tools.listEntities(

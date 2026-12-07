@@ -130,7 +130,7 @@ public final class StoreAdsTools {
             + "p.sellerId, a.id AS authid, a.groupid, a.shopid, a.disable AS authDisabled "
             + "FROM db_amazon_adv.t_amz_adv_profile p LEFT JOIN db_amazon_adv.t_amz_adv_auth a ON a.id = p.advauthId "
             + "ORDER BY p.id LIMIT " + MAX_ROWS;
-        List<Map<String, Object>> rows = jdbc.queryForList(sql);
+        List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql));
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
             "connections", rows, "total", rows.size());
     }
@@ -148,7 +148,7 @@ public final class StoreAdsTools {
         int limit = clamp(args == null ? null : args.get("limit"));
         // 表名来自静态白名单（非用户输入拼接）；profileid 与 limit 均参数化。
         String sql = "SELECT * FROM " + table + " WHERE profileid = ? LIMIT " + limit;
-        List<Map<String, Object>> rows = jdbc.queryForList(sql, profileId);
+        List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql, profileId));
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
             "entity_type", et, "table", table, "rows", rows.size(),
             "note", "来自 AEC 已落库的同步数据，反映最近一次同步，非 Ads API 实时值。",
@@ -164,7 +164,7 @@ public final class StoreAdsTools {
             + "startDate, endDate, requesttime, opttime, treat_status "
             + "FROM db_amazon_adv.t_amz_adv_report_request WHERE profileId = ? "
             + "ORDER BY requesttime DESC LIMIT " + limit;
-        List<Map<String, Object>> rows = jdbc.queryForList(sql, profileId);
+        List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql, profileId));
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
             "rows", rows.size(), "data", rows);
     }
@@ -178,7 +178,7 @@ public final class StoreAdsTools {
             + "SUM(CASE WHEN LOWER(COALESCE(status,'')) IN ('success','completed','done') THEN 1 ELSE 0 END) AS successCount, "
             + "SUM(CASE WHEN LOWER(COALESCE(status,'')) IN ('error','failed','failure') THEN 1 ELSE 0 END) AS failureCount "
             + "FROM db_amazon_adv.t_amz_adv_report_request WHERE profileId = ?";
-        List<Map<String, Object>> rows = jdbc.queryForList(sql, profileId);
+        List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql, profileId));
         Map<String, Object> m = rows.isEmpty() ? new LinkedHashMap<>() : rows.get(0);
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
             "profileid", profileId, "health", m,
@@ -193,7 +193,7 @@ public final class StoreAdsTools {
         String sql = "SELECT rule_id, profileid, camphantype, rule_state, rule_type, "
             + "name, budget_increase_by, created_date, last_updated_date, rule_status "
             + "FROM db_amazon_adv.t_amz_adv_budget_rules WHERE profileid = ? ORDER BY last_updated_date DESC LIMIT " + limit;
-        List<Map<String, Object>> rows = jdbc.queryForList(sql, profileId);
+        List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql, profileId));
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
             "rows", rows.size(),
             "note", "返回卖家已配置的预算/竞价自动化规则，非 Amazon 生成的优化建议（AEC 无后者数据源）。",
@@ -208,6 +208,41 @@ public final class StoreAdsTools {
     }
 
     // ---------------- 工具方法 ----------------
+
+    /**
+     * JDBC 结果规范化：JsonSupport 只接受 String/Boolean/Integer/Long/Number/Map/Iterable，
+     * 而 queryForList 会返回 java.sql.Date/Timestamp/BigDecimal/byte[] 等，直接序列化会抛
+     * Unsupported JSON value。此处统一转成 JSON 安全类型（日期→字符串，byte[]→Base64）。
+     */
+    private static List<Map<String, Object>> normalize(List<Map<String, Object>> in) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (in == null) return out;
+        for (Map<String, Object> row : in) {
+            Map<String, Object> r = new LinkedHashMap<>();
+            if (row != null) {
+                for (Map.Entry<String, Object> e : row.entrySet()) {
+                    r.put(e.getKey(), jsonSafe(e.getValue()));
+                }
+            }
+            out.add(r);
+        }
+        return out;
+    }
+
+    private static Object jsonSafe(Object v) {
+        if (v == null) return null;
+        if (v instanceof String || v instanceof Boolean || v instanceof Integer || v instanceof Long) return v;
+        if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            if (Double.isFinite(d) && d == Math.rint(d) && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) {
+                return (long) d;   // 显式分支，避免三元运算符把 long/double 提升为 Double
+            }
+            return d;
+        }
+        if (v instanceof java.sql.Timestamp || v instanceof java.util.Date) return String.valueOf(v);
+        if (v instanceof byte[]) return java.util.Base64.getEncoder().encodeToString((byte[]) v);
+        return String.valueOf(v);
+    }
 
     private static Long parseLong(Object v) {
         if (v == null) return null;

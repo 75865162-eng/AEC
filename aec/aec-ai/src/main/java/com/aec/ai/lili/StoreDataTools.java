@@ -235,11 +235,27 @@ public final class StoreDataTools {
                 Map<String, Object> m = new LinkedHashMap<>();
                 for (int i = 1; i <= cols; i++) {
                     String label = rs.getMetaData().getColumnLabel(i);
-                    m.put(label == null ? ("col" + i) : label, rs.getObject(i));
+                    m.put(label == null ? ("col" + i) : label, jsonSafe(rs.getObject(i)));
                 }
                 out.add(m);
             }
             return out;
         });
+    }
+
+    /** JDBC 原生类型 → JsonSupport 安全类型，避免 Date/Timestamp/BigDecimal 序列化失败。 */
+    private static Object jsonSafe(Object v) {
+        if (v == null) return null;
+        if (v instanceof String || v instanceof Boolean || v instanceof Integer || v instanceof Long) return v;
+        if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            if (Double.isFinite(d) && d == Math.rint(d) && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) {
+                return (long) d;   // 显式分支，避免三元运算符把 long/double 提升为 Double
+            }
+            return d;
+        }
+        if (v instanceof java.sql.Timestamp || v instanceof java.util.Date) return String.valueOf(v);
+        if (v instanceof byte[]) return java.util.Base64.getEncoder().encodeToString((byte[]) v);
+        return String.valueOf(v);
     }
 }
