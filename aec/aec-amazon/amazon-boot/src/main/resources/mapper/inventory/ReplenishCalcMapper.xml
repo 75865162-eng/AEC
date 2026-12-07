@@ -104,6 +104,9 @@
             GROUP BY e.materialid
         ) po ON po.materialid = ma.id
         WHERE a.shop_id = #{shopid,jdbcType=CHAR}
+          -- 排除 amzn. 前缀(亚马逊代采/非自有SKU)：这类不是店铺自有FBA补货对象，
+          -- sku 与 msku 判断一致(876/876)，源头过滤避免结果表持续增长无效行
+          AND t.sku NOT LIKE 'amzn.%'
     </select>
 
     <select id="selectRules" resultType="java.util.HashMap">
