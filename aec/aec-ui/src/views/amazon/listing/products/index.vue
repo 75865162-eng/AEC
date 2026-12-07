@@ -2,13 +2,11 @@
 	<div class="main-sty" >
 		<div class="con-header">
 			<el-row>
-				<Group @change="getGroup" isproduct="ok"  ref="groupRef" />
 				<el-space>
-					<Status @status="getStatus" ref="statusRef" />
 					<Owner @owner="getOwner" ref="ownerRef" />
 					<el-select v-model="disabletype" @change='disabletypeChange' placeholder="全部显示状态"
-						style="width: 110px">
-						<el-option label="未隐藏" value="false">未隐藏</el-option>
+						style="width: 138px">
+						<el-option label="未隐藏(含已下架)" value="false">未隐藏(含已下架)</el-option>
 						<el-option label="隐藏" value="true">隐藏</el-option>
 						<el-option label="失效" value="invalid">失效</el-option>
 						<el-option label="不限" value="all">不限</el-option>
@@ -40,7 +38,7 @@
 				  	</el-button>
 						</template>
 					</el-input>
-					<el-popover   :popper-append-to-body="false" v-model:visible="moreSearchVisible" :width="400" trigger="click">
+					<el-popover   :popper-append-to-body="false" v-model:visible="moreSearchVisible" :width="520" trigger="click">
 						<template #reference>
 						
 							      <el-button :color="filterBtnColor" plain class='ic-btn'>
@@ -48,6 +46,9 @@
 							      </el-button>
 						</template>
 						 <el-form :model="form"  label-width="auto"  label-position="left">
+							<el-form-item label="店铺 / 站点">
+								<Group @change="getGroup" isproduct="ok"  ref="groupRef" />
+							</el-form-item>
 							<el-form-item label="产品标签">
 							     <Tags ref="tagsRef" @change="changeTag"  />
 							   </el-form-item>
@@ -307,7 +308,6 @@ export default{ name:"商品分析" };
 	import Tags from '@/components/header/tags.vue';
 	import Category from '@/components/header/category.vue';
 	import ModifyPriceDialog from "./components/modifypriceDialog.vue"
-	import Status from './components/prostatus.vue';
 	import RefreshProDialog from './components/refreshProduct.vue';
 	import OwnerAll from '@/components/header/ownerAll.vue';
 	import Helper from '@/components/header/helper.vue';
@@ -341,7 +341,6 @@ export default{ name:"商品分析" };
 			let groupRef=ref();
 			let tableSkuRef=ref();
 			let ownerRef=ref();
-			let statusRef=ref();
 			let refreshRef=ref();
 			let priceDialogRef =ref()
 			let radio2 = ref('ASIN')
@@ -538,12 +537,6 @@ export default{ name:"商品分析" };
 		}
 		function getOwner(id){
 			queryParam.owner=id;
-			if(isload==false){
-				refreshTable();
-			}
-		}
-		function getStatus(status){
-			queryParam.salestatus=status;
 			if(isload==false){
 				refreshTable();
 			}
@@ -838,7 +831,6 @@ export default{ name:"商品分析" };
 			remark.value="";
 			searchtype.value="sku";
 			searchKeywords.value="";
-			statusRef.value.reset();
 			ownerRef.value.reset();
 			tagsRef.value.reset();
 			cateRef.value.reset();
@@ -871,10 +863,8 @@ export default{ name:"商品分析" };
       data.isfba=queryParam.isfba;
       data.ownerid=queryParam.owner;
       data.isparent=queryParam.isparent;
-      if(queryParam.salestatus===""){
-        queryParam.salestatus="all";
-      }
-      data.salestatus=queryParam.salestatus;
+      // 已移除产品销售状态筛选项：导出不再携带销售状态过滤，保持全量导出
+      data.salestatus="all";
       data.disable=queryParam.disable;
       data.changeRate=queryParam.changeRate;
       data.remark=queryParam.remark;
