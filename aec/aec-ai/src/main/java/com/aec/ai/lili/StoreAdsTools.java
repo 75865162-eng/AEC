@@ -190,7 +190,7 @@ public final class StoreAdsTools {
         Long profileId = parseLong(args == null ? null : args.get("store_scope"));
         if (profileId == null) return Ports.jsonObject("ok", false, "error", "invalid_store_scope");
         int limit = clamp(args == null ? null : args.get("limit"));
-        String sql = "SELECT rule_id, profileid, camphantype, rule_state, rule_type, "
+        String sql = "SELECT rule_id, profileid, campaigntype, rule_state, rule_type, "
             + "name, budget_increase_by, created_date, last_updated_date, rule_status "
             + "FROM db_amazon_adv.t_amz_adv_budget_rules WHERE profileid = ? ORDER BY last_updated_date DESC LIMIT " + limit;
         List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql, profileId));
