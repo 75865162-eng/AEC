@@ -6,8 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,8 +26,11 @@ import com.aec.ai.lili.Ports.ApiResponse;
 import com.aec.ai.lili.Ports.Authorization;
 import com.aec.ai.lili.Ports.LiliAuthorize;
 import com.aec.ai.lili.RuntimeTools;
+import com.aec.ai.lili.RuntimeTools.Options;
 import com.aec.ai.lili.RuntimeTools.ProviderId;
 import com.aec.ai.lili.RuntimeTools.RuntimeProvider;
+import com.aec.ai.lili.StoreDataTools;
+import com.aec.ai.lili.StoreAdsTools;
 
 /**
  * Lili MCP 的 HTTP 挂载点（AEC 迁移补齐）。
@@ -52,6 +58,14 @@ public class LiliMcpController {
     @Value("${scheduler.auth.password:1}")
     private String erpPassword;
 
+    /** P0 业务库只读连接（可选）；未配置 ai.datasource.biz.enabled=true 时为 null，data_* 三件套不注册。 */
+    @Autowired(required = false)
+    @Qualifier("bizJdbcTemplate")
+    private JdbcTemplate bizJdbcTemplate;
+
+    @Value("${ai.datasource.biz.blockedPrefixes:}")
+    private String bizBlockedPrefixes;
+
     /** 内部网关调用：授予 VIEW 权限用于发现与只读调用；写操作端点本 Controller 不暴露。 */
     private static final LiliAuthorize INTERNAL_VIEW = (module, action, headers, body) ->
         Authorization.allow("mcp-system", "system");
@@ -62,7 +76,15 @@ public class LiliMcpController {
             tool -> Boolean.TRUE.equals(com.aec.ai.lili.JsonSupport.obj(tool.get("annotations")).get("readOnlyHint")));
         List<RuntimeProvider> providers = new ArrayList<>();
         providers.add(erp);
-        return RuntimeTools.createRuntimeTools(providers);
+
+        Options options = new Options();
+        if (bizJdbcTemplate != null) {
+            StoreDataTools store = new StoreDataTools(bizJdbcTemplate, bizBlockedPrefixes);
+            options.extraSkillTools.addAll(store.extraSkillTools());
+            StoreAdsTools ads = new StoreAdsTools(bizJdbcTemplate);
+            options.extraSkillTools.addAll(ads.extraSkillTools());
+        }
+        return RuntimeTools.createRuntimeTools(providers, options);
     }
 
     private Api.Dependencies dependencies() {
