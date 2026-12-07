@@ -225,19 +225,19 @@ const COL_DEF = {
 	brand:{title:'品牌',width:'110',group:'base'},
 	opendate:{title:'上架日期',width:'110',group:'base'},
 	price:{title:'售价',width:'100',group:'base',fmt:'money'},
-	sales7:{title:'7日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	sales15:{title:'15日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	sales30:{title:'30日销量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	order7:{title:'7日订单量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	order30:{title:'30日订单量',width:'100',group:'sale',sortable:true,fmt:'num'},
+	sales7:{title:'7日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
+	sales15:{title:'15日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
+	sales30:{title:'30日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
+	order7:{title:'7日订单量',width:'100',group:'sale',sortable:true,fmt:'int'},
+	order30:{title:'30日订单量',width:'100',group:'sale',sortable:true,fmt:'int'},
 	avgSalesDay:{title:'日均销量',width:'100',group:'sale',fmt:'num'},
-	sessions:{title:'Sessions(7日)',width:'120',group:'sale',sortable:true,fmt:'num'},
-	pv:{title:'页面浏览量PV(7日)',width:'140',group:'sale',sortable:true,fmt:'num'},
+	sessions:{title:'Sessions(7日)',width:'120',group:'sale',sortable:true,fmt:'int'},
+	pv:{title:'页面浏览量PV(7日)',width:'140',group:'sale',sortable:true,fmt:'int'},
 	conversionRate:{title:'转化率',width:'100',group:'sale',fmt:'pct'},
 	buybox:{title:'BuyBox占比',width:'110',group:'sale',fmt:'pct'},
-	unitsOrdered:{title:'订单商品数',width:'110',group:'sale'},
-	adImpressions:{title:'广告曝光',width:'110',group:'ad',fmt:'num'},
-	adClicks:{title:'广告点击',width:'100',group:'ad',fmt:'num'},
+	unitsOrdered:{title:'订单商品数',width:'110',group:'sale',fmt:'int'},
+	adImpressions:{title:'广告曝光',width:'110',group:'ad',fmt:'int'},
+	adClicks:{title:'广告点击',width:'100',group:'ad',fmt:'int'},
 	adCtr:{title:'点击率',width:'100',group:'ad',fmt:'pct'},
 	adSpend:{title:'广告花费',width:'110',group:'ad',fmt:'money'},
 	adCpc:{title:'CPC',width:'90',group:'ad',fmt:'money'},
@@ -265,9 +265,9 @@ const COL_DEF = {
 	age271to365:{title:'271-365天',width:'115',group:'stock'},
 	age365plus:{title:'365+天',width:'100',group:'stock'},
 	majorNegativeTopic:{title:'主要负面话题',width:'140',group:'score'},
-	negativeMentions:{title:'负面提及人数',width:'110',group:'score',fmt:'num'},
+	negativeMentions:{title:'负面提及人数',width:'110',group:'score',fmt:'int'},
 	negativeStarImpact:{title:'负面星级影响',width:'110',group:'score',fmt:'num'},
-	returnCount:{title:'30日退货',width:'100',group:'score',fmt:'num'},
+	returnCount:{title:'30日退货',width:'100',group:'score',fmt:'int'},
 };
 
 const state = reactive({
@@ -334,6 +334,7 @@ function loadFields() {
 function fmtFor(type) {
 	if (type === 'money') return fmtMoney;
 	if (type === 'num') return fmtNum;
+	if (type === 'int') return fmtInt;
 	if (type === 'pct') return fmtPct;
 	return undefined;
 }
@@ -401,6 +402,11 @@ function fmtMoney(row, col, val) {
 function fmtNum(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(1);
+}
+// 整数计数指标（销量/订单量/曝光/点击等）：后端为整数，不显示 .0
+function fmtInt(row, col, val) {
+	const v = val ?? row[col.property];
+	return (v === null || v === undefined || v === '') ? '-' : Math.round(Number(v)).toLocaleString('zh-CN');
 }
 function fmtPct(row, col, val) {
 	const v = val ?? row[col.property];
