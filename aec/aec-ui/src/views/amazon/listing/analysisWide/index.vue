@@ -87,7 +87,8 @@
 		<div class="table-wrap el-white-bg">
 			<el-table ref="tableRef" :data="tableData.records" border stripe v-loading="loading"
 				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
-				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }">
+				:default-sort="{ prop: 'suggestedReplenish', order: 'descending' }"
+				@sort-change="handleSortChange">
 				<!-- 动态列：由后端字段配置(显隐/顺序) + 列组快捷筛选 共同驱动 -->
 				<template v-for="col in displayColumns" :key="col.prop">
 					<el-table-column v-if="col.prop === 'image'" fixed="left" :label="col.title" :width="col.width">
@@ -98,7 +99,8 @@
 					</el-table-column>
 					<!-- 支持对比的列：主值 + 对比变化率(红涨绿跌) -->
 					<el-table-column v-else-if="cmpFields[col.prop]" :fixed="col.fixedLeft ? 'left' : false"
-						:label="dynamicLabel(col)" :width="Number(col.width) + (compareMode !== 'none' ? 40 : 0)"
+						:prop="col.prop" :label="dynamicLabel(col)"
+						:width="Number(col.width) + (compareMode !== 'none' ? 40 : 0)"
 						:sortable="col.sortable">
 						<template #default="{ row }">
 							<div class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</div>
@@ -349,24 +351,42 @@ function groupChange(obj) {
 	handleQuery();
 }
 
+// 表头排序：Element Plus(ascending/descending/null) -> 后端 sort/order -> 重新全局查询
+function handleSortChange({ prop, order }) {
+	if (!prop) return;
+	state.queryParams.sort = prop;
+	state.queryParams.order = order === 'ascending' ? 'asc' : 'desc';
+	state.queryParams.currentpage = 1;
+	handleQuery();
+}
+
 function handleQuery() {
 	loading.value = true;
 	const params = Object.assign({}, state.queryParams);
-	if (dateRange.value && dateRange.value.length === 2) {
-		params.beginDate = dateRange.value[0];
-		params.endDate = dateRange.value[1];
+	// 销量列复用补货建议同源的 t_product_in_order 快照口径：
+	// 不对比时走 wideList —— 显示值与 ORDER BY 同源，排序全局生效；
+	// 仅启用对比时才走 wideListByPeriod（区间聚合会覆盖销量，用于对比展示）。
+	const usePeriod = compareMode.value !== 'none';
+	if (usePeriod) {
+		if (dateRange.value && dateRange.value.length === 2) {
+			params.beginDate = dateRange.value[0];
+			params.endDate = dateRange.value[1];
+		}
+		params.compareMode = compareMode.value;
+		if (compareMode.value === 'custom' && cmpRange.value && cmpRange.value.length === 2) {
+			params.compareBegin = cmpRange.value[0];
+			params.compareEnd = cmpRange.value[1];
+		}
 	}
-	params.compareMode = compareMode.value;
-	if (compareMode.value === 'custom' && cmpRange.value && cmpRange.value.length === 2) {
-		params.compareBegin = cmpRange.value[0];
-		params.compareEnd = cmpRange.value[1];
-	}
-	productAnalysisWideApi.wideListByPeriod(params).then(res => {
+	const apiCall = usePeriod
+		? productAnalysisWideApi.wideListByPeriod(params)
+		: productAnalysisWideApi.wideList(params);
+	apiCall.then(res => {
 		state.tableData.records = (res.data && res.data.records) || [];
 		state.tableData.total = (res.data && res.data.total) || 0;
 	}).catch(() => {
-		// 新接口异常时回退旧接口，保证页面可用
-		return productAnalysisWideApi.wideList(state.queryParams).then(res => {
+		// 回退快照接口，保证页面可用
+		return productAnalysisWideApi.wideList(params).then(res => {
 			state.tableData.records = (res.data && res.data.records) || [];
 			state.tableData.total = (res.data && res.data.total) || 0;
 		});
