@@ -1,6 +1,7 @@
 package com.aec.ai.api;
 
 import com.aec.ai.chat.DataSources;
+import com.aec.ai.lili.ApprovalPolicy;
 import com.aec.ai.lili.Catalog;
 import com.aec.ai.report.AdsMetrics;
 import com.aec.ai.skill.SkillManifest;
@@ -87,6 +88,37 @@ public class AiApiController {
         m.put("skillId", slug);
         m.put("liliVersion", SkillManifest.LILI_VERSION);
         m.put("found", Catalog.listSkills().stream().anyMatch(s -> s.slug.equals(slug)));
+        return m;
+    }
+
+    /** 技能正文（SKILL.md 全文），供前端「复制」使用。复用 Catalog.skillMarkdown，纯只读。 */
+    @GetMapping("/skills/{slug}/content")
+    public Map<String, Object> skillContent(@PathVariable String slug) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        String markdown = Catalog.skillMarkdown(slug);
+        m.put("slug", slug);
+        m.put("found", markdown != null);
+        m.put("content", markdown == null ? "" : markdown);
+        return m;
+    }
+
+    /** 工作流正文（原始 prompt），供前端「复制」使用。
+     *  去掉各工作流底部相同的审批/费用通用段落，不复制这段重复话术。 */
+    @GetMapping("/workflows/{index}/content")
+    public Map<String, Object> workflowContent(@PathVariable int index) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        String content = "";
+        for (Catalog.CatalogWorkflow w : Catalog.listWorkflows()) {
+            if (w.index == index) {
+                content = w.promptZh;
+                if (content != null && content.endsWith(ApprovalPolicy.INSTRUCTIONS_ZH))
+                    content = content.substring(0, content.length() - ApprovalPolicy.INSTRUCTIONS_ZH.length()).trim();
+                break;
+            }
+        }
+        m.put("index", index);
+        m.put("found", !content.isEmpty());
+        m.put("content", content == null ? "" : content);
         return m;
     }
 }

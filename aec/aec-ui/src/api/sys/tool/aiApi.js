@@ -13,6 +13,9 @@ export const aiApi = {
   dataSources: () => request.get('/ai/api/v1/data-sources'),
   adsMetrics: (params) => request.get('/ai/api/v1/ads/metrics', { params }),
   manifest: (slug) => request.get(`/ai/api/v1/skills/${slug}/manifest`),
+  // 正文（供「一键复制」使用）：技能 SKILL.md 全文 / 工作流原始 prompt（已去掉底部通用段落）
+  skillContent: (slug) => request.get(`/ai/api/v1/skills/${slug}/content`),
+  workflowContent: (index) => request.get(`/ai/api/v1/workflows/${index}/content`),
 
   // 写端点：对话
   listConversations: (scope) => request.get('/ai/api/v1/conversations', { params: scope }),
