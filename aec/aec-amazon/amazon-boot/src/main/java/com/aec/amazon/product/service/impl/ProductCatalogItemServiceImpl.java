@@ -676,4 +676,72 @@ public class ProductCatalogItemServiceImpl implements IProductCatalogItemService
 		log.info("fillMissingNames 完成: scanned={}, filled={}, skipped={}, failed={}", scanned, filled, skipped, failed);
 		return stat;
 	}
+
+	/**
+	 * 全量补全所有残缺商品名：遍历所有 name 为空且有 asin 的商品，按 (授权, 站点) 分组，
+	 * 逐组循环调用 fillMissingNames(200) 直到补不动。幂等（仅补 name IS NULL），
+	 * 供 quartz 无参自愈入口调用。
+	 */
+	@Override
+	public Map<String, Object> refreshAllMissingNames() {
+		Map<String, Object> stat = new HashMap<String, Object>();
+		int groups = 0, totalScanned = 0, totalFilled = 0, totalSkipped = 0, totalFailed = 0;
+		LambdaQueryWrapper<ProductInfo> q = new LambdaQueryWrapper<ProductInfo>();
+		q.isNull(ProductInfo::getName)
+		 .isNotNull(ProductInfo::getAsin)
+		 .ne(ProductInfo::getAsin, "")
+		 .eq(ProductInfo::getInvalid, false);
+		List<ProductInfo> missing = iProductInfoService.list(q);
+		if (missing == null || missing.isEmpty()) {
+			stat.put("groups", 0);
+			stat.put("scanned", 0);
+			stat.put("filled", 0);
+			stat.put("skipped", 0);
+			stat.put("failed", 0);
+			log.info("refreshAllMissingNames: 无待补全商品");
+			return stat;
+		}
+		// 按 (授权, 站点) 分组
+		Map<String, List<ProductInfo>> grouped = new HashMap<String, List<ProductInfo>>();
+		for (ProductInfo pi : missing) {
+			String key = pi.getAmazonAuthId() + "|" + pi.getMarketplaceid();
+			List<ProductInfo> bucket = grouped.get(key);
+			if (bucket == null) { bucket = new ArrayList<ProductInfo>(); grouped.put(key, bucket); }
+			bucket.add(pi);
+		}
+		for (Map.Entry<String, List<ProductInfo>> e : grouped.entrySet()) {
+			String[] parts = e.getKey().split("\\|");
+			String authId = parts[0];
+			String marketplaceid = parts.length > 1 ? parts[1] : "";
+			AmazonAuthority auth = amazonAuthorityService.getById(authId);
+			if (auth == null) {
+				log.warn("refreshAllMissingNames: 授权不存在, authId={}", authId);
+				continue;
+			}
+			groups++;
+			// 每批最多补 200 条，循环到补不动（filled=0 或 scanned=0）为止，上限 100 轮防死循环
+			for (int round = 0; round < 100; round++) {
+				Map<String, Object> one = fillMissingNames(auth, marketplaceid, 200);
+				int scanned = asInt(one.get("scanned"));
+				int filled = asInt(one.get("filled"));
+				totalScanned += scanned;
+				totalFilled += filled;
+				totalSkipped += asInt(one.get("skipped"));
+				totalFailed += asInt(one.get("failed"));
+				if (scanned == 0 || filled == 0) { break; }
+			}
+		}
+		stat.put("groups", groups);
+		stat.put("scanned", totalScanned);
+		stat.put("filled", totalFilled);
+		stat.put("skipped", totalSkipped);
+		stat.put("failed", totalFailed);
+		log.info("refreshAllMissingNames 完成: groups={}, scanned={}, filled={}, skipped={}, failed={}",
+				groups, totalScanned, totalFilled, totalSkipped, totalFailed);
+		return stat;
+	}
+
+	private static int asInt(Object o) {
+		return o == null ? 0 : ((Number) o).intValue();
+	}
 }

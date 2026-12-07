@@ -944,6 +944,7 @@
 			</choose>
 		</if>
 		and (op.disable = 0 or op.disable is null) and (t.invalid = 0) and (t.isparent = 0)
+		and t.name is not null and t.name <> ''
 	</sql>
 
 	<select id="selectAnalysisWideList" resultType="com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo" parameterType="java.util.Map">

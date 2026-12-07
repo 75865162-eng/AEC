@@ -33,5 +33,13 @@ public interface IProductCatalogItemService extends IRunAmazonService{
 	 */
 	Map<String, Object> fillMissingNames(AmazonAuthority auth, String marketplaceid, int limit);
 
+	/**
+	 * 全量补全所有残缺商品名：遍历所有 name 为空且有 asin 的商品，
+	 * 按 (授权, 站点) 分组逐组调用 fillMissingNames，直至补不动为止。
+	 * 幂等：仅补 name IS NULL 的记录；quartz 无参自愈入口。
+	 * @return 统计结果 groups/scanned/filled/skipped/failed
+	 */
+	Map<String, Object> refreshAllMissingNames();
+
  
 }
