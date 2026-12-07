@@ -202,6 +202,7 @@
 
 		 </if>
 		where i.amazonAuthId=#{param.amazonauthid,jdbcType=CHAR}
+		and i.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		     and ifnull(o.disable,false)=false
 		     and i.invalid=0 and i.isparent=0
 			and i.marketplaceid=#{param.marketplaceid,jdbcType=CHAR}
@@ -338,6 +339,7 @@
 		left join t_product_in_review review2 on review2.asin=t.parentAsin and review2.marketplaceid=t.marketplaceid
 		left JOIN t_product_price_locked lo ON lo.pid=t.id AND lo.`disable`=1
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		<if test="param.sku != null">
 			and (t.sku like #{param.sku,jdbcType=CHAR})
 		</if>
@@ -565,6 +567,7 @@
 		left join t_marketplace m on m.marketplaceId=t.marketplaceid
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		<if test="param.sku != null">
 			and (t.sku like #{param.sku,jdbcType=CHAR})
 		</if>
@@ -735,6 +738,7 @@
 										and inv.shopid=#{param.shopid,jdbcType=CHAR}
 		left join t_userinfo u on u.id=m.operator
 		where i.amazonAuthId=#{param.amazonauthid,jdbcType=CHAR}
+		and i.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 			and i.marketplaceid=#{param.marketplaceid,jdbcType=CHAR}
 		<if test="param.searchsku != null">
 			and
@@ -763,6 +767,7 @@
 		left join t_product_in_opt o on o.pid=t.id
 		left join t_inventory_report r on r.sku=t.sku and r.amazonAuthId=t.amazonAuthId and  r.marketplaceid=case when mk.region='EU' then 'EU' else t.marketplaceid end
 		WHERE   t.amazonAuthId=#{param.authid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		and t.marketplaceid=#{param.marketplaceid,jdbcType=CHAR} 
 		and t.invalid =false
 		and t.isparent=false
@@ -799,6 +804,7 @@
 		left join t_product_in_ses ses on t.id=ses.pid
 		left join t_product_in_profit profit on t.id=profit.pid
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 	    <if test="param.amazonAuthId != null">
 			and  t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
 		</if>
@@ -915,6 +921,7 @@
 	     =================================================================== -->
 	<sql id="analysisWideWhere">
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
+		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
 		<if test="param.amazonAuthId != null and param.amazonAuthId != ''">
 			and t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
 		</if>
