@@ -36,16 +36,16 @@ public final class StoreAdsTools {
     /** ads_list_entities 的 entity_type → 真实表白名单（仅映射生产库确实存在的表）。 */
     private static final Map<String, String> ENTITY_TABLES = new LinkedHashMap<>();
     static {
-        ENTITY_TABLES.put("sp_campaigns", "t_amz_adv_campaigns");
-        ENTITY_TABLES.put("sp_ad_groups", "t_amz_adv_adgroups");
-        ENTITY_TABLES.put("sp_product_ads", "t_amz_adv_productads");
-        ENTITY_TABLES.put("sp_keywords", "t_amz_adv_keywords");
-        ENTITY_TABLES.put("sp_negative_keywords", "t_amz_adv_keywords_negativa");
-        ENTITY_TABLES.put("sp_campaigns_sd", "t_amz_adv_campaigns_sd");
-        ENTITY_TABLES.put("sp_campaigns_hsa", "t_amz_adv_campaigns_hsa");
-        ENTITY_TABLES.put("sp_ad_groups_sd", "t_amz_adv_adgroups_sd");
-        ENTITY_TABLES.put("sp_product_ads_sd", "t_amz_adv_productads_sd");
-        ENTITY_TABLES.put("sp_keywords_sd", "t_amz_adv_keywords_hsa");
+        ENTITY_TABLES.put("sp_campaigns", "db_amazon_adv.t_amz_adv_campaigns");
+        ENTITY_TABLES.put("sp_ad_groups", "db_amazon_adv.t_amz_adv_adgroups");
+        ENTITY_TABLES.put("sp_product_ads", "db_amazon_adv.t_amz_adv_productads");
+        ENTITY_TABLES.put("sp_keywords", "db_amazon_adv.t_amz_adv_keywords");
+        ENTITY_TABLES.put("sp_negative_keywords", "db_amazon_adv.t_amz_adv_keywords_negativa");
+        ENTITY_TABLES.put("sp_campaigns_sd", "db_amazon_adv.t_amz_adv_campaigns_sd");
+        ENTITY_TABLES.put("sp_campaigns_hsa", "db_amazon_adv.t_amz_adv_campaigns_hsa");
+        ENTITY_TABLES.put("sp_ad_groups_sd", "db_amazon_adv.t_amz_adv_adgroups_sd");
+        ENTITY_TABLES.put("sp_product_ads_sd", "db_amazon_adv.t_amz_adv_productads_sd");
+        ENTITY_TABLES.put("sp_keywords_sd", "db_amazon_adv.t_amz_adv_keywords_hsa");
     }
 
     private final JdbcTemplate jdbc;
@@ -128,7 +128,7 @@ public final class StoreAdsTools {
     public Object getConnectionStatus() {
         String sql = "SELECT p.id AS profileid, p.countryCode, p.currencyCode, p.marketplaceId, "
             + "p.sellerId, a.id AS authid, a.groupid, a.shopid, a.disable AS authDisabled "
-            + "FROM t_amz_adv_profile p LEFT JOIN t_amz_adv_auth a ON a.id = p.advauthId "
+            + "FROM db_amazon_adv.t_amz_adv_profile p LEFT JOIN db_amazon_adv.t_amz_adv_auth a ON a.id = p.advauthId "
             + "ORDER BY p.id LIMIT " + MAX_ROWS;
         List<Map<String, Object>> rows = jdbc.queryForList(sql);
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
@@ -162,7 +162,7 @@ public final class StoreAdsTools {
         int limit = clamp(args == null ? null : args.get("limit"));
         String sql = "SELECT reportId, recordType, status, statusDetails, reportType, campaignType, "
             + "startDate, endDate, requesttime, opttime, treat_status "
-            + "FROM t_amz_adv_report_request WHERE profileId = ? "
+            + "FROM db_amazon_adv.t_amz_adv_report_request WHERE profileId = ? "
             + "ORDER BY requesttime DESC LIMIT " + limit;
         List<Map<String, Object>> rows = jdbc.queryForList(sql, profileId);
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
@@ -177,7 +177,7 @@ public final class StoreAdsTools {
             + "COUNT(*) AS totalRequests, "
             + "SUM(CASE WHEN LOWER(COALESCE(status,'')) IN ('success','completed','done') THEN 1 ELSE 0 END) AS successCount, "
             + "SUM(CASE WHEN LOWER(COALESCE(status,'')) IN ('error','failed','failure') THEN 1 ELSE 0 END) AS failureCount "
-            + "FROM t_amz_adv_report_request WHERE profileId = ?";
+            + "FROM db_amazon_adv.t_amz_adv_report_request WHERE profileId = ?";
         List<Map<String, Object>> rows = jdbc.queryForList(sql, profileId);
         Map<String, Object> m = rows.isEmpty() ? new LinkedHashMap<>() : rows.get(0);
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
@@ -192,7 +192,7 @@ public final class StoreAdsTools {
         int limit = clamp(args == null ? null : args.get("limit"));
         String sql = "SELECT rule_id, profileid, camphantype, rule_state, rule_type, "
             + "name, budget_increase_by, created_date, last_updated_date, rule_status "
-            + "FROM t_amz_adv_budget_rules WHERE profileid = ? ORDER BY last_updated_date DESC LIMIT " + limit;
+            + "FROM db_amazon_adv.t_amz_adv_budget_rules WHERE profileid = ? ORDER BY last_updated_date DESC LIMIT " + limit;
         List<Map<String, Object>> rows = jdbc.queryForList(sql, profileId);
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
             "rows", rows.size(),
