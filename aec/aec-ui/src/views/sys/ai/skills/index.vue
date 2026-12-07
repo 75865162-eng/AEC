@@ -34,7 +34,7 @@
             </el-table-column>
             <el-table-column label="操作" width="120" fixed="right">
               <template #default="{ row }">
-                <el-button link type="primary" @click="viewManifest(row)">Manifest</el-button>
+                <el-button link type="primary" :loading="copyingSlug === row.slug" @click="copySkill(row)">复制</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -58,19 +58,21 @@
             <el-table-column label="说明" min-width="420" show-overflow-tooltip>
               <template #default="{ row }">{{ row.summaryZh || row.summaryEn || row.description || '-' }}</template>
             </el-table-column>
+            <el-table-column label="操作" width="120" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="primary" :loading="copyingIndex === row.index" @click="copyWorkflow(row)">复制</el-button>
+              </template>
+            </el-table-column>
           </el-table>
         </el-tab-pane>
       </el-tabs>
     </el-card>
-
-    <el-dialog v-model="manifestVisible" :title="'Manifest · ' + currentSlug" width="520px">
-      <pre class="manifest">{{ manifest }}</pre>
-    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
 import { aiApi } from '@/api/sys/tool/aiApi.js'
 
 const loading = ref(false)
@@ -81,9 +83,67 @@ const tools = ref([])
 const workflows = ref([])
 const tab = ref('skills')
 const keyword = ref('')
-const manifestVisible = ref(false)
-const manifest = ref('')
-const currentSlug = ref('')
+const copyingSlug = ref('')
+const copyingIndex = ref(null)
+
+// 写入剪贴板：优先 Clipboard API，失败时回退到临时 textarea + execCommand
+async function writeClipboard(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch (e) { /* 回退 */ }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch (e) {
+    return false
+  }
+}
+
+async function copySkill(row) {
+  copyingSlug.value = row.slug
+  try {
+    const res = await aiApi.skillContent(row.slug)
+    const content = res?.content || ''
+    if (!res?.found || !content) {
+      ElMessage.warning('该技能暂无可复制的正文')
+      return
+    }
+    const ok = await writeClipboard(content)
+    ElMessage[ok ? 'success' : 'error'](ok ? `已复制：${row.slug}` : '复制失败，请检查浏览器剪贴板权限')
+  } catch (e) {
+    ElMessage.error('复制失败：' + (e?.message || e))
+  } finally {
+    copyingSlug.value = ''
+  }
+}
+
+async function copyWorkflow(row) {
+  copyingIndex.value = row.index
+  try {
+    const res = await aiApi.workflowContent(row.index)
+    const content = res?.content || ''
+    if (!res?.found || !content) {
+      ElMessage.warning('该工作流暂无可复制的正文')
+      return
+    }
+    const ok = await writeClipboard(content)
+    ElMessage[ok ? 'success' : 'error'](ok ? `已复制：${row.titleZh || row.titleEn || row.name || row.index}` : '复制失败，请检查浏览器剪贴板权限')
+  } catch (e) {
+    ElMessage.error('复制失败：' + (e?.message || e))
+  } finally {
+    copyingIndex.value = null
+  }
+}
 
 const filteredSkills = computed(() => {
   if (!keyword.value) return skills.value
@@ -113,18 +173,6 @@ async function load() {
   }
 }
 
-async function viewManifest(row) {
-  currentSlug.value = row.slug
-  try {
-    const m = await aiApi.manifest(row.slug)
-    manifest.value = JSON.stringify(m, null, 2)
-    manifestVisible.value = true
-  } catch (e) {
-    manifest.value = '加载失败：' + (e?.message || e)
-    manifestVisible.value = true
-  }
-}
-
 onMounted(load)
 </script>
 
@@ -136,5 +184,4 @@ onMounted(load)
 .stats { display: flex; gap: 40px; padding: 12px 0 20px; }
 .tabs { margin-top: 8px; }
 .search { width: 320px; margin-bottom: 12px; }
-.manifest { font-size: 12px; max-height: 400px; overflow: auto; background: #f5f7fa; padding: 12px; border-radius: 4px; }
 </style>
