@@ -938,7 +938,7 @@
 			<choose>
 				<when test="param.searchtype == 'asin'"> and t.asin like #{param.search,jdbcType=CHAR} </when>
 				<when test="param.searchtype == 'sku'"> and t.sku like #{param.search,jdbcType=CHAR} </when>
-				<when test="param.searchtype == 'msku'"> and ifnull(op.msku,t.sku) like #{param.search,jdbcType=CHAR} </when>
+				<when test="param.searchtype == 'msku'"> and op.msku like #{param.search,jdbcType=CHAR} </when>
 				<when test="param.searchtype == 'parentasin'"> and t.parentasin like #{param.search,jdbcType=CHAR} </when>
 				<otherwise> and (t.sku like #{param.search,jdbcType=CHAR} or t.asin like #{param.search,jdbcType=CHAR} or t.name like #{param.search,jdbcType=CHAR}) </otherwise>
 			</choose>
@@ -955,7 +955,7 @@
 			t.asin,
 			t.parentAsin parentasin,
 			t.sku,
-			ifnull(op.msku,t.sku) msku,
+			op.msku msku,
 			t.parentAsin spu,
 			gro.id groupid,
 			gro.name groupname,
