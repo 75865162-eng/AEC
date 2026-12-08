@@ -1,27 +1,27 @@
-# AEC ERP — AI 长期执行规范（v3.1，2026-12-05 修订，脱敏版）
+# AEC ERP — AI 长期执行规范（v3.2，2026-12-09 修订，脱敏版）
 > 说明：本文件为脱敏版，密钥已替换为占位符；含真实凭据的明文版仅保存在本地，不进入远端仓库。
 
 
-> 本次修订：修正服务器编译环境为 JDK17（旧文档误写 JDK11）；补充服务器无法直连 GitHub、前端须沙箱预构建、源码按文件+校验和增量同步、服务端验收接口约定等实测事实。原有规则条款未改动。
+> 本次修订：统一部署链路为「预构建发布包，服务器零编译」——删除原「推源码到服务器、服务器本地编译（build-on-server.sh / 方式A）」全部表述。所有编译在本地沙箱 / CI 完成，生产服务器只接收发布包。服务端验收接口约定等实测事实保留。
 
-部署前必须先获取github远端最新代码合并到本地沙箱后先commit和push。部署把源码增量从workbuddy本地沙箱直接推到服务器；服务器实测为 JDK17 + Maven3.8.7 + Node20.20.2 + pnpm10.34.9，执行和 CI 完全相同的编译命令。不走github的 ci部署了
+部署前必须先获取 github 远端最新代码合并到本地沙箱后先 commit 和 push。所有编译（JDK17 mvn clean package + 前端 vite build）都在本地沙箱 / CI 侧完成，产出 `cloud-prebuilt` 发布包；生产服务器**只接收发布包、禁止任何编译**（不跑 mvn/npm/pnpm/vite）。部署走 `scripts/build-release.sh`（本地预构建）→ 传包 → `deploy/aec-p0/deploy-release.sh`（服务器接收）。不走 github 的 ci 自动部署。
 
-## 零、服务器环境与部署实测（2026-12-05 校准，最高可信）
+## 零、部署链路与服务器环境（2026-12-09 校准，最高可信）
 
-> 以服务器真实环境为准；旧文档中的 JDK11、远端可直连等描述已过时。
+> 唯一部署链路：**预构建发布包，服务器零编译**。服务器只接收发布包并部署，不跑任何编译命令。
 
-1. **软件版本**：服务器 JDK17（`/usr/lib/jvm/java-17-openjdk-amd64`）、Maven 3.8.7、Node v20.20.2、pnpm 10.34.9；沙箱可用 JDK20+Maven（云端编译用 `-Djava.version=17`）。
-2. **服务器目录**：源码 `/home/ubuntu/aec-src`，部署根 `/opt/aec`（发布版本见 `/opt/aec/current/release.json`），服务为 systemd `aec-*.service`（约 10 个）。
-3. **服务器无法直连 GitHub**：`git ls-remote origin` 超时/空返回。部署时源码增量必须由沙箱 scp 直推服务器，服务器侧靠本地 commit + `scripts/build-on-server.sh` 落地，不依赖服务器 pull。
-4. **前端严禁在服务器构建**：服务器可用内存仅约 540Mi，服务器执行 vite build 会 OOM。前端必须在沙箱预构建 dist、打包推送；服务器只做后端 Maven 编译（与 README 一致）。
-5. **增量部署命令**：`sudo -n env HOME=/home/ubuntu JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 SOURCE_DIR=/home/ubuntu/aec-src ROOT_DIR=/opt/aec UI_DIST_TAR=/home/ubuntu/.ui-dist.tar.gz bash scripts/build-on-server.sh <commit> <模块名>`，仅重编译变更模块（如 `amazon`），其余 jar 复用；执行前清理过期 `/opt/aec/.build.lock`。
+1. **编译在本地沙箱 / CI 完成**：JDK17 `mvn clean package`（`-Djava.version=17`）+ 前端 `vite build`（内存充足机器，≥6G 堆）。服务器**不需要** JDK/Maven/Node 参与编译。
+2. **发布包**：`scripts/build-release.sh` 产出 `cloud-prebuilt` 发布包（`artifacts/release-<commit>.tar.gz` + `.sha256`），内含 app-classes/app-libs 瘦 jar 与前端 dist。
+3. **服务器部署根**：`/opt/aec`（发布版本见 `/opt/aec/current`），服务为 systemd `aec-*.service`（10 个）。
+4. **传包 + 接收部署**：scp 发布包到服务器 `/opt/aec/incoming/`，服务器执行 `cd /opt/aec && sudo -n bash deploy/aec-p0/deploy-release.sh <tar.gz>`（先 dry-run 校验，再 `--apply` 接收）。服务器**零编译**，脚本内部校验 SHA256 / manifest 后走 `server-deploy.sh` 原子切换 + 验收 + 回滚。
+5. **服务器严禁编译**：禁止在服务器跑 `mvn` / `npm` / `pnpm` / `vite`（内存不足会 OOM 并拖垮生产 JVM）；`build-on-server.sh`（方式A/服务器本地编译）已废弃删除，禁止复用。`deploy-release.sh` 校验 `build_mode` 必须为 `cloud-prebuilt`，否则拒收。
 6. **服务端验收接口约定**：登录 `POST /admin/api/v1/auth/login`，取 `data.session`；业务接口用请求头 `jsessionid: <session>`（非 Bearer Token）。网关 `127.0.0.1:8099`。验收须核对响应体字段真实值，不能只看 HTTP 200。
 7. **远端仓库地址**：规范地址为大写 `AEC.git`（旧小写 `aec.git` 可用但会重定向）。
 
 ## 一、最高优先级：项目边界
 
 1. **只维护 AEC 仓库及其对应系统。** 涉及条条、woker、123 服务器、159 服务器、aoocy、赛狐、Next.js、PostgreSQL等其他项目，默认不操作，除非用户当次明确授权。
-2. 技术栈：Java 11（源码 target；服务器编译环境为 JDK17，见第零章）、Spring Boot 2.x、Maven、MySQL 8、Redis、Nacos、Vue3、Vite、nginx、systemd。
+2. 技术栈：Java 17（Spring Boot 3.3.9 + Spring Cloud 2023.0.5）、Maven、MySQL 8、Redis、Nacos、Vue3、Vite、nginx、systemd。编译均在沙箱 / CI 完成（见第零章），服务器零编译。
 3. 商品唯一事实源：ProductRecord。
 4. 直接在 AEC 当前项目开发，不建立独立 Integration 工作区。
 5. 只做最小必要修改，优先复用已有代码、接口、任务和脚本。禁止无关重构、未经验证的批量替换、擅自改变业务逻辑或数据契约。
@@ -40,7 +40,7 @@
 ## 三、授权与执行边界
 
 用户已授予的执行权限：
-- 代码修改、commit、push：任务完成后直接执行。部署把源码增量从workbuddy沙箱直接推到服务器；服务器实测为 JDK17+Maven3.8.7+Node20+pnpm（见第零章），执行和 CI 完全相同的编译命令。
+- 代码修改、commit、push：任务完成后直接执行。部署走预构建发布包链路（见第零章）：本地沙箱 / CI 编译 → 传包 → 服务器 `deploy-release.sh` 接收，服务器零编译。
 - 服务器部署和真实环境操作：直接执行。
 - 生产数据库写操作、清缓存、补同步、写数据、执行 SQL：在授权范围内直接执行。
 - 产品方向、业务规则和架构取舍：由用户最终决定，不擅自拍板。
