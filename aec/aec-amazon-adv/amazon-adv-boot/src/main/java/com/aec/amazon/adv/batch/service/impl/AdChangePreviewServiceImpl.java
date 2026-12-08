@@ -1,0 +1,213 @@
+package com.aec.amazon.adv.batch.service.impl;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.stereotype.Service;
+
+import com.aec.amazon.adv.batch.dao.AdvBatchItemErrorMapper;
+import com.aec.amazon.adv.batch.dao.AdvBatchItemMapper;
+import com.aec.amazon.adv.batch.dto.BatchConstants;
+import com.aec.amazon.adv.batch.dto.ItemDraft;
+import com.aec.amazon.adv.batch.dto.RawRow;
+import com.aec.amazon.adv.batch.pojo.AdvBatchItem;
+import com.aec.amazon.adv.batch.pojo.AdvBatchItemError;
+import com.aec.amazon.adv.batch.service.IAdChangePreviewService;
+import com.aec.amazon.adv.batch.service.IAdChangeValidationService;
+
+import jakarta.annotation.Resource;
+import tk.mybatis.mapper.entity.Example;
+
+/**
+ * 修改预览：由草稿构建明细落库、筛选、勾选、改值重校验。
+ */
+@Service
+public class AdChangePreviewServiceImpl implements IAdChangePreviewService {
+
+    @Resource private AdvBatchItemMapper itemMapper;
+    @Resource private AdvBatchItemErrorMapper errorMapper;
+    @Resource private IAdChangeValidationService validationService;
+
+    @Override
+    public List<AdvBatchItem> buildItems(BigInteger taskId, List<ItemDraft> drafts) {
+        List<AdvBatchItem> items = new ArrayList<AdvBatchItem>();
+        for (ItemDraft d : drafts) {
+            RawRow row = d.getRow();
+            AdvBatchItem it = new AdvBatchItem();
+            it.setTaskId(taskId);
+            it.setFileId(row.getFileId() == null ? null : BigInteger.valueOf(row.getFileId()));
+            it.setSheetId(row.getSheetId() == null ? null : BigInteger.valueOf(row.getSheetId()));
+            it.setFileName(row.getFileName());
+            it.setSheetName(row.getSheetName());
+            it.setRowNo(row.getRowNo());
+            // profile/marketplace
+            String profile = row.get(BatchConstants.F_PROFILE);
+            if (profile != null && !profile.trim().isEmpty()) {
+                try { it.setProfileid(new BigInteger(profile.trim())); } catch (Exception ignored) {}
+            }
+            it.setMarketplace(row.get(BatchConstants.F_MARKETPLACE));
+            // 对象层级字段（原始输入）
+            it.setCampaignName(row.get(BatchConstants.F_CAMPAIGN_NAME));
+            it.setAdgroupName(row.get(BatchConstants.F_ADGROUP_NAME));
+            it.setKeywordText(row.get(BatchConstants.F_KEYWORD_TEXT));
+            it.setMatchType(row.get(BatchConstants.F_MATCH_TYPE));
+            it.setTargetId(row.get(BatchConstants.F_TARGET_ID));
+            String op = row.get(BatchConstants.F_OPERATION);
+            it.setOperation(op == null ? "UPDATE" : op.trim().toUpperCase());
+            // 当前值
+            it.setStateBefore(row.get(BatchConstants.F_STATE + "_before"));
+            it.setBidBefore(row.decimal(BatchConstants.F_BID + "_before"));
+            it.setBudgetBefore(row.decimal(BatchConstants.F_BUDGET + "_before"));
+            it.setDefaultbidBefore(row.decimal(BatchConstants.F_DEFAULTBID + "_before"));
+            // 匹配结果（固化ID）
+            if (d.getMatch() != null) {
+                it.setMatchStatus(d.getMatch().getStatus());
+                it.setCampaignId(d.getMatch().getCampaignId());
+                it.setAdgroupId(d.getMatch().getAdgroupId());
+                it.setKeywordId(d.getMatch().getKeywordId());
+            }
+            // 校验结果（目标值）
+            if (d.getValidation() != null) {
+                it.setValidStatus(d.getValidation().getStatus());
+                String tf = d.getValidation().getTargetField();
+                String tv = d.getValidation().getTargetValue();
+                it.setTargetFields(tf);
+                it.setTargetField(tf);
+                it.setTargetValue(tv);
+                applyTarget(it, tf, tv);
+            }
+            // entityType 存到 targetFields 之外：借用 operation 之外无字段，用 match_type 无法；改存到remark无字段。
+            // 采用：entityType 由 campaignId/adgroupId/keywordId 推断，执行时再判。为避免歧义，写入 item 的 targetFields 前缀
+            it.setEntityType(inferEntity(d, row));
+            it.setSelected(1);
+            it.setExecStatus(BatchConstants.EXEC_PENDING);
+            it.setVerifyStatus(BatchConstants.VERIFY_PENDING);
+            it.setCreateTime(new Date());
+            itemMapper.insertSelective(it);
+
+            // 异常行落 error 表
+            if (d.getMatch() != null && !d.getMatch().isMatched()) {
+                saveError(taskId, it.getId(), d.getMatch().getStatus(), d.getMatch().getMsg());
+            }
+            if (d.getValidation() != null && !d.getValidation().isValid()) {
+                saveError(taskId, it.getId(), d.getValidation().getErrorType(), d.getValidation().getMsg());
+            }
+            items.add(it);
+        }
+        return items;
+    }
+
+    /** entityType：优先原始字段，否则按固化ID推断 */
+    private String inferEntity(ItemDraft d, RawRow row) {
+        String explicit = row.get(BatchConstants.F_ENTITY_TYPE);
+        if (explicit != null && !explicit.trim().isEmpty()) {
+            String e = explicit.trim().toUpperCase();
+            if (e.startsWith("CAMPAIGN")) return BatchConstants.ENTITY_CAMPAIGN;
+            if (e.startsWith("ADGROUP")) return BatchConstants.ENTITY_ADGROUP;
+            if (e.startsWith("KEYWORD")) return BatchConstants.ENTITY_KEYWORD;
+        }
+        if (d.getMatch() != null) {
+            if (d.getMatch().getKeywordId() != null) return BatchConstants.ENTITY_KEYWORD;
+            if (d.getMatch().getAdgroupId() != null) return BatchConstants.ENTITY_ADGROUP;
+            if (d.getMatch().getCampaignId() != null) return BatchConstants.ENTITY_CAMPAIGN;
+        }
+        return null;
+    }
+
+    private void applyTarget(AdvBatchItem it, String field, String value) {
+        if (field == null || value == null) return;
+        BigDecimal v = null;
+        try { v = new BigDecimal(value); } catch (Exception ignored) {}
+        if (BatchConstants.F_STATE.equals(field)) it.setStateTarget(value);
+        else if (BatchConstants.F_BID.equals(field)) it.setBidTarget(v);
+        else if (BatchConstants.F_BUDGET.equals(field)) it.setBudgetTarget(v);
+        else if (BatchConstants.F_DEFAULTBID.equals(field)) it.setDefaultbidTarget(v);
+        it.setTargetValue(value);
+    }
+
+    private void saveError(BigInteger taskId, BigInteger itemId, String type, String msg) {
+        AdvBatchItemError err = new AdvBatchItemError();
+        err.setTaskId(taskId);
+        err.setItemId(itemId);
+        err.setErrorType(type);
+        err.setErrorMsg(msg);
+        err.setCreateTime(new Date());
+        errorMapper.insertSelective(err);
+    }
+
+    @Override
+    public List<AdvBatchItem> queryPreview(BigInteger taskId, Map<String, Object> filters) {
+        Example e = new Example(AdvBatchItem.class);
+        Example.Criteria c = e.createCriteria().andEqualTo("taskId", taskId);
+        if (filters != null) {
+            if (notBlank(filters.get("profileid"))) c.andEqualTo("profileid", new BigInteger(filters.get("profileid").toString()));
+            if (notBlank(filters.get("campaignName"))) c.andLike("campaignName", "%" + filters.get("campaignName") + "%");
+            if (notBlank(filters.get("entityType"))) c.andEqualTo("entityType", filters.get("entityType"));
+            if (notBlank(filters.get("fileName"))) c.andEqualTo("fileName", filters.get("fileName"));
+            if (notBlank(filters.get("errorType"))) {
+                // 异常类型筛选：查error表itemId集合
+                Example ee = new Example(AdvBatchItemError.class);
+                ee.createCriteria().andEqualTo("taskId", taskId).andEqualTo("errorType", filters.get("errorType"));
+                List<AdvBatchItemError> errs = errorMapper.selectByExample(ee);
+                List<Object> ids = new ArrayList<Object>();
+                for (AdvBatchItemError er : errs) ids.add(er.getItemId());
+                if (ids.isEmpty()) return new ArrayList<AdvBatchItem>();
+                c.andIn("id", ids);
+            }
+            if (notBlank(filters.get("validStatus"))) c.andEqualTo("validStatus", filters.get("validStatus"));
+        }
+        e.setOrderByClause("id asc");
+        return itemMapper.selectByExample(e);
+    }
+
+    @Override
+    public void updateSelection(BigInteger taskId, List<Map<String, Object>> selections) {
+        if (selections == null) return;
+        for (Map<String, Object> s : selections) {
+            Object id = s.get("itemId");
+            Object sel = s.get("selected");
+            if (id == null) continue;
+            AdvBatchItem it = itemMapper.selectByPrimaryKey(new BigInteger(id.toString()));
+            if (it == null || !taskId.equals(it.getTaskId())) continue;
+            // 异常行禁止勾选
+            if (!BatchConstants.VALID.equals(it.getValidStatus())
+                    || !BatchConstants.MATCHED.equals(it.getMatchStatus())) {
+                it.setSelected(0);
+            } else {
+                it.setSelected(sel != null && (Boolean.TRUE.equals(sel) || "1".equals(sel.toString()) || "true".equalsIgnoreCase(sel.toString())) ? 1 : 0);
+            }
+            itemMapper.updateByPrimaryKeySelective(it);
+        }
+    }
+
+    @Override
+    public void revalidateItem(BigInteger itemId, String targetField, String targetValue) {
+        AdvBatchItem it = itemMapper.selectByPrimaryKey(itemId);
+        if (it == null) throw new com.aec.amazon.adv.common.pojo.BaseException("明细不存在");
+        com.aec.amazon.adv.batch.dto.ValidationResult vr =
+                validationService.revalidate(it.getEntityType(), targetField, targetValue);
+        it.setValidStatus(vr.getStatus());
+        if (vr.isValid()) {
+            it.setTargetField(targetField);
+            it.setTargetValue(vr.getTargetValue());
+            applyTarget(it, targetField, vr.getTargetValue());
+            // 清除该行的校验类异常
+            Example ee = new Example(AdvBatchItemError.class);
+            java.util.List<String> validationErrors = java.util.Arrays.asList(
+                    "INVALID_FIELD", "INVALID_VALUE", "INVALID_STATE",
+                    "FORBIDDEN_STATE", "NO_TARGET", "FORBIDDEN_OPERATION", "INVALID_OPERATION");
+            ee.createCriteria().andEqualTo("itemId", itemId)
+                    .andIn("errorType", validationErrors);
+            errorMapper.deleteByExample(ee);
+        }
+        itemMapper.updateByPrimaryKeySelective(it);
+    }
+
+    private boolean notBlank(Object o) {
+        return o != null && !o.toString().trim().isEmpty();
+    }
+}

@@ -6,6 +6,7 @@
 	          <AdGroup :border="true"  @change="changeGroup" :isAll="true"/>
 			  <Datepicker ref="datepickers" @changedate="changedate" />
 			  <el-input  v-model="queryParams.search" clearable @clear="handleQuery" v-debounce-input="handleQuery" placeholder="搜索广告活动/广告组/商品" class="input-with-select" > </el-input>
+			  <el-button type="primary" link @click="gotoBatchTask">批量调整任务</el-button>
 			</el-space >
 		  </el-row>
 		</div>
@@ -65,6 +66,7 @@
 </script>
 <script setup>
 	import { ref,reactive,onMounted,toRefs,} from 'vue'
+	import { useRouter } from 'vue-router';
 	import AdGroup from '@/components/header/ad_group.vue';
 	import Datepicker from '@/components/header/datepicker.vue';
 	import GlobalTable from "@/components/Table/GlobalTable/index.vue";
@@ -77,6 +79,8 @@
 	const globalTable=ref();
 	const detailDialogRef=ref();
 	const remarksRef=ref();
+	const router=useRouter();
+	function gotoBatchTask(){ router.push('/amazon/a/batch'); }
 	const state=reactive({  queryParams:{fromDate:"",endDate:"",groupid:"",profileid:"",search:""},
 							tableData:{records:[],total:0}
 	                      });

@@ -1,0 +1,11 @@
+package com.aec.amazon.adv.batch.dao;
+
+import org.apache.ibatis.annotations.Mapper;
+
+import com.aec.amazon.adv.batch.pojo.AdvBatchAuditLog;
+import com.aec.amazon.base.BaseMapper;
+
+@Mapper
+public interface AdvBatchAuditLogMapper extends BaseMapper<AdvBatchAuditLog> {
+
+}
