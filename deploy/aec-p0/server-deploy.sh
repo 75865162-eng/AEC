@@ -28,6 +28,10 @@ fi
 HTML_LINK="${HTML_LINK:-$ROOT/html}"
 NGINX_CONTAINER="${NGINX_CONTAINER:-wm-p0-nginx}"
 KEEP_RELEASES="${KEEP_RELEASES:-3}"
+# 部署后清理策略：pre-deploy 快照保留数 + 历史遗留文件所在家目录。
+# pre-deploy 快照由 deploy-release.sh 每次切换前生成，历史只建不删 → 此处统一回收。
+KEEP_PREDEPLOY="${KEEP_PREDEPLOY:-2}"
+CLEAN_HOME="${CLEAN_HOME:-/home/ubuntu}"
 # nginx 容器 bind-mount 的是「版本目录内」的 deploy/aec-p0/{html,certs}，
 # 而非 HTML_LINK。版本化后这两个源在新版本里可能为空/缺证书，restart 会导致
 # nginx 起不来(缺证书)或 403(空 html)。此处维护一个不受版本清理影响的证书稳定副本。
@@ -585,6 +589,40 @@ case "$BUNDLE" in
   /tmp/aec-release-*) rm -rf "$BUNDLE" && log "[cleanup] 已删除临时 bundle $BUNDLE" ;;
 esac
 find "$LOG_DIR" -maxdepth 1 -type f -name 'deployment-report-*' -mtime +30 -delete 2>/dev/null || true
+
+# 10.1) 部署后清理（仅成功路径到达此处；任何单项失败都不影响部署结果）。
+#   B) pre-deploy 回滚快照：按名字(含时间戳)倒序保留最近 KEEP_PREDEPLOY 个。
+#   A) 一次性历史遗留：旧 release 包 / cutover bundle / .diag / 旧 dist 包 / target 编译产物。
+#   红线：跳过本次 BUNDLE 与 current 指向的版本；只删 $CLEAN_HOME 下的历史文件，不碰版本目录/config/DB备份。
+log "[cleanup] 部署后清理（pre-deploy 保留最近 $KEEP_PREDEPLOY 个）"
+if [ -d "$ROOT/backups" ]; then
+  deleted=0
+  for old in $(find "$ROOT/backups" -mindepth 1 -maxdepth 1 -type d -name 'pre-deploy-*' | sort -r | tail -n +$((KEEP_PREDEPLOY + 1))); do
+    rm -rf "$old" 2>/dev/null && { log "[cleanup] 已删旧快照 $(basename "$old")"; deleted=$((deleted + 1)); } \
+      || log "[cleanup] 警告：无法删除 $old（忽略）"
+  done
+  [ "$deleted" -gt 0 ] && log "[cleanup] 共删除 $deleted 个旧 pre-deploy 快照"
+fi
+# 历史 release 包（跳过本轮 BUNDLE）
+bundle_abs="$(readlink -f "$BUNDLE" 2>/dev/null || echo "$BUNDLE")"
+for f in "$CLEAN_HOME"/release-*.tar.gz "$CLEAN_HOME"/release-*.tar.gz.sha256; do
+  [ -e "$f" ] || continue
+  f_abs="$(readlink -f "$f" 2>/dev/null || echo "$f")"
+  [ "$f_abs" = "$bundle_abs" ] && continue
+  rm -f "$f" 2>/dev/null && log "[cleanup] 已删历史发布包 $(basename "$f")" || true
+done
+# 切换遗留 bundle / 旧 fat-jar 快照 / 排障目录 / 旧 dist 包（均幂等）
+rm -f "$CLEAN_HOME/.aec-cutover-bundle.tar.gz" 2>/dev/null || true
+for d in "$CLEAN_HOME"/aec-cutover-backup-*/release-snapshot; do
+  [ -d "$d" ] && rm -rf "$d" 2>/dev/null && log "[cleanup] 已删遗留快照 $d" || true
+done
+[ -d "$CLEAN_HOME/.diag" ] && rm -rf "$CLEAN_HOME/.diag" 2>/dev/null && log "[cleanup] 已删 .diag" || true
+for f in "$CLEAN_HOME"/static.tar.gz "$CLEAN_HOME"/fe-dist.tar.gz "$CLEAN_HOME"/dist-new.tar.gz "$CLEAN_HOME"/tt-dist-new.tar.gz; do
+  [ -e "$f" ] && rm -f "$f" 2>/dev/null || true
+done
+# 源码树编译产物（可重编，生产禁编译无需保留）
+[ -d "$CLEAN_HOME/aec-src/aec" ] && find "$CLEAN_HOME/aec-src/aec" -type d -name target -prune -exec rm -rf {} + 2>/dev/null || true
+log "[cleanup] 部署后清理完成"
 
 REPORT_RESULT="success"
 log "[done] 部署成功：$SHA（报告：$REPORT）"
