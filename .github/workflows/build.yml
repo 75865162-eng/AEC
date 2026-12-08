@@ -1,13 +1,13 @@
 name: Build Aec Java+MySQL Stack
 
-# 生产部署走「方式A」：CI 只编译并推送前端 dist；后端 jar 在服务器本地用 Maven 编译后原子切换。
-#   原因：海外 runner 向服务器传 1.5GB fat jar 的慢链路多次卡死；服务器本地编译走阿里云镜像 + .m2 缓存更快更稳。
-#   前端因服务器内存仅 7.5Gi 且跑 10 个 JVM，vite build 会 OOM，故 dist 必须由 CI 编译后推送（约 9-26M，不卡）。
-# 已移除 build-backend / package-release / change-plan 三个 job：方式A用不上它们的 1.5G jar/bundle 制品，
-#   但每次 push 都会在 GitHub artifact 上中转 1.5G×3，国内慢链路阻塞导致构建 1-2 小时。
-#   后端编译校验由服务器 build-on-server.sh 的 mvn package 承担（失败即 fail，不切换生产版本）。
-# 触发：push/PR 只构建前端 dist 做校验；手动 workflow_dispatch 勾选 deploy_production 走方式A部署。
-# 构建产物(dist)不入库，仅作 artifact 流转。
+# 生产部署走「预构建发布包」架构（唯一链路）：
+#   - 所有编译（JDK17 mvn clean package + 前端 dist）都在 CI runner / 云电脑侧完成，
+#     产出 cloud-prebuilt 发布包；
+#   - 生产服务器零编译：只接收 tar.gz，校验 SHA256 / manifest，
+#     用 deploy/aec-p0/deploy-release.sh 原子切换 + 验收 + 回滚。
+#   - 严禁在服务器跑 mvn / npm / pnpm / vite 编译（内存不足且拖垮生产 JVM）。
+# 触发：push/PR 只构建前端 dist 做校验；手动 workflow_dispatch 勾选 deploy_production 走预构建发布包部署。
+# 构建产物(dist / release.tar.gz)不入库，仅作 artifact 流转。
 on:
   push:
     branches: [main]
@@ -16,15 +16,10 @@ on:
   workflow_dispatch:
     inputs:
       deploy_production:
-        description: 构建成功后把同一产物部署到生产（需配置 SSH Secrets）
+        description: 构建预构建发布包并部署到生产（需配置 SSH Secrets，服务器零编译）
         required: false
         type: boolean
         default: false
-      services:
-        description: 后端增量部署范围。留空/full=全量10个；填服务名只编译重启这些(gateway,admin,erp,amazon,amazon-adv,finance,data,gen,quote,ai，逗号分隔)；ui=只更前端不动后端
-        required: false
-        type: string
-        default: ""
 
 # 同一分支的发布互斥：不取消进行中的构建（避免半途产物被覆盖），但后续排队。
 concurrency:
@@ -33,14 +28,13 @@ concurrency:
 
 jobs:
   build-frontend:
-    name: 构建 Vue 前端 dist (Node 20 + pnpm)
+    name: 构建 Vue 前端 dist (Node 22 + pnpm)
     runs-on: ubuntu-latest
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
 
       # 项目实际使用 pnpm + pnpm-lock.yaml（lockfileVersion 9），无 package-lock.json。
-      # 旧配置用 npm ci + package-lock.json，setup-node 缓存路径解析失败导致该 job 一直失败。
       - name: 安装 pnpm 10
         uses: pnpm/action-setup@v4
         with:
@@ -57,7 +51,6 @@ jobs:
         working-directory: aec/aec-ui
         env:
           # Vite 构建本前端 4GB 堆实测仍 OOM (exit 134)，需 6GB。
-          # 与本地实测一致：--max-old-space-size=6144 通过，6895 modules。
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
           pnpm install --frozen-lockfile
@@ -79,17 +72,49 @@ jobs:
           path: artifacts/aec-ui-dist.tar.gz
           retention-days: 14
 
-  # 生产部署默认走「方式A」：CI 只编译前端 dist 并推送；后端 jar 在服务器本地编译。
-  # 服务端脚本 build-on-server.sh 负责：git 更新到本次 commit → 本地编译 10 个 jar →
-  # 解压 CI 传入的 dist → 组装 bundle → 调 server-deploy.sh 原子切换 + 验收/回滚。
-  # 前端 dist 由本 job 推送（服务器内存不足以跑 vite build，会 OOM 拖垮 10 个生产 JVM）。
-  deploy-production:
-    name: 部署到生产（方式A：服务器本地编译）
+  # 生产部署走「预构建发布包」：CI 侧本地编译产出 cloud-prebuilt 发布包，
+  # scp 到服务器后由 deploy-release.sh 接收（服务器零编译）。
+  build-release:
+    name: 预构建发布包 + 生产接收部署（服务器零编译）
     needs: [build-frontend]
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_production }}
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 下载前端 dist 产物
+        uses: actions/download-artifact@v4
+        with:
+          name: aec-ui-dist
+          path: artifacts
+
+      - name: 本地预构建发布包（CI 侧编译，服务器零编译）
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="${JAVA_HOME_17_X64:-$(dirname "$(dirname "$(readlink -f "$(which java)")")")}"
+          export UI_DIST_TAR="$PWD/artifacts/aec-ui-dist.tar.gz"
+          bash scripts/build-release.sh "$COMMIT" "$PWD/artifacts/release-$COMMIT"
+          ls -lh artifacts/release-*.tar.gz artifacts/release-*.tar.gz.sha256
+
+      - name: 上传发布包产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: aec-release
+          path: |
+            artifacts/release-*.tar.gz
+            artifacts/release-*.tar.gz.sha256
+          retention-days: 14
+
       - name: 检查部署凭证
         env:
           HOST: ${{ secrets.PRODUCTION_SERVER_HOST }}
@@ -99,64 +124,35 @@ jobs:
           [ -n "$KEY" ] || { echo "缺少 Secret: PRODUCTION_SSH_PRIVATE_KEY" >&2; exit 1; }
           echo "凭证已配置，目标: $HOST"
 
-      - name: 下载前端 dist 产物
-        uses: actions/download-artifact@v4
-        with:
-          name: aec-ui-dist
-          path: artifacts
-
-      - name: 配置 SSH（有限超时）
+      - name: 传发布包 + 服务器接收部署（零编译 + 互斥 + 验收）
         env:
+          HOST: ${{ secrets.PRODUCTION_SERVER_HOST }}
           KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
-          HOST: ${{ secrets.PRODUCTION_SERVER_HOST }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          timeout 10 ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
-          # 30 秒内必须明确连接结果，失败快速退出
-          timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=8 \
-            -o ConnectionAttempts=2 -o StrictHostKeyChecking=yes \
-            -i ~/.ssh/id_ed25519 ubuntu@"$HOST" 'echo "[ssh] 连接成功"' \
-            || { echo "[ssh] 连接失败（30秒内）" >&2; exit 1; }
-
-      - name: 传前端 dist + 触发方式A本地编译部署（互斥 + 验收）
-        env:
-          HOST: ${{ secrets.PRODUCTION_SERVER_HOST }}
           REMOTE_DIR: ${{ secrets.PRODUCTION_SERVER_DIR }}
-          SOURCE_DIR: ${{ secrets.PRODUCTION_SOURCE_DIR }}
-          COMMIT: ${{ github.sha }}
-          SERVICES: ${{ inputs.services }}
         run: |
           set -euo pipefail
           ROOT_DIR="${REMOTE_DIR:-/opt/aec}"
-          SRC_DIR="${SOURCE_DIR:-/home/ubuntu/aec-src}"
           SSHOPT="-o ConnectTimeout=8 -o BatchMode=yes -i ~/.ssh/id_ed25519"
-          DIST_TAR="$ROOT_DIR/.ui-dist.tar.gz"
+          TAR="$(ls artifacts/release-*.tar.gz | head -1)"
 
-          # 1) 推送前端 dist（约 9-26M，远小于老链路 1.5GB bundle，慢链路也不卡）。
-          #    用 --partial 断点续传；服务器脚本用同一个固定路径读取。
-          echo "[upload] 推送前端 dist 到 $DIST_TAR"
-          timeout 30 ssh $SSHOPT ubuntu@"$HOST" "mkdir -p $ROOT_DIR"
-          timeout 600 scp $SSHOPT artifacts/aec-ui-dist.tar.gz ubuntu@"$HOST":"$DIST_TAR"
-          echo "[upload] 完成，大小："
-          timeout 20 ssh $SSHOPT ubuntu@"$HOST" "ls -lh $DIST_TAR"
+          # 1) 配置 SSH（有限超时）
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          timeout 10 ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          timeout 30 ssh $SSHOPT ubuntu@"$HOST" 'echo "[ssh] 连接成功"' \
+            || { echo "[ssh] 连接失败（30秒内）" >&2; exit 1; }
 
-          # 2) 触发服务器本地编译部署：脚本内部单实例锁 + git 更新到本次 commit +
-          #    mvn 本地编译 10 jar + 组装 bundle + server-deploy.sh 原子切换/验收/回滚。
-          #    TARGET_COMMIT 显式传入，保证 CI 产物与服务器部署的代码版本一致。
-          echo "[deploy] 触发方式A：服务器本地编译 + 部署，目标 commit: $COMMIT，服务范围: ${SERVICES:-全量}"
-          # 【2026-12-04 修复部署链路断裂】/opt/aec 属主已由 ubuntu 改为 aec（安全整改），
-          #   ubuntu 无法在其中 mkdir .build.lock，旧写法会误报「另一个部署正在运行」而失败。
-          #   部署脚本必须 sudo -n 提权运行；HOME=/home/ubuntu 复用已缓存的 425M Maven 依赖，
-          #   git safe.directory 避免 root 操作 ubuntu 属主源码目录报 dubious ownership。
-          # SERVICES 第二参数透传：空/full=全量；ai 或 ai,erp=增量；ui=只前端。服务端脚本做白名单校验。
+          # 2) 传发布包（含 SHA256 旁路校验文件）；服务器只接收，不编译。
+          echo "[upload] 推送预构建发布包到 $ROOT_DIR"
+          timeout 30 ssh $SSHOPT ubuntu@"$HOST" "mkdir -p $ROOT_DIR/incoming"
+          timeout 900 scp $SSHOPT "$TAR" "$TAR.sha256" ubuntu@"$HOST":"$ROOT_DIR/incoming/"
+          REMOTE_TAR="$ROOT_DIR/incoming/$(basename "$TAR")"
+
+          # 3) 服务器 dry-run 校验（不切换不重启），再 --apply 接收部署。
+          timeout 600 ssh $SSHOPT ubuntu@"$HOST" \
+            "cd '$ROOT_DIR' && sudo -n bash deploy/aec-p0/deploy-release.sh '$REMOTE_TAR'"
           timeout 1800 ssh $SSHOPT ubuntu@"$HOST" \
-            "sudo -n git config --global --add safe.directory '$SRC_DIR' 2>/dev/null || true; \
-             sudo -n env HOME=/home/ubuntu JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
-             SOURCE_DIR='$SRC_DIR' ROOT_DIR='$ROOT_DIR' UI_DIST_TAR='$DIST_TAR' \
-             bash '$SRC_DIR/scripts/build-on-server.sh' '$COMMIT' '$SERVICES'"
+            "cd '$ROOT_DIR' && sudo -n bash deploy/aec-p0/deploy-release.sh '$REMOTE_TAR' --apply"
 
       - name: 拉取部署报告并写入 Summary
         if: always()

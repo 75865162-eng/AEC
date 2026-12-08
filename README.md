@@ -25,59 +25,48 @@
 - `scripts/page-acceptance.mjs`：Playwright 逐页验收工具
 - `outputs/`：验收结果
 
-## 从零部署（新机器）
+## 生产部署（预构建发布包，服务器零编译）
 
-> **生产统一走「方式A：服务器本地编译」**。前端 dist 由 CI/云电脑构建后传入，**严禁在服务器跑 `vite build`**（实测服务器内存不足会被 OOM killer 杀死，exit 137）。完整权威说明见 `docs/DEPLOY-方式A-团队部署说明.md`。
+> **唯一链路**：所有编译在本地沙箱 / CI 侧完成，产出 `cloud-prebuilt` 发布包；生产服务器**只接收、不编译**（严禁在服务器跑 `mvn` / `npm` / `pnpm` / `vite`，内存不足会 OOM 并拖垮 10 个生产 JVM）。权威说明见 `scripts/build-release.sh` 与 `deploy/aec-p0/deploy-release.sh` 头部注释。
 
-环境要求：**JDK 17**、Maven、Docker + Compose v2、数据库已初始化。
+部署顺序：本地合并远端 → commit/push → 本地预构建 → 传包 → 服务器接收。
+
+环境要求：本地需 **JDK 17**、Maven、Node 22 + pnpm；生产服务器只需 Docker + Compose v2、数据库已初始化（无需 JDK/Maven/Node 参与编译）。
 
 ```bash
-# 0. clone（注意仓库地址是小写 aec → 大写 AEC，旧地址 /aec.git 已迁移会 502）
+# 0. clone（仓库地址小写 aec → 大写 AEC，旧地址 /aec.git 已迁移会 502）
 git clone https://github.com/75865162-eng/AEC.git
 cd AEC && git pull origin main
 
-# 1. 装 2 个私有 jar 到本地 Maven 仓库（一次性、幂等；不在中央仓库）
-#    ocean.client.java.biz.jar / aop-sdk-message-0.9.0.jar 随源码在
-#    aec/aec-erp/erp-boot/src/main/resources/lib/，已纳入 git。
-bash scripts/init-private-jars.sh /usr/lib/jvm/java-17-openjdk-amd64
-
-# 2. 后端编译（JDK 17，31 模块；build-on-server.sh 会自动 clean + 装私有 jar）
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-cd aec && mvn -B clean package -DskipTests -Djava.version=17 && cd ..
-#    产出 10 个服务 jar（见下方服务清单）
-
-# 3. 前端构建（在内存充足的机器做，需 ≥6G 堆；服务器勿执行）
+# 1. 本地预构建发布包（JDK17 mvn clean package + 前端 dist，全部在云电脑/CI 侧）
+#    需先在内存充足机器构建前端 dist（≥6G 堆，服务器勿执行）：
 cd aec/aec-ui
 NODE_OPTIONS="--max-old-space-size=6144" pnpm install --frozen-lockfile
 NODE_OPTIONS="--max-old-space-size=6144" pnpm run build
-#    产物 aec-ui/dist 打成 tar.gz 供部署脚本使用
 cd ../..
-
-# 4. 部署（二选一）
-#   A) CI：GitHub Actions → "Run workflow" → 勾选 deploy_production（团队统一入口）
-#   B) 服务器手动：见下方「服务器手动部署」
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+bash scripts/build-release.sh            # 产出 artifacts/release-<commit>.tar.gz + .sha256
 ```
 
-**10 个服务**（systemd `aec-<svc>.service`，jar 在 `/opt/aec/current/jars/`）：
+**10 个服务**（systemd `aec-<svc>.service`，jar 在 `/opt/aec/current/app-classes` + `app-libs`）：
 `gateway` `admin` `erp` `amazon` `amazon-adv` `finance` `data` `gen` `quote` `ai`
 
-**服务器手动部署**（CI 不可用时，前端 dist 需先放到 `/opt/aec/.ui-dist.tar.gz`）：
-
-> ⚠️ **必须用 sudo 提权运行部署脚本**：`/opt/aec` 属主是 `aec`（安全整改后），`ubuntu` 无法在其中创建单实例锁 `.build.lock`，直接用 ubuntu 跑会误报「另一个部署正在运行」而失败。CI 已内置此提权，手动执行照抄下方命令即可。`HOME=/home/ubuntu` 用于复用已缓存的 Maven 依赖。
+**传包 + 服务器接收**（服务器零编译）：
 
 ```bash
-cd /home/ubuntu/aec-src
-sudo -n git config --global --add safe.directory /home/ubuntu/aec-src 2>/dev/null || true
-sudo -n env HOME=/home/ubuntu JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
-  SOURCE_DIR=/home/ubuntu/aec-src ROOT_DIR=/opt/aec \
-  UI_DIST_TAR=/opt/aec/.ui-dist.tar.gz \
-  bash scripts/build-on-server.sh          # 全量；第二参数可传 ai / ai,erp / ui 做增量
+# 2. 传发布包到服务器（tar.gz 与 .sha256 一起传）
+scp artifacts/release-*.tar.gz artifacts/release-*.tar.gz.sha256 \
+  ubuntu@43.143.28.153:/opt/aec/incoming/
+
+# 3. 服务器 dry-run 校验（不切换不重启），再 --apply 接收部署
+ssh ubuntu@43.143.28.153 'cd /opt/aec && sudo -n bash deploy/aec-p0/deploy-release.sh /opt/aec/incoming/release-<commit>.tar.gz'
+ssh ubuntu@43.143.28.153 'cd /opt/aec && sudo -n bash deploy/aec-p0/deploy-release.sh /opt/aec/incoming/release-<commit>.tar.gz --apply'
 
 # 重启后一键恢复（容器+服务，同样需 sudo）
-sudo -n bash deploy/aec-p0/restore.sh
+ssh ubuntu@43.143.28.153 'sudo -n bash /opt/aec/deploy/aec-p0/restore.sh'
 ```
 
-> **内存提醒**：服务器仅 7.5Gi 内存且跑 10 个 JVM，全量编译 10 个 jar 耗时较长（实测 >20 分钟）。优先用增量档位（如只改公共库才用 `full`），避免长时间满载。CI 部署超时设 1800s。
+> CI 入口：GitHub Actions → "Run workflow" → 勾选 `deploy_production`，CI 本地预构建发布包后 scp 到服务器，由 `deploy-release.sh` 接收部署，服务器同样零编译。
 
 ## 验收
 
@@ -86,7 +75,7 @@ cd aec && bash verify-migration.sh all   # 编译 + 单测 + 冒烟
 node acceptance/scripts/full-acceptance.mjs   # Playwright 全系统逐页验收（134 路由）
 ```
 
-运行栈与验收口径见 `docs/DEPLOY-方式A-团队部署说明.md`；最终验收结论见仓库根 `acceptance/最终验收与优化汇总报告.md`。
+运行栈与验收口径见 `docs/DEPLOY-预构建发布包说明.md`；最终验收结论见仓库根 `acceptance/生产部署架构整改与最终发布验收报告-20261205.md`。
 
 ## 诚实边界
 
