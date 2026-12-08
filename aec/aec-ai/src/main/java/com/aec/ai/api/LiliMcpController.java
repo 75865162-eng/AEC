@@ -29,7 +29,9 @@ import com.aec.ai.lili.RuntimeTools;
 import com.aec.ai.lili.RuntimeTools.Options;
 import com.aec.ai.lili.RuntimeTools.ProviderId;
 import com.aec.ai.lili.RuntimeTools.RuntimeProvider;
+import com.aec.ai.lili.StoreCommerceTools;
 import com.aec.ai.lili.StoreDataTools;
+import com.aec.ai.lili.StoreRestockTools;
 import com.aec.ai.lili.StoreAdsTools;
 
 /**
@@ -57,6 +59,8 @@ public class LiliMcpController {
     private String erpAccount;
     @Value("${scheduler.auth.password:1}")
     private String erpPassword;
+    @Value("${ai.erp.group-id:102184196314759643}")
+    private String erpGroupId;
 
     /** P0 业务库只读连接（可选）；未配置 ai.datasource.biz.enabled=true 时为 null，data_* 三件套不注册。 */
     @Autowired(required = false)
@@ -83,7 +87,12 @@ public class LiliMcpController {
             options.extraSkillTools.addAll(store.extraSkillTools());
             StoreAdsTools ads = new StoreAdsTools(bizJdbcTemplate);
             options.extraSkillTools.addAll(ads.extraSkillTools());
+            StoreRestockTools restock = new StoreRestockTools(bizJdbcTemplate, erpGroupId);
+            options.extraSkillTools.addAll(restock.extraSkillTools());
         }
+        // P2 商品/订单/财务：复用 ERP transport（服务端注入 groupid），不依赖 biz 连接。
+        StoreCommerceTools commerce = new StoreCommerceTools(transport, erpGroupId);
+        options.extraSkillTools.addAll(commerce.extraSkillTools());
         return RuntimeTools.createRuntimeTools(providers, options);
     }
 
