@@ -4,6 +4,7 @@ import com.aec.ai.chat.Billing.PointsLedger;
 import com.aec.ai.chat.ConversationRepository;
 import com.aec.ai.research.LiliTransport.HttpFetcher;
 import com.aec.ai.skill.LlmClient;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.context.annotation.Bean;
@@ -37,6 +38,32 @@ public class JdbcAutoConfiguration {
     @Bean
     public JdbcTemplate aiJdbcTemplate(DataSource aiDataSource) {
         return new JdbcTemplate(aiDataSource);
+    }
+
+    /**
+     * P0 数据底座：业务库【只读】连接，独立于 db_ai。
+     * 仅当 ai.datasource.biz.enabled=true 时装配；必须用专用只读账号（GRANT SELECT）。
+     * 供 StoreDataTools 的 data_* 三件套使用，与 AI 持久化库物理隔离。
+     */
+    @Bean("bizDataSource")
+    @ConditionalOnProperty(name = "ai.datasource.biz.enabled", havingValue = "true")
+    public DataSource bizDataSource(Environment env) {
+        String url = env.getProperty("ai.datasource.biz.url", "");
+        String user = env.getProperty("ai.datasource.biz.username", "");
+        String pass = env.getProperty("ai.datasource.biz.password", "");
+        String driver = env.getProperty("ai.datasource.biz.driver", "com.mysql.cj.jdbc.Driver");
+        if (url == null || url.isEmpty()) {
+            throw new IllegalStateException("ai.datasource.biz.enabled=true but url is empty");
+        }
+        return DataSourceBuilder.create().url(url).username(user).password(pass).driverClassName(driver).build();
+    }
+
+    @Bean("bizJdbcTemplate")
+    @ConditionalOnProperty(name = "ai.datasource.biz.enabled", havingValue = "true")
+    public JdbcTemplate bizJdbcTemplate(@Qualifier("bizDataSource") DataSource bizDataSource) {
+        JdbcTemplate t = new JdbcTemplate(bizDataSource);
+        t.setQueryTimeout(15); // 单查询 15 秒超时，防止慢查询拖垮生产库
+        return t;
     }
 
     @Bean
