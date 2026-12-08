@@ -130,6 +130,7 @@
 	function changeDate(value){
 		state.queryParam.enddatestr=value.end;
 		state.queryParam.fromdatestr=value.start;
+		searchConfirm();
 	}
 	function moreFilter(){
 		displayVisable.value =!displayVisable.value

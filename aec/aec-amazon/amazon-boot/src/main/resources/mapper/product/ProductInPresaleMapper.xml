@@ -63,6 +63,7 @@
 			LEFT JOIN t_marketplace m ON m.marketplaceId=i.marketplaceid
 			LEFT JOIN t_picture p ON p.id=i.image
 			WHERE a.shop_id=#{param.shopid,jdbcType=CHAR}
+			    and i.sku NOT LIKE 'amzn.%'
 			    and  a.disable = FALSE  and (o.disable is null or o.disable=0) 
 			    and  i.invalid=0   and i.isparent=0
 			 <if test="param.groupid!=null">
