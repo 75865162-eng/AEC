@@ -46,6 +46,7 @@ public class FieldMappingServiceImpl implements IFieldMappingService {
         DICT.put("活动id", BatchConstants.F_CAMPAIGN_ID);
         DICT.put("广告活动id", BatchConstants.F_CAMPAIGN_ID);
         DICT.put("campaignname", BatchConstants.F_CAMPAIGN_NAME);
+        DICT.put("campaign名称", BatchConstants.F_CAMPAIGN_NAME); // 模板下载表头，S2-01修复
         DICT.put("活动名称", BatchConstants.F_CAMPAIGN_NAME);
         DICT.put("广告活动", BatchConstants.F_CAMPAIGN_NAME);
         DICT.put("活动", BatchConstants.F_CAMPAIGN_NAME);
@@ -54,6 +55,7 @@ public class FieldMappingServiceImpl implements IFieldMappingService {
         DICT.put("广告组id", BatchConstants.F_ADGROUP_ID);
         DICT.put("groupid", BatchConstants.F_ADGROUP_ID);
         DICT.put("adgroupname", BatchConstants.F_ADGROUP_NAME);
+        DICT.put("adgroup名称", BatchConstants.F_ADGROUP_NAME); // 模板下载表头，S2-01修复
         DICT.put("广告组名称", BatchConstants.F_ADGROUP_NAME);
         DICT.put("广告组", BatchConstants.F_ADGROUP_NAME);
         // Keyword
@@ -89,6 +91,7 @@ public class FieldMappingServiceImpl implements IFieldMappingService {
         DICT.put("目标预算", BatchConstants.F_BUDGET + "_target");
         DICT.put("defaultbid", BatchConstants.F_DEFAULTBID);
         DICT.put("默认竞价", BatchConstants.F_DEFAULTBID);
+        DICT.put("目标默认竞价", BatchConstants.F_DEFAULTBID); // 模板下载表头，S2-01修复：校验读defaultbid_target/defaultbid
         DICT.put("placement", BatchConstants.F_PLACEMENT);
         DICT.put("广告位", BatchConstants.F_PLACEMENT);
         DICT.put("percentage", BatchConstants.F_PERCENTAGE);
