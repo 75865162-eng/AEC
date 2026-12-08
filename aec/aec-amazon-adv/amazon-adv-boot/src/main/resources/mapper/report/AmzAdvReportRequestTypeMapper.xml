@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
 <mapper namespace="com.aec.amazon.adv.report.dao.AmzAdvReportRequestTypeMapper" >
   <resultMap id="BaseResultMap" type="com.aec.amazon.adv.report.pojo.AmzAdvReportRequestType" >
     <id column="id" property="id" jdbcType="INTEGER" />
@@ -8,14 +8,37 @@
     <result column="segment" property="segment" jdbcType="CHAR" />
     <result column="activeType" property="activetype" jdbcType="CHAR" />
     <result column="metrics" property="metrics" jdbcType="VARCHAR" />
-    <result column="level" property="level" jdbcType="INTEGER" />
+    <result column="bean" property="bean" jdbcType="VARCHAR" />
     <result column="reponsetype" property="reponsetype" jdbcType="VARCHAR" />
     <result column="nomarket" property="nomarket" jdbcType="VARCHAR" />
     <result column="disablevendor" property="disablevendor" jdbcType="BIT" />
+    <result column="disabled" property="disabled" jdbcType="BIT" />
   </resultMap>
   <sql id="Base_Column_List" >
-    id, campaigntype, reporttype, segment, activeType, metrics, level, reponsetype, nomarket, 
-    disablevendor
+    id, campaigntype, reporttype, segment, activeType, metrics, bean, reponsetype, nomarket,
+    disablevendor, disabled
   </sql>
- 
+
+  <!--
+    启用状态报告类型查询：替代 tk.mybatis 的 selectByExample。
+    广告服务使用原生 org.mybatis 的 MapperScannerConfigurer，通用 Mapper 的
+    ExampleProvider 无参构造在 Boot3 下会抛 NoSuchMethodException: ExampleProvider.<init>()，
+    导致 requestReport / requestProductAdsReport / requestReportByDate 全部 HTTP 500，
+    AEC-SYNC-ADV-REQ 每天 6 点静默失败，广告报告不再请求、数据停更。
+    此处用显式 XML SQL 查询 disabled=0 的报告类型，字段/语义与原 Example 完全一致。
+  -->
+  <select id="selectEnabledTypes" resultMap="BaseResultMap">
+    SELECT <include refid="Base_Column_List"/>
+    FROM t_amz_adv_report_request_type
+    WHERE disabled = 0
+    ORDER BY id
+  </select>
+
+  <select id="selectEnabledTypesByReportType" resultMap="BaseResultMap" parameterType="string">
+    SELECT <include refid="Base_Column_List"/>
+    FROM t_amz_adv_report_request_type
+    WHERE disabled = 0 AND reporttype = #{reporttype}
+    ORDER BY id
+  </select>
+
 </mapper>

@@ -396,9 +396,8 @@ public class AmzAdvReportHandlerServiceImpl implements IAmzAdvReportHandlerServi
 				}
 				// TODO Auto-generated method stub
 		        final Date start=new Date();
-		        Example example=new Example(AmzAdvReportRequestType.class);
-				example.createCriteria().andEqualTo("disabled",false);
-				List<AmzAdvReportRequestType> typeList = amzAdvReportRequestTypeMapper.selectByExample(example);
+		        // 修复: 用显式 XML 查询替代 tk.mybatis selectByExample，规避 Boot3 下 ExampleProvider 无参构造异常
+		        List<AmzAdvReportRequestType> typeList = amzAdvReportRequestTypeMapper.selectEnabledTypes();
 		        final List<AmzAdvAuth> authlist =advauthlist;
 				        for(AmzAdvReportRequestType type:typeList) {
 							IAmzAdvReportTreatService reportTreat = SpringUtil.getBean(type.getBean());
@@ -456,11 +455,8 @@ public class AmzAdvReportHandlerServiceImpl implements IAmzAdvReportHandlerServi
 		}
 		// TODO Auto-generated method stub
 		final Date start=new Date();
-		Example example=new Example(AmzAdvReportRequestType.class);
-		Criteria crit = example.createCriteria();
-		crit.andEqualTo("disabled",false);
-		crit.andEqualTo("reporttype", "productAds");
-		List<AmzAdvReportRequestType> typeList = amzAdvReportRequestTypeMapper.selectByExample(example);
+		// 修复: 用显式 XML 查询替代 tk.mybatis selectByExample，规避 Boot3 下 ExampleProvider 无参构造异常
+		List<AmzAdvReportRequestType> typeList = amzAdvReportRequestTypeMapper.selectEnabledTypesByReportType("productAds");
 		final List<AmzAdvAuth> authlist =advauthlist;
 		for(AmzAdvReportRequestType type:typeList) {
 			IAmzAdvReportTreatService reportTreat = SpringUtil.getBean(type.getBean());
@@ -512,9 +508,8 @@ public class AmzAdvReportHandlerServiceImpl implements IAmzAdvReportHandlerServi
 		// TODO Auto-generated method stub
 	    Date startdate=GeneralUtil.getDatez(start);
 	    Date enddate=GeneralUtil.getDatez(end);
-		Example example=new Example(AmzAdvReportRequestType.class);
-		example.createCriteria().andEqualTo("disabled",false);
-		List<AmzAdvReportRequestType> typeList = amzAdvReportRequestTypeMapper.selectByExample(example);
+		// 修复: 用显式 XML 查询替代 tk.mybatis selectByExample，规避 Boot3 下 ExampleProvider 无参构造异常
+		List<AmzAdvReportRequestType> typeList = amzAdvReportRequestTypeMapper.selectEnabledTypes();
 		final List<AmzAdvAuth> authlist =advauthlist;
 		for(AmzAdvReportRequestType type:typeList) {
 			IAmzAdvReportTreatService reportTreat = SpringUtil.getBean(type.getBean());
