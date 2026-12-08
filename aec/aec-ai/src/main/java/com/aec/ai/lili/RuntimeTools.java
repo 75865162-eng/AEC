@@ -85,12 +85,18 @@ public final class RuntimeTools {
         }
     }
 
-    /** ExtraSkillTool：调用方显式选择加入的只读 Skill 工具及其分发器。 */
+    /** ExtraSkillTool：调用方显式选择加入的 Skill 工具及其分发器。
+     *  writeGated=true 表示这是经 prepare→confirm 闸门保护的写工具：默认只读过滤放行它，
+     *  但标记为 APPROVAL_REQUIRED，实际写只在分发器内部校验确认短语后执行。 */
     public static final class ExtraSkillTool {
         public final Ports.ToolDefinition definition;
         public final ToolExecutor dispatch;
+        public final boolean writeGated;
         public ExtraSkillTool(Ports.ToolDefinition definition, ToolExecutor dispatch) {
-            this.definition = definition; this.dispatch = dispatch;
+            this(definition, dispatch, false);
+        }
+        public ExtraSkillTool(Ports.ToolDefinition definition, ToolExecutor dispatch, boolean writeGated) {
+            this.definition = definition; this.dispatch = dispatch; this.writeGated = writeGated;
         }
     }
 
@@ -177,11 +183,15 @@ public final class RuntimeTools {
             tools.add(new RuntimeTool(tool.name, tool.description, JsonSupport.copy(tool.inputSchema),
                 tool.annotations, "skills", tool.name, Permission.READ, Availability.AVAILABLE));
         for (ExtraSkillTool extra : options.extraSkillTools) {
-            if (extra.definition.annotations != null && Boolean.FALSE.equals(extra.definition.annotations.get("readOnlyHint"))) continue;
+            boolean nonReadOnly = extra.definition.annotations != null
+                && Boolean.FALSE.equals(extra.definition.annotations.get("readOnlyHint"));
+            // 非只读工具默认屏蔽；仅 writeGated=true（经 prepare→confirm 闸门保护）的才放行。
+            if (nonReadOnly && !extra.writeGated) continue;
             if (SKILL_NAMES.contains(extra.definition.name)) continue;
             tools.add(new RuntimeTool(extra.definition.name, extra.definition.description,
                 JsonSupport.copy(extra.definition.inputSchema), extra.definition.annotations,
-                "skills", extra.definition.name, Permission.READ, Availability.AVAILABLE));
+                "skills", extra.definition.name,
+                nonReadOnly ? Permission.APPROVAL_REQUIRED : Permission.READ, Availability.AVAILABLE));
         }
         List<ProviderStatus> statuses = new ArrayList<>();
         for (RuntimeProvider provider : providers) {

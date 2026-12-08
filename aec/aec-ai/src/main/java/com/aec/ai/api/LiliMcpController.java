@@ -34,6 +34,7 @@ import com.aec.ai.lili.StoreDataTools;
 import com.aec.ai.lili.StoreRestockTools;
 import com.aec.ai.lili.StoreAdsTools;
 import com.aec.ai.lili.MetaStoreTools;
+import com.aec.ai.lili.StoreWriteTools;
 
 /**
  * Lili MCP 的 HTTP 挂载点（AEC 迁移补齐）。
@@ -97,6 +98,12 @@ public class LiliMcpController {
         // P2 商品/订单/财务：复用 ERP transport（服务端注入 groupid），不依赖 biz 连接。
         StoreCommerceTools commerce = new StoreCommerceTools(transport, erpGroupId);
         options.extraSkillTools.addAll(commerce.extraSkillTools());
+        // P4 写工具：7 个 AEC 真实写端点，全经 prepare→confirm 闸门 + 跨租户校验。
+        // 依赖 biz 只读连接做归属校验；未配置 biz 连接时不注册写工具（fail-closed）。
+        if (bizJdbcTemplate != null) {
+            StoreWriteTools write = new StoreWriteTools(bizJdbcTemplate, transport, erpGroupId);
+            options.extraSkillTools.addAll(write.extraSkillTools());
+        }
         return RuntimeTools.createRuntimeTools(providers, options);
     }
 

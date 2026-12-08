@@ -278,6 +278,23 @@ public final class ErpReadOnlyTransport implements McpTransport {
     }
 
     /** 只取 Result.data；code 非成功时返回结构化错误，不抛凭证。 */
+    /**
+     * 受控写转发：仅供经 prepare→confirm 闸门校验后的写工具调用，复用调度账号 session。
+     * 普通只读工具不得调用；调用方必须先完成跨租户校验与确认短语校验。
+     * body 可为 Map/List/ObjectNode，统一序列化为 JSON。
+     */
+    public Map<String, Object> callWrite(String path, Object body) throws Exception {
+        String sid = ensureToken();
+        String json = mapper.writeValueAsString(body == null ? mapper.createObjectNode() : body);
+        HttpRequest req = HttpRequest.newBuilder(URI.create(gateway + path))
+            .timeout(Duration.ofSeconds(60))
+            .header("Content-Type", "application/json")
+            .header("jsessionid", sid).header("token", sid)
+            .POST(HttpRequest.BodyPublishers.ofString(json))
+            .build();
+        return unwrap(http.send(req, HttpResponse.BodyHandlers.ofString()).body());
+    }
+
     private Map<String, Object> post(String sid, String path, ObjectNode body) throws Exception {
         HttpRequest req = HttpRequest.newBuilder(URI.create(gateway + path))
             .timeout(Duration.ofSeconds(60))
