@@ -21,7 +21,7 @@ import com.aec.ai.lili.RuntimeTools.ExtraSkillTool;
  *
  * <p>安全三闸门：
  * <ol>
- *   <li>连接层：专用只读 DB 账号（GRANT SELECT），见 deploy/aec-p0/mysql-init/20-mcp-readonly.sql；</li>
+ *   <li>连接层：专用只读 DB 账号（GRANT SELECT），见 deploy/aec-p0/mysql-init/25-mcp-readonly.sql；</li>
  *   <li>语句层：{@link #guardReadOnly(String)} 只允许单条 SELECT/SHOW/DESCRIBE/EXPLAIN，
  *       拒绝多语句、写关键字、危险函数与注释绕过；</li>
  *   <li>结果层：强制 200 行上限，会话级 SET TRANSACTION READ ONLY。</li>
