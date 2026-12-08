@@ -33,6 +33,7 @@ import com.aec.ai.lili.StoreCommerceTools;
 import com.aec.ai.lili.StoreDataTools;
 import com.aec.ai.lili.StoreRestockTools;
 import com.aec.ai.lili.StoreAdsTools;
+import com.aec.ai.lili.MetaStoreTools;
 
 /**
  * Lili MCP 的 HTTP 挂载点（AEC 迁移补齐）。
@@ -89,6 +90,9 @@ public class LiliMcpController {
             options.extraSkillTools.addAll(ads.extraSkillTools());
             StoreRestockTools restock = new StoreRestockTools(bizJdbcTemplate, erpGroupId);
             options.extraSkillTools.addAll(restock.extraSkillTools());
+            // meta_list_stores：列出已连接店铺与 store_scope，查 biz 授权表（与远端 transport 端点口径不重叠）。
+            MetaStoreTools metaStores = new MetaStoreTools(bizJdbcTemplate);
+            options.extraSkillTools.addAll(metaStores.extraSkillTools());
         }
         // P2 商品/订单/财务：复用 ERP transport（服务端注入 groupid），不依赖 biz 连接。
         StoreCommerceTools commerce = new StoreCommerceTools(transport, erpGroupId);
