@@ -46,6 +46,7 @@ public class TkEntityNameInitConfig implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        System.err.println("[TKCFG-DIAG] ===== run() ENTERED =====");
         Config config = new Config();
 
         // 1) 注册 JPA @Table 实体表名/字段映射
@@ -107,12 +108,13 @@ public class TkEntityNameInitConfig implements ApplicationRunner {
                     // 单个 DAO 注册失败不影响其余
                 }
             }
-            log.info("[adv-batch] MapperHelper 已注册 DAO 接口数={}", daoCount);
+            System.err.println("[TKCFG-DIAG] run() reached, registered DAO count=" + daoCount);
 
             mapperHelper.processConfiguration(sqlSessionFactory.getConfiguration());
-            log.info("[adv-batch] MapperHelper.SqlProvider 处理完成");
+            System.err.println("[TKCFG-DIAG] processConfiguration done OK");
         } catch (Throwable t) {
-            log.error("[adv-batch] MapperHelper.SqlProvider 处理失败，降级为原生行为；Example 查询可能受影响", t);
+            System.err.println("[TKCFG-DIAG] EXCEPTION in MapperHelper block:");
+            t.printStackTrace(System.err);
         }
     }
 }
