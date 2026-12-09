@@ -1,8 +1,8 @@
-# AEC ERP — AI 长期执行规范（v3.3，2026-12-09 修订，脱敏版）
+# AEC ERP — AI 长期执行规范（v3.4，2026-12-09 修订，脱敏版）
 > 说明：本文件为脱敏版，密钥已替换为占位符；含真实凭据的明文版仅保存在本地，不进入远端仓库。
 
 
-> 本次修订（v3.3）：新增两条红线/铁律——(1) 框架主版本升级必须同步核对 ORM/通用 Mapper 主版本兼容（Boot3 只认 jakarta，tk.mybatis 4.0.2 读 javax 导致广告数据 12-03 停更，根治为升级 mapper 5.0.2 + tk 原生 @MapperScan）；(2) 数据新鲜度验收必须查库时间推进，不能只看接口 200。v3.2 修订（统一部署链路为预构建发布包、服务器零编译）保留。
+> 本次修订（v3.4）：新增红线——通用 Mapper 批量写入 XML 禁用 `REPLACE INTO ... ON DUPLICATE KEY UPDATE` 混用（MySQL 二者互斥，必抛 BadSqlGrammarException）；fa6910d9(12-06) 把 27 个 mapper 的 `INSERT INTO` 误改为 `replace into`，导致广告报表自 12-02 起全部入库失败、汇总/明细表停更，且 `treatReport` catch 吞异常仍标 success 造成"假成功"。根治为改回 `INSERT INTO ... ON DUPLICATE KEY UPDATE`。v3.3（ORM 主版本兼容红线 + 数据新鲜度验收铁律）、v3.2（预构建发布包、服务器零编译）保留。
 
 部署前必须先获取 github 远端最新代码合并到本地沙箱后先 commit 和 push。所有编译（JDK17 mvn clean package + 前端 vite build）都在本地沙箱 / CI 侧完成，产出 `cloud-prebuilt` 发布包；生产服务器**只接收发布包、禁止任何编译**（不跑 mvn/npm/pnpm/vite）。部署走 `scripts/build-release.sh`（本地预构建）→ 传包 → `deploy/aec-p0/deploy-release.sh`（服务器接收）。不走 github 的 ci 自动部署。
 
@@ -50,6 +50,8 @@
 1. 部署前必须先获取远端最新代码，合并并保留双方修改，再推送、部署。
 2. 不能把本地测试通过等同于生产验收通过，必须部署完前端可查可复现。
 3. **框架主版本升级（如 Boot2→Boot3、javax→jakarta）必须同步核对所有 ORM/通用 Mapper 依赖的主版本兼容性。** Boot3 只认 jakarta.persistence；tk.mybatis 4.0.2 / mapper-spring-boot-starter 2.0.3 只读 javax.persistence，升级后实体 @Table/@Column 读不到，会按类名/属性名推导错表名列名（如 amz_adv_request、treatstatus），selectByExample 静默失败、数据停更。广告链路 2026-12-03 停更即此因，根治为升级 mapper 到 5.0.2（内部改 jakarta、基于 Boot3.3）并改用 tk 原生 `@MapperScan`（`tk.mybatis.spring.annotation.MapperScan`）。**禁止用兼容视图/手写 XML 逐个绕行**——治标且会遗漏。验证 ORM 问题必须看服务 stderr（systemd `StandardError` 指向的版本目录 `*.err.log`），不能只看接口 200。
+4. **通用 Mapper 批量写入 XML 严禁 `REPLACE INTO ... ON DUPLICATE KEY UPDATE` 混用。** MySQL 中 `REPLACE INTO`（先删后插）与 `ON DUPLICATE KEY UPDATE`（冲突更新）互斥，拼在一起必抛 `BadSqlGrammarException`（报 `near 'ON DUPLICATE KEY UPDATE ...'`）。唯一正确写法是 `INSERT INTO ... VALUES (...) ON DUPLICATE KEY UPDATE ...`。fa6910d9(2026-12-06) 曾把 27 个 mapper 的 `INSERT INTO` 批量误改为 `replace into`，导致广告报表（sp/sd/hsa 各维度 rpt2 表）自 12-02 起全部入库失败，`t_amz_advert_report_summary` 日/周/月汇总停更。**批量替换 SQL 关键字后必须逐块校验语法互斥性**，并检查 `*.err.log` 有无 `BadSqlGrammarException`。另：`treatReport` 里 catch 后仅 `printStackTrace()` 仍返回 success 是"假成功"反模式——下载状态标记 success 不等于数据入库，验收必须回到第零章第 8 条"查库时间推进"。
+5. **广告报表数据链路分层与验证入口**：请求表 `t_amz_adv_report_request`（status PENDING→COMPLETED、treat_status）→ READ 下载解析写入维度原始表 `t_amz_adv_rpt2_*`（sp/sd/hsa）→ `refreshSDByDay`/`refreshSPByDay` 聚合到 `t_amz_advert_report_summary`（日明细/汇总）→ `refreshSummary` 生成 `_week`/`_month`。验收须逐层查 `MAX(bydate)`：`t_amz_advert_report`（无写入调用点，历史恒 0 行，是废弃表，不要用它做验收）；前端产品明细实际读 `t_amz_advert_report_summary` 与 `findProductSaleOrder`（查 rpt2 原始表）。补数：修好入库后对 `fileSize>22` 且 COMPLETED 的历史请求逐条 `readReportById?id=<reportId>` 重下（location 为 1 小时签名 URL，过期需重新 `requestReport` 生成新鲜报告），再 `refreshSummaryAll` 聚合。
 
 ## 四、改进落位规则
 
