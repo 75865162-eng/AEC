@@ -46,7 +46,6 @@ public class TkEntityNameInitConfig implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        System.err.println("[TKCFG-DIAG] ===== run() ENTERED =====");
         Config config = new Config();
 
         // 1) 注册 JPA @Table 实体表名/字段映射
@@ -79,10 +78,15 @@ public class TkEntityNameInitConfig implements ApplicationRunner {
         try {
             MapperHelper mapperHelper = new MapperHelper();
             mapperHelper.setConfig(config);
+            // 注意(5.0.2)：不要 registerMapper(ExampleProvider.class)！
+            // ExampleProvider 是 provider 实现而非 Mapper 接口，5.0.2 下
+            // registerMapper()→fromMapperClasses() 会抛
+            //   "EmptyProvider中缺少selectByExample方法"，导致 runner 失败、服务启动即退出。
+            // 通用方法模板由 registerMapper(Mapper.class)/BaseMapper.class 解析其
+            // @SelectProvider(type=ExampleProvider.class) 注解自动生成，无需单独注册 provider。
             mapperHelper.registerMapper(Mapper.class);
             mapperHelper.registerMapper(MySqlMapper.class);
             mapperHelper.registerMapper(BaseMapper.class);
-            mapperHelper.registerMapper(ExampleProvider.class);
 
             // 2a) 注册所有实际的 DAO 接口。isMapperMethod() 通过 MsUtil.getMapperClass(msId)
             //     取到 DAO 接口后要求 hasRegisterMapper(DAO) 为 true 才会替换其 SqlSource；
@@ -108,13 +112,12 @@ public class TkEntityNameInitConfig implements ApplicationRunner {
                     // 单个 DAO 注册失败不影响其余
                 }
             }
-            System.err.println("[TKCFG-DIAG] run() reached, registered DAO count=" + daoCount);
+            log.info("[adv-batch] MapperHelper 已注册 DAO 接口数={}", daoCount);
 
             mapperHelper.processConfiguration(sqlSessionFactory.getConfiguration());
-            System.err.println("[TKCFG-DIAG] processConfiguration done OK");
+            log.info("[adv-batch] MapperHelper.SqlProvider 处理完成，Example 查询已使用携带 MapperHelper 的实例");
         } catch (Throwable t) {
-            System.err.println("[TKCFG-DIAG] EXCEPTION in MapperHelper block:");
-            t.printStackTrace(System.err);
+            log.error("[adv-batch] MapperHelper.SqlProvider 处理失败，降级为原生行为；Example 查询可能受影响", t);
         }
     }
 }
