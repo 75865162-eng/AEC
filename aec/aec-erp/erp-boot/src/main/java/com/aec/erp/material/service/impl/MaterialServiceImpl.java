@@ -663,6 +663,7 @@ public class MaterialServiceImpl extends  ServiceImpl<MaterialMapper,Material> i
 			material.setIssfg("0");
 		}
 		material.setRemark(materialvo.getRemark());
+		material.setWorkbookDetail(materialvo.getWorkbookDetail());
 		material.setColor(null);
 		material.setMtype(materialvo.getMtype()==null?0:materialvo.getMtype());
 		material.setDeliveryCycle(materialvo.getDeliveryCycle());

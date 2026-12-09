@@ -21405,6 +21405,7 @@ CREATE TABLE IF NOT EXISTS `t_erp_material` (
   `assembly_time` int DEFAULT NULL COMMENT '组装时间',
   `isDelete` bit(1) DEFAULT NULL,
   `mtype` int DEFAULT '0',
+  `workbook_detail` longtext COMMENT '商品详情工作簿JSON(利润试算/竞品/供应商/改进点与淡旺季/关键词)',
   PRIMARY KEY (`id`),
   UNIQUE KEY `skurepeat` (`sku`,`shopid`),
   KEY `shop_delete_sku_color` (`shopid`,`isDelete`,`mtype`,`issfg`),

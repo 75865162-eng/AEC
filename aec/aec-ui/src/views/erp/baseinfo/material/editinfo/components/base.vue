@@ -112,6 +112,10 @@
 	<el-form-item label="备注">
 		<el-input v-model="dataForms.remark" maxlength="2000" placeholder="产品备注" show-word-limit type="textarea" />
 	</el-form-item>
+
+	<!-- 商品详情工作簿：利润试算/竞品分析/供应商报价/产品改进点与淡旺季/关键词 -->
+	<WorkbookDetail :dataForms="dataForms" />
+
 	<UploadDialog ref="attachmentUploadRef" @change="handleAttachmentChange" type="material" :file-type="[]"></UploadDialog>
 
 </template>
@@ -132,6 +136,7 @@
   import $require from '@/utils/system/require.js';
 	import {CheckInputFloat,CheckInputInt,spaceCharInput} from '@/utils/index.js';
 	import UploadDialog from "@/components/FileUpload/UploadDialog.vue";
+	import WorkbookDetail from "./workbook-detail.vue";
 	let headers=ref({"Content-Type": "multipart/form-data" });
 		let tagsRef=ref();
 		let attachmentUploadRef=ref();

@@ -205,7 +205,11 @@ public class MaterialVO  extends ErpBaseEntity{
     @ApiModelProperty(value = "是否辅料")
     @TableField(value = "mtype")
     private Integer mtype;
-    
+
+    @ApiModelProperty(value = "商品详情工作簿JSON(利润试算/竞品/供应商/改进点与淡旺季/关键词)")
+    @TableField(value = "workbook_detail")
+    private String workbookDetail;
+
     @ApiModelProperty(value = "店铺ID")
     @TableField(value = "groupid")
     private String groupid;

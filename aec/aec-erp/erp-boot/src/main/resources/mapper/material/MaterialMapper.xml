@@ -676,7 +676,7 @@
 	     m.purchaseUrl, m.remark,m.categoryid,m.issfg,m.color,m.owner,m.operator,m.opttime,m.price,
 	     m.createdate, m.creator,m.isSmlAndLight,m.assembly_time,m.isDelete,m.effectivedate,m.image imageid,
 	     m.price_ship_wavg priceShipWavg,m.price_wavg priceWavg,m.specification,m.addfee,mc.unit,m.is_ass_price isAssPrice,m.groupid,
-	     gp.name groupname
+	     m.workbook_detail workbookDetail, gp.name groupname
 		from t_erp_material m
 		left join t_erp_material_custom mc on mc.materialid=m.id
 		left join t_erp_material_category g on g.id=m.categoryid
