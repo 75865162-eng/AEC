@@ -12,6 +12,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
 
 import tk.mybatis.mapper.entity.Config;
+import tk.mybatis.mapper.entity.EntityColumn;
+import tk.mybatis.mapper.entity.EntityTable;
 import tk.mybatis.mapper.mapperhelper.EntityHelper;
 
 /**
@@ -43,6 +45,19 @@ public class TkEntityNameInitConfig implements ApplicationRunner {
             try {
                 Class<?> clazz = Class.forName(def.getBeanClassName());
                 EntityHelper.initEntityNameMap(clazz, config);
+                // batch 实体主键为 BIGINT AUTO_INCREMENT（@Id 无 @GeneratedValue）。
+                // 5.0.2 默认 Config 解析出的 @Id identity=false，insert 后不回填主键，
+                // 导致 createTask 的 task.getId() 为 null，进而 file/item 的 task_id 为空、
+                // insertSelective 漏列并报 "Field 'task_id' doesn't have a default value"。
+                // 对 batch.pojo 实体显式标记 identity=true，恢复自增主键回填。
+                if (clazz.getName().startsWith("com.aec.amazon.adv.batch.pojo.")) {
+                    EntityTable et = EntityHelper.getEntityTable(clazz);
+                    if (et != null && et.getEntityClassPKColumns() != null) {
+                        for (EntityColumn col : et.getEntityClassPKColumns()) {
+                            col.setIdentity(true);
+                        }
+                    }
+                }
             } catch (Throwable ignore) {
                 // 单个实体解析失败不影响其余实体，保持服务可用
             }
