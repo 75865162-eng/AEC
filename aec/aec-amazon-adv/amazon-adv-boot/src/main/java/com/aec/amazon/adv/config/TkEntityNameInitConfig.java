@@ -4,6 +4,8 @@ import java.util.Set;
 
 import jakarta.persistence.Table;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.boot.ApplicationArguments;
@@ -37,6 +39,8 @@ import tk.mybatis.mapper.provider.ExampleProvider;
 @Configuration
 public class TkEntityNameInitConfig implements ApplicationRunner {
 
+    private static final Logger log = LoggerFactory.getLogger(TkEntityNameInitConfig.class);
+
     @Autowired
     private org.apache.ibatis.session.SqlSessionFactory sqlSessionFactory;
 
@@ -68,12 +72,19 @@ public class TkEntityNameInitConfig implements ApplicationRunner {
         }
 
         // 2) 用 MapperHelper 处理通用 Mapper 的 SqlProvider（修复 ExampleProvider 无参构造异常）
-        MapperHelper mapperHelper = new MapperHelper();
-        mapperHelper.setConfig(config);
-        mapperHelper.registerMapper(Mapper.class);
-        mapperHelper.registerMapper(MySqlMapper.class);
-        mapperHelper.registerMapper(BaseMapper.class);
-        mapperHelper.registerMapper(ExampleProvider.class);
-        mapperHelper.processConfiguration(sqlSessionFactory.getConfiguration());
+        //    此处理失败不能影响服务启动：5.0.2 在手动 MapperScan 场景下处理 MappedStatement
+        //    时可能抛异常，若任其抛出会触发 ApplicationFailedEvent 导致服务启动即退出。
+        //    这里降级为 ERROR + 堆栈，保留服务可用并暴露真实异常。
+        try {
+            MapperHelper mapperHelper = new MapperHelper();
+            mapperHelper.setConfig(config);
+            mapperHelper.registerMapper(Mapper.class);
+            mapperHelper.registerMapper(MySqlMapper.class);
+            mapperHelper.registerMapper(BaseMapper.class);
+            mapperHelper.registerMapper(ExampleProvider.class);
+            mapperHelper.processConfiguration(sqlSessionFactory.getConfiguration());
+        } catch (Throwable t) {
+            log.error("[adv-batch] MapperHelper.SqlProvider 处理失败，降级为原生行为；Example 查询可能受影响", t);
+        }
     }
 }
