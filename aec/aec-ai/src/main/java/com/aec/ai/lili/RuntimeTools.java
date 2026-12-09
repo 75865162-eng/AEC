@@ -256,7 +256,7 @@ public final class RuntimeTools {
         Object result;
         if ("skills".equals(tool.provider)) {
             boolean meta = SkillMeta.SKILL_META_TOOLS.stream().anyMatch(t -> t.name.equals(name));
-            if (meta) return SkillMeta.callSkillMeta(name, args, false);
+            if (meta) return SkillMeta.callSkillMeta(name, args, true);
             ExtraSkillTool extra = options.extraSkillTools.stream().filter(e -> e.definition.name.equals(name)).findFirst().orElse(null);
             if (extra != null) {
                 try { return extra.dispatch.execute(name, args); }

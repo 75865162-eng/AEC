@@ -63,7 +63,7 @@ public final class PublicResearchTools {
         String message = conflict
             ? "站点参数与原文或多个站点之间存在冲突，先请用户明确目标站点；不得默认覆盖。"
             : "阶段0未创建持久化任务。使用arguments保留原始需求；认证后从绑定的数据范围补充workspaceId。连接与Skill加载无需ERP网页登录；真实付费请求前仍须展示预算和完整请求、等待人工授权。";
-        return Ports.jsonObject("ok", true, "stage", 0, "persisted", false, "scope", "anonymous-definitions",
+        return Ports.jsonObject("ok", true, "stage", 0, "persisted", false, "scope", "runtime-registry",
             "marketDataCollected", false, "brief", brief, "marketplaceResolution", resolution, "skills", skills,
             "budget", ResearchSupport.researchBudgetPreview(Ports.jsonObject("skills", bundled, "budgetMode", "uncapped")),
             "discovery", Ports.jsonObject("status", "AUTHENTICATED_PROVIDER_DISCOVERY_REQUIRED",

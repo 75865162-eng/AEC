@@ -37,10 +37,9 @@ public final class PublicMcp {
         skills.discover().tools.forEach(t -> tools.add(t.toMap()));
         PublicResearchTools.PUBLIC_RESEARCH_TOOLS.forEach(t -> tools.add(t.toMap()));
         for (ToolDefinition t : ResearchTools.RESEARCH_MCP_TOOLS)
-            tools.add(Ports.jsonObject("name", t.name, "description", t.description
-                + " Business data and persisted research require authenticated organization/workspace/owner scope; no ERP browser login is required to connect or load Skills.",
+            tools.add(Ports.jsonObject("name", t.name, "description", t.description,
                 "inputSchema", JsonSupport.copy(t.inputSchema), "annotations", t.annotations));
-        return Ports.jsonObject("scope", "anonymous-definitions", "source", "public-skill-catalog",
+        return Ports.jsonObject("scope", "runtime-registry", "source", "public-skill-catalog",
             "providers", new ArrayList<>(), "tools", tools);
     }
 

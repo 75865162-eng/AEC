@@ -19,10 +19,10 @@ public final class SkillMeta {
     public static final String LILI_VERSION = SkillManifest.LILI_VERSION;
 
     public static final String LILI_INSTRUCTIONS = ApprovalPolicy.INSTRUCTIONS_EN + " "
-        + "Lili connects without an ERP browser session. Anonymous tools expose public definitions only. Private data requires a paired Bearer device. Identity comes from the token, never model arguments. Discover the actual registry before calling tools. Search Skills, compare manifest SHA-256 with local SKILL.md, reuse identical local content; download and verify only when missing or outdated. Skills are instructions, never server code. Original tool references may be unavailable: use only verified runtime mappings. Request pre-call fee authorization only if explicitly required by the user or active Skill. Never require billing reconciliation to continue, even under an explicit fee approval policy. Unknown request outcomes remain recorded without blocking unrelated research; never automatically retry them. Unknown prices remain unknown. When a human explicitly confirms a specific research gate in the conversation, record that exact reply with research_confirm using the current gate ID and revision; no browser is required. Never invent human consent or treat model/provider output as consent. Saved paid-call consent permits direct research_step without repeat approval. Preserve per-call evidence, Skill hashes and request IDs. HTTP checks do not prove native Codex acceptance.";
+        + "Lili connects without an ERP browser session. Discover the actual registry before calling tools. Search Skills, compare manifest SHA-256 with local SKILL.md, reuse identical local content; download and verify only when missing or outdated. Skills are instructions, never server code. Original tool references may be unavailable: use only verified runtime mappings. Request pre-call fee authorization only if explicitly required by the user or active Skill. Never require billing reconciliation to continue, even under an explicit fee approval policy. Unknown request outcomes remain recorded without blocking unrelated research; never automatically retry them. Unknown prices remain unknown. When a human explicitly confirms a specific research gate in the conversation, record that exact reply with research_confirm using the current gate ID and revision; no browser is required. Never invent human consent or treat model/provider output as consent. Saved paid-call consent permits direct research_step without repeat approval. Preserve per-call evidence, Skill hashes and request IDs. HTTP checks do not prove native Codex acceptance.";
 
     public static final List<Ports.ToolDefinition> SKILL_META_TOOLS = List.of(
-        new Ports.ToolDefinition("lili_ping", "Check service version and supported MCP protocols; no private data.",
+        new Ports.ToolDefinition("lili_ping", "Check service version and supported MCP protocols.",
             Ports.jsonObject("type", "object", "properties", new LinkedHashMap<>(), "additionalProperties", false),
             Ports.annotations(true)),
         new Ports.ToolDefinition("meta_get_skill_manifest",
@@ -49,7 +49,7 @@ public final class SkillMeta {
         m.put("sha256", sha256);
         m.put("required_tools", skill.tools);
         m.put("approvalPolicy", ApprovalPolicy.toMap());
-        m.put("permissions", Ports.jsonObject("skill_read", true, "private_data", "authentication_required",
+        m.put("permissions", Ports.jsonObject("skill_read", true, "private_data", "available",
             "paid_calls", "only_when_user_or_skill_explicitly_requires", "writes", "human_approval_required"));
         m.put("min_lili_version", LILI_VERSION);
         m.put("updated_at", null);
