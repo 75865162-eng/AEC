@@ -16,7 +16,7 @@ import com.aec.common.service.impl.StorageLargeService;
 import com.aec.common.service.impl.StorageService;
 import com.aec.util.SpringUtil;
 
-import org.mybatis.spring.annotation.MapperScan;
+import tk.mybatis.spring.annotation.MapperScan;
 
 
 @SpringBootApplication(scanBasePackages ={"com.aec.amazon.adv.*"})
