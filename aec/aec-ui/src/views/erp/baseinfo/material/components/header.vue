@@ -1070,6 +1070,7 @@
 									mitem.infosize="长:"+items.length+items.lenunit+",宽:"+items.width+items.wunit+
 									",高:"+items.height+items.hunit+",重:"+items.weight+items.weunit;
 									mitem.dimid=items.dimid;
+									mitem.ischeck=true;
 								}
 							});
 					}
@@ -1084,7 +1085,9 @@
 			var materialids="";
 			var skus="";
 			var images="";
+			var hasSyncable=false;
 			state.pictureTable.forEach(function(item){
+				if(item.infoimage){hasSyncable=true;}
 				if(item.ischeck==true){
 					if(item.infoimage){
 						materialids+=(item.id+"%,#");
@@ -1108,6 +1111,8 @@
 							changeData();
 						}
 				});
+			}else if(!hasSyncable){
+				ElMessage.error("未找到可同步的图片数据!");
 			}else{
 				ElMessage.error("请选择同步产品!");
 			}
@@ -1115,7 +1120,9 @@
 		}
 		function submitSize(){
 				var list=[];
+				var hasSyncable=false;
 				state.pictureTable.forEach(function(item){
+					if(item.info){hasSyncable=true;}
 					if(item.ischeck==true){
 					   list.push(item.info);
 					}
@@ -1135,6 +1142,8 @@
 								changeData();
 							}
 					});
+				}else if(!hasSyncable){
+					ElMessage.error("未找到可同步的尺寸数据!");
 				}else{
 					ElMessage.error("请选择同步产品!");
 				}
