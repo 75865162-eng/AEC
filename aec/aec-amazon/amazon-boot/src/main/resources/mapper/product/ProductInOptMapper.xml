@@ -411,6 +411,6 @@
 		JOIN db_erp.t_erp_material m ON m.sku = i.asin AND m.isDelete = 0 AND m.shopid = a.shop_id
 		WHERE i.invalid = 0 AND i.isparent = 0 AND i.sku NOT LIKE 'amzn.%'
 		  AND (o.msku IS NULL OR o.msku = '')
-		ON DUPLICATE KEY UPDATE msku = IF(msku IS NULL OR msku = '', VALUES(msku), msku)
+		ON DUPLICATE KEY UPDATE msku = VALUES(msku), lastupdate = NOW()
 	</update>
 </mapper>
