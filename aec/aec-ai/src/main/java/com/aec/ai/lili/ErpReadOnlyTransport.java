@@ -283,6 +283,35 @@ public final class ErpReadOnlyTransport implements McpTransport {
      * 普通只读工具不得调用；调用方必须先完成跨租户校验与确认短语校验。
      * body 可为 Map/List/ObjectNode，统一序列化为 JSON。
      */
+    /**
+     * 只读转发：按真实 keywordId 读取 Amazon 官方建议竞价（Suggested Bids）。
+     * 端点路径与参数名硬编码在服务端，不接受调用方传入路径；仅 ads_get_bid_recommendations 使用。
+     * 这是一次真实外呼（AEC/amazon-adv → Amazon Ads API）；失败返回结构化错误，不造数据、不抛凭证。
+     */
+    public Map<String, Object> getKeywordSuggestedBid(String profileid, String keywordId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (profileid == null || !profileid.matches("\\d+")
+            || keywordId == null || !keywordId.matches("\\d+")) {
+            out.put("ok", false);
+            out.put("error", "invalid_id");
+            return out;
+        }
+        try {
+            String sid = ensureToken();
+            Map<String, Object> result = get(sid,
+                "/amazonadv/api/v1/advKeywordManager/getKeywordSuggestBid",
+                "profileid=" + enc(profileid) + "&id=" + enc(keywordId));
+            out.putAll(result);
+            out.put("source", "aec-live-amazon-ads-api");
+            return out;
+        } catch (Exception e) {
+            out.put("ok", false);
+            out.put("error", "BID_RECOMMENDATION_FETCH_FAILED");
+            out.put("message", e.getMessage() == null ? "FETCH_FAILED" : e.getMessage());
+            return out;
+        }
+    }
+
     public Map<String, Object> callWrite(String path, Object body) throws Exception {
         String sid = ensureToken();
         String json = mapper.writeValueAsString(body == null ? mapper.createObjectNode() : body);
