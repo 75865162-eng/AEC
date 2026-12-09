@@ -56,6 +56,9 @@ function getWisePriceList(data){
 function findSKUImageForProduct(data){
 	return request.post('/amazon/api/v1/report/product/productInOpt/findSKUImageForProduct',data);
 }
+function pairByAsin(data){
+	return request.post('/amazon/api/v1/report/product/productInOpt/pairByAsin',data);
+}
 function copyImageForProduct(data){
 	return request.get('/erp/api/v1/material/copyImageForProduct',{params:data});
 }
@@ -210,7 +213,7 @@ export default{
 	deleteData,uploadBaseInfoFile,
 	downloadMaterialList,uploadSupplierFile,
 	uploadConsumableFile,uploadCustomsFile,
-	uploadAssemblyFile,findSKUImageForProduct,
+	uploadAssemblyFile,findSKUImageForProduct,pairByAsin,
 	copyImageForProduct,copyDimsForProduct,
 	recoverData,downExcelRecords,getOwnerList,consumableList,
 	consumableSafetyStockSave,consumableSafetyStockShow,

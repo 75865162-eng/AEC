@@ -1085,6 +1085,7 @@
 			var materialids="";
 			var skus="";
 			var images="";
+			var pairSkus=[];
 			var hasSyncable=false;
 			state.pictureTable.forEach(function(item){
 				if(item.infoimage){hasSyncable=true;}
@@ -1093,24 +1094,33 @@
 						materialids+=(item.id+"%,#");
 						skus+=(item.sku+"%,#");
 						images+=(item.infoimage+"%,#");
+						pairSkus.push(item.sku);
 					}
 				}
 			});
 			if(materialids!="" && skus!="" && images!=""){
-				materialApi.copyImageForProduct({"sku":skus,"materialid":materialids,"image":images}).then((res)=>{
-					    var data=res.data;
-						if(data && data.length > 0){
-							var msg = "";
-							for(var i = 0; i < data.length; i++){
-								msg += data[i].sku + ";";
+				// 同步即配对：按选中物料SKU(=ASIN)写 msku 配对（仅补空、幂等），失败不阻断图片同步
+				var doCopy=function(){
+					materialApi.copyImageForProduct({"sku":skus,"materialid":materialids,"image":images}).then((res)=>{
+						    var data=res.data;
+							if(data && data.length > 0){
+								var msg = "";
+								for(var i = 0; i < data.length; i++){
+									msg += data[i].sku + ";";
+								}
+								ElMessage.error(msg + ":同步失败!");
+							}else{
+								ElMessage.success( "同步成功!");
+								state.pictureDialog=false;
+								changeData();
 							}
-							ElMessage.error(msg + ":同步失败!");
-						}else{
-							ElMessage.success( "同步成功!");
-							state.pictureDialog=false;
-							changeData();
-						}
-				});
+					});
+				};
+				if(pairSkus.length>0){
+					materialApi.pairByAsin(pairSkus).then(doCopy).catch(doCopy);
+				}else{
+					doCopy();
+				}
 			}else if(!hasSyncable){
 				ElMessage.error("未找到可同步的图片数据!");
 			}else{

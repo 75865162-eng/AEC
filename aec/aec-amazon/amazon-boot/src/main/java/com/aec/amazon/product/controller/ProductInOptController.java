@@ -478,6 +478,13 @@ public class ProductInOptController {
 		return Result.success(result);
 	}
     
+	@PostMapping("/pairByAsin")
+	public Result<Integer> pairByAsinAction(@RequestBody List<String> skulist) {
+		UserInfo user = UserInfoContext.get();
+		int pairs = iProductInOptService.pairByAsinList(skulist, user.getCompanyid());
+		return Result.success(pairs);
+	}
+
     @GetMapping("/syncProductList")
 	public Result<?> syncProductList() {
 		UserInfo user = UserInfoContext.get();

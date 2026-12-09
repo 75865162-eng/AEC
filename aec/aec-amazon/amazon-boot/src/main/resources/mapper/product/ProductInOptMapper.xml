@@ -355,9 +355,9 @@
 		group by concat( year(v.byday) ,'-' ,month(v.byday))
   </select>
   
-  <select id="findSKUImageForProduct" resultType="java.util.Map" parameterType="java.util.Map">
+	<select id="findSKUImageForProduct" resultType="java.util.Map" parameterType="java.util.Map">
 
-			select ifnull(opt.msku,info.sku) materialSKU,
+			select ifnull(opt.msku,info.asin) materialSKU,
 			       max(info.sku) infoSKU,
 				   max(info.image) imageid,
 				  max(info.name) infoName,
@@ -377,13 +377,13 @@
 			left join t_amazon_auth auth on auth.id=info.amazonauthid
 			where auth.shop_id = #{maps.shopid,jdbcType=CHAR}
 			<if test="maps.param != null and maps.param.size>0 ">
-				and ifnull(opt.msku,info.sku) in
+				and info.asin in
 				<foreach collection="maps.param" item="adv" index="index"
 					open="(" close=")" separator=",">
 					#{adv,jdbcType=CHAR}
 				</foreach>
 			</if>
-			group by ifnull(opt.msku,info.sku)
+			group by ifnull(opt.msku,info.asin)
 	</select>
 	
 	<select id="syncProductList">
@@ -410,6 +410,23 @@
 		JOIN db_amazon.t_amazon_auth a ON a.id = i.amazonAuthId
 		JOIN db_erp.t_erp_material m ON m.sku = i.asin AND m.isDelete = 0 AND m.shopid = a.shop_id
 		WHERE i.invalid = 0 AND i.isparent = 0 AND i.sku NOT LIKE 'amzn.%'
+		  AND (o.msku IS NULL OR o.msku = '')
+		ON DUPLICATE KEY UPDATE msku = VALUES(msku), lastupdate = NOW()
+	</update>
+
+	<!-- 同步图片时按选中的物料SKU(=ASIN)写配对：仅补未配对、幂等，限定同店 -->
+	<update id="pairByAsinList">
+		INSERT INTO db_amazon.t_product_in_opt (pid, msku, disable, lastupdate)
+		SELECT i.id, i.asin, 0, NOW()
+		FROM db_amazon.t_product_info i
+		LEFT JOIN db_amazon.t_product_in_opt o ON o.pid = i.id
+		JOIN db_amazon.t_amazon_auth a ON a.id = i.amazonAuthId
+		WHERE i.invalid = 0 AND i.isparent = 0 AND i.sku NOT LIKE 'amzn.%'
+		  AND a.shop_id = #{shopid,jdbcType=CHAR}
+		  AND i.asin IN
+		  <foreach collection="skus" item="sku" open="(" close=")" separator=",">
+			#{sku,jdbcType=CHAR}
+		  </foreach>
 		  AND (o.msku IS NULL OR o.msku = '')
 		ON DUPLICATE KEY UPDATE msku = VALUES(msku), lastupdate = NOW()
 	</update>

@@ -749,6 +749,16 @@ public class ProductInOptServiceImpl extends ServiceImpl<ProductInOptMapper, Pro
 		log.info("[msku-autopair] pairedMsku={}", pairs);
 		return stat;
 	}
+
+	@Override
+	public int pairByAsinList(List<String> skus, String shopid) {
+		if (skus == null || skus.isEmpty()) {
+			return 0;
+		}
+		int pairs = this.baseMapper.pairByAsinList(skus, shopid);
+		log.info("[msku-autopair] pairByAsinList shopid={}, skus={}, paired={}", shopid, skus.size(), pairs);
+		return pairs;
+	}
 	
 	@Override
 	public void updateOptOwner(String owner, List<String> pidlist,String ftype) {

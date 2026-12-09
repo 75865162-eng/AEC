@@ -45,4 +45,7 @@ public interface ProductInOptMapper extends BaseMapper<ProductInOpt> {
 
 	/** ASIN 自动配对：写入 msku=asin（仅补未配对的商品） */
 	int autoPairWriteMsku();
+
+	/** 同步图片时按选中的物料SKU(=ASIN)写配对（仅补未配对、限定同店） */
+	int pairByAsinList(@Param("skus") List<String> skus, @Param("shopid") String shopid);
 }

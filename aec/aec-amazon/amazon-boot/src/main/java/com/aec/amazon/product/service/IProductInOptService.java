@@ -49,6 +49,9 @@ public interface IProductInOptService extends IService<ProductInOpt> {
 	void syncProductList(String shopid);
 	/** ASIN 自动配对：写 msku=asin（仅补未配对，幂等；图片/尺寸由用户手动同步） */
 	Map<String, Object> autoPairByAsin();
+
+	/** 同步图片时按选中的物料SKU(=ASIN)写配对（仅补未配对、限定同店） */
+	int pairByAsinList(List<String> skus, String shopid);
 	void updateOptOwner(String owner, List<String> pidlist,String ftype);
 	void updateFeeRate(UserInfo user, Float fee);
 	Object selectFeeRate(UserInfo user);
