@@ -199,13 +199,18 @@ public class BatchTaskServiceImpl implements IBatchTaskService {
     /** 执行权限：从UserInfoContext取roles，含admin/adv_manager/ad_operator之一 */
     private void requireExecPermission() {
         com.aec.common.user.UserInfo user = com.aec.common.user.UserInfoContext.get();
-        List<String> roles = user == null ? null : user.getRoles();
-        if (roles == null || roles.isEmpty()) {
+        if (user == null) {
             throw new BaseException("当前账号无批量执行权限");
         }
-        for (String r : BatchConstants.EXEC_ROLES) {
-            for (String ur : roles) {
-                if (r.equalsIgnoreCase(ur)) return;
+        // 系统管理员天然具备执行权限（与 admin 模块 isadmin 判定一致：usertype=admin）
+        String usertype = user.getUsertype();
+        if (usertype != null && "admin".equalsIgnoreCase(usertype.trim())) return;
+        List<String> roles = user.getRoles();
+        if (roles != null) {
+            for (String r : BatchConstants.EXEC_ROLES) {
+                for (String ur : roles) {
+                    if (ur != null && r.equalsIgnoreCase(ur.trim())) return;
+                }
             }
         }
         throw new BaseException("当前账号无批量执行权限（需管理员或广告执行角色）");
