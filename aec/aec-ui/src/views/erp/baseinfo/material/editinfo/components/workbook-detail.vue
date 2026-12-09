@@ -259,21 +259,25 @@ function ensure(){
   if(typeof raw==='string'){ try{ raw=JSON.parse(raw) }catch(e){ raw=null } }
   const n = normalize(raw)
   props.dataForms.workbookDetail = n
-  return n
+  // 返回响应式代理（不能直接返回 n 原始对象，否则模板内修改不触发计算列重绘）
+  return props.dataForms.workbookDetail
 }
-let wb = ensure()
-watch(()=>props.dataForms.id, ()=>{ wb = ensure() })
+// 打开页面即规范化一次；切产品(id变化)再规范化
+ensure()
+watch(()=>props.dataForms.id, ()=>{ ensure() })
+// wb 始终指向响应式代理对象（每次读取都取最新），避免 let 重引用不触发模板更新
+const wb = computed(()=>props.dataForms.workbookDetail)
 
 // ---- 单位切换：把显示值换算回 cm / kg 存储 ----
 function onDim(i,field,v){
   if(v==null) return
   const factor = lengthUnit.value==='cm' ? 1 : 2.54
-  wb.pricingRows[i][field] = Number((v*factor).toFixed(4))
+  wb.value.pricingRows[i][field] = Number((v*factor).toFixed(4))
 }
 function onWeight(i,v){
   if(v==null) return
   const factor = weightUnit.value==='kg' ? 1 : 0.45359237
-  wb.pricingRows[i].actualWeightKg = Number((v*factor).toFixed(4))
+  wb.value.pricingRows[i].actualWeightKg = Number((v*factor).toFixed(4))
 }
 
 // ---- 精确利润公式（移植自参考站 calculateExcelPricing）----
@@ -304,23 +308,23 @@ function fmt(v){ return (v==null||!isFinite(v)) ? '' : (Math.round(v*100)/100).t
 function pct(v){ return (v==null||!isFinite(v)) ? '' : (v*100).toFixed(1)+'%' }
 
 // ---- 行增删复制 ----
-function addPricing(){ wb.pricingRows.push(emptyPricing()) }
-function removePricing(){ if(wb.pricingRows.length>1) wb.pricingRows.pop() }
-function copyPricing(i){ wb.pricingRows.splice(i+1,0,{...wb.pricingRows[i]}) }
-function addCompetitor(){ wb.competitors.push(emptyCompetitor()) }
-function removeCompetitor(){ if(wb.competitors.length>1) wb.competitors.pop() }
-function addSupplier(){ wb.suppliers.push(emptySupplier()) }
-function removeSupplier(){ if(wb.suppliers.length>1) wb.suppliers.pop() }
-function clearWeights(){ wb.improvement.peakSeasonWeights = Array(12).fill(10) }
+function addPricing(){ wb.value.pricingRows.push(emptyPricing()) }
+function removePricing(){ if(wb.value.pricingRows.length>1) wb.value.pricingRows.pop() }
+function copyPricing(i){ wb.value.pricingRows.splice(i+1,0,{...wb.value.pricingRows[i]}) }
+function addCompetitor(){ wb.value.competitors.push(emptyCompetitor()) }
+function removeCompetitor(){ if(wb.value.competitors.length>1) wb.value.competitors.pop() }
+function addSupplier(){ wb.value.suppliers.push(emptySupplier()) }
+function removeSupplier(){ if(wb.value.suppliers.length>1) wb.value.suppliers.pop() }
+function clearWeights(){ wb.value.improvement.peakSeasonWeights = Array(12).fill(10) }
 function showCalcTip(){ ElMessage.info('FBA配送费可手动填写；留空时不参与测算（不伪造数据）。如需精确费率请使用 FBA 费用测算工具。') }
 
-function openBulkKeyword(){ bulkKwText.value = wb.keywords.map(k=>[k.keyword,k.cpc,k.monthlySearches,k.abaRank].filter(v=>v!=null&&v!=='').join('\t')).join('\n'); bulkKwVisible.value=true }
+function openBulkKeyword(){ bulkKwText.value = wb.value.keywords.map(k=>[k.keyword,k.cpc,k.monthlySearches,k.abaRank].filter(v=>v!=null&&v!=='').join('\t')).join('\n'); bulkKwVisible.value=true }
 function applyBulkKeyword(){
   const rows = bulkKwText.value.split('\n').map(s=>s.trim()).filter(Boolean).map(line=>{
     const p = line.split(/[\t,，]/).map(s=>s.trim())
     return { keyword:p[0]||'', cpc:p[1]?Number(p[1]):null, monthlySearches:p[2]?Number(p[2]):null, abaRank:p[3]?Number(p[3]):null }
   }).filter(r=>r.keyword)
-  if(rows.length) wb.keywords = rows
+  if(rows.length) wb.value.keywords = rows
   bulkKwVisible.value=false
   ElMessage.success('已导入 '+rows.length+' 个关键词')
 }
