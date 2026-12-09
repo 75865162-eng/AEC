@@ -45,6 +45,11 @@
 							 <el-link :underline="false" href="#inv">库存信息</el-link>
 						</template>
 					</el-tab-pane>
+					<el-tab-pane label="工作簿" name="8">
+						<template #label>
+							 <el-link :underline="false" href="#workbook">工作簿</el-link>
+						</template>
+					</el-tab-pane>
 				  </el-tabs>
 			</el-col>
 			<el-col  :xl="16" :lg="21">

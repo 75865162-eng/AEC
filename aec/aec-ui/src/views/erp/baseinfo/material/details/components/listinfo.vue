@@ -48,7 +48,7 @@
 			{{baseInfo.upc}}
 		</el-descriptions-item>
 		<el-descriptions-item label="品类" :span="2">{{baseInfo.category}}</el-descriptions-item>
-	    <el-descriptions-item label="产品标签" v-if="type=='product'">
+	    <el-descriptions-item label="产品标签" v-if="type=='product'&&tagNameList&&tagNameList.length>0">
 			<el-space>
 	      <span class='tag-mr' v-if='tagNameList'  v-for='(s,index) in tagNameList' :key='index'>
 	          <el-tag  effect="plain" :title="s.name" :type="s.color">  {{s.name}}</el-tag>
@@ -61,16 +61,18 @@
 <!--    </el-descriptions-item>-->
 		<el-descriptions-item label="负责人" v-if="type=='product'" :span="2">{{baseInfo.ownername}}</el-descriptions-item>
 		<el-descriptions-item label="店铺" v-if="type=='product'" :span="2">{{baseInfo.groupname}}</el-descriptions-item>
-		<el-descriptions-item label="生效日期" v-if="type=='product'" :span="2">{{dateFormat(baseInfo.effectivedate)}}</el-descriptions-item>
+		<el-descriptions-item label="生效日期" v-if="type=='product'&&baseInfo.effectivedate" :span="2">{{dateFormat(baseInfo.effectivedate)}}</el-descriptions-item>
 		<el-descriptions-item label="创建日期" :span="2">{{dateFormat(baseInfo.createdate)}}</el-descriptions-item>
 		<el-descriptions-item label="创建人" :span="2">{{baseInfo.creator}}</el-descriptions-item>
 		<el-descriptions-item label="修改日期" :span="2">{{baseInfo.opttime}}</el-descriptions-item>
 		<el-descriptions-item label="修改人" :span="2">{{baseInfo.operator}}</el-descriptions-item>
-	    <el-descriptions-item label="备注">
+	    <el-descriptions-item label="备注" v-if="baseInfo.remarkHtml&&baseInfo.remarkHtml.trim()">
 	     <div v-html="baseInfo.remarkHtml"></div>   
 	    </el-descriptions-item>
 	  </el-descriptions>
 	 <el-divider />
+	 <!-- 商品详情工作簿：只读展示编辑页所填的区域1-5内容 -->
+	 <WorkbookView :raw="baseInfo.workbookDetail" />
 	 <div v-if="baseInfo.issfg=='2'&&parentList&&type=='product'">
 	 <h3 id="parent" class="tab-scroll">父SKU信息</h3>
 		<el-descriptions  :column="1"  size="default" >
@@ -471,6 +473,7 @@ import fbaCycleApi from '@/api/amazon/inbound/fbacycleApi.js';
 import warehouseApi from '@/api/erp/warehouse/warehouseApi.js';
 import materialApi from '@/api/erp/material/materialApi.js';
 import Template_item_edit from "@/views/finance/report/templates/components/template_item_edit.vue";
+import WorkbookView from "./workbook-view.vue";
 
 		let router = useRouter();
 		const type=router.currentRoute.value.query.type?router.currentRoute.value.query.type:"product";
