@@ -42,5 +42,7 @@ public interface ProductInOptMapper extends BaseMapper<ProductInOpt> {
 	List<Map<String, Object>> findSKUImageForProduct(@Param("maps")Map<String, Object> param);
 	
 	void syncProductList(@Param("shopid")String shopid);
-	
+
+	/** ASIN 自动配对：写入 msku=asin（仅补未配对的商品） */
+	int autoPairWriteMsku();
 }

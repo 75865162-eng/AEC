@@ -47,6 +47,8 @@ public interface IProductInOptService extends IService<ProductInOpt> {
 	List<Map<String, Object>> getMonthSumNum(Map<String,Object> param);
 	List<Map<String, Object>> findSKUImageForProduct(Map<String, Object> param);
 	void syncProductList(String shopid);
+	/** ASIN 自动配对：写 msku=asin（仅补未配对，幂等；图片/尺寸由用户手动同步） */
+	Map<String, Object> autoPairByAsin();
 	void updateOptOwner(String owner, List<String> pidlist,String ftype);
 	void updateFeeRate(UserInfo user, Float fee);
 	Object selectFeeRate(UserInfo user);

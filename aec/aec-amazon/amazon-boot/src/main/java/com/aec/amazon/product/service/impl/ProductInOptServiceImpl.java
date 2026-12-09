@@ -738,6 +738,17 @@ public class ProductInOptServiceImpl extends ServiceImpl<ProductInOptMapper, Pro
 	public void syncProductList(String shopid) {
 		this.baseMapper.syncProductList(shopid);
 	}
+
+	@Override
+	public Map<String, Object> autoPairByAsin() {
+		Map<String, Object> stat = new HashMap<String, Object>();
+		// 纯新增的 ASIN 自动配对：仅补未配对商品、幂等。
+		// 图片、尺寸均不在此处理，由用户在产品管理页面手动点「同步图片/尺寸」按钮。
+		int pairs = this.baseMapper.autoPairWriteMsku();
+		stat.put("mskuPaired", pairs);
+		log.info("[msku-autopair] pairedMsku={}", pairs);
+		return stat;
+	}
 	
 	@Override
 	public void updateOptOwner(String owner, List<String> pidlist,String ftype) {

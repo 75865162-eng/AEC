@@ -398,4 +398,19 @@
 		LEFT JOIN t_erp_material m ON m.sku=v.sku AND m.shopid=v.shop_id 
 		WHERE m.id IS null
    </select>
+
+	<!-- ============ ASIN 自动配对（新增，幂等，仅补空，不动图片/尺寸） ============ -->
+	<!-- 写入配对 msku=asin：仅补未配对商品（已手动配对一律不动）。
+	     图片、尺寸均不在本任务处理，由用户在产品管理页面手动点「同步图片/尺寸」按钮。 -->
+	<update id="autoPairWriteMsku">
+		INSERT INTO db_amazon.t_product_in_opt (pid, msku, disable, lastupdate)
+		SELECT i.id, i.asin, 0, NOW()
+		FROM db_amazon.t_product_info i
+		LEFT JOIN db_amazon.t_product_in_opt o ON o.pid = i.id
+		JOIN db_amazon.t_amazon_auth a ON a.id = i.amazonAuthId
+		JOIN db_erp.t_erp_material m ON m.sku = i.asin AND m.isDelete = 0 AND m.shopid = a.shop_id
+		WHERE i.invalid = 0 AND i.isparent = 0 AND i.sku NOT LIKE 'amzn.%'
+		  AND (o.msku IS NULL OR o.msku = '')
+		ON DUPLICATE KEY UPDATE msku = IF(msku IS NULL OR msku = '', VALUES(msku), msku)
+	</update>
 </mapper>
