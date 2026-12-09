@@ -87,7 +87,7 @@ public class LiliMcpController {
         if (bizJdbcTemplate != null) {
             StoreDataTools store = new StoreDataTools(bizJdbcTemplate, bizBlockedPrefixes);
             options.extraSkillTools.addAll(store.extraSkillTools());
-            StoreAdsTools ads = new StoreAdsTools(bizJdbcTemplate, transport);
+            StoreAdsTools ads = new StoreAdsTools(bizJdbcTemplate);
             options.extraSkillTools.addAll(ads.extraSkillTools());
             StoreRestockTools restock = new StoreRestockTools(bizJdbcTemplate, erpGroupId);
             options.extraSkillTools.addAll(restock.extraSkillTools());

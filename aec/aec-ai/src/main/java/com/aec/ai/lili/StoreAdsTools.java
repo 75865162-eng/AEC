@@ -20,10 +20,11 @@ import com.aec.ai.lili.RuntimeTools.ExtraSkillTool;
  *
  * <p>能力边界：
  * <ul>
- *   <li>7 个工具基于真实表 / 真实端点落地：ads_get_connection_status / ads_list_entities /
+ *   <li>7 个工具基于真实表落地：ads_get_connection_status / ads_list_entities /
  *       ads_get_sync_status / ads_get_data_health / ads_list_recommendations /
- *       ads_get_bid_recommendations（实时 Amazon Suggested Bids，经 ERP 只读转发）/ 
- *       ads_prepare_changes（真实校验型预览，基于已落库实体，只读不写）；</li>
+ *       ads_get_bid_recommendations（基于已落库真实报表数据 + 通用广告调节规则推导建议价，
+ *       不依赖 Amazon 官方建议接口、不实时外呼）/ ads_prepare_changes（真实校验型预览，
+ *       基于已落库实体，只读不写）；</li>
  *   <li>2 个多宝鱼工具 AEC 无对应能力（ACOS 阈值配置表 / 应用已批准建议的写闸门，
  *       后者由 StoreWriteTools 的 7 个 prepare→confirm 工具覆盖），返回结构化
  *       {@code capability_unsupported}，明确不造数据。</li>
@@ -32,7 +33,9 @@ import com.aec.ai.lili.RuntimeTools.ExtraSkillTool;
  * <p>ads_prepare_changes 为只读预览：解析 changes_json，按真实广告实体核对目标对象存在性与
  * 当前值，生成 before/after 预览与一次性 preview_id；不写库、不生成可执行 confirm_phrase
  * （避免空头承诺），真正执行须走 Seller Central 或 StoreWriteTools 的写闸门。
- * ads_get_bid_recommendations 为实时外呼，如实标注数据源，失败返回结构化错误不造数据。</p>
+ * ads_get_bid_recommendations 为只读规则推导：聚合最近 N 天真实报表（曝光/点击/花费/归因转化/销售），
+ * 按通用广告调节规则（ACOS 偏高或转化差则降价、无曝光则提价、健康则维持）给出建议价与理由；
+ * 无真实数据的条目标注 insufficient_data，绝不编造建议价，也不写回任何出价。</p>
  *
  * <p>以 ExtraSkillTool 注入现有 lili MCP，工具名保持标准名（无 provider 前缀），
  * 不改静态 ToolExecution，零回归。</p>
@@ -57,15 +60,9 @@ public final class StoreAdsTools {
     }
 
     private final JdbcTemplate jdbc;
-    private final ErpReadOnlyTransport transport;
 
     public StoreAdsTools(JdbcTemplate jdbc) {
-        this(jdbc, null);
-    }
-
-    public StoreAdsTools(JdbcTemplate jdbc, ErpReadOnlyTransport transport) {
         this.jdbc = jdbc;
-        this.transport = transport;
     }
 
     // ---------------- 工具定义（ExtraSkillTool）----------------
@@ -110,12 +107,15 @@ public final class StoreAdsTools {
             (n, a) -> listRecommendations(a)));
         // 实时竞价建议：经 ERP 只读转发调 AEC/amazon-adv 的 getKeywordSuggestBid（真实 Amazon 官方建议价）。
         out.add(tool("ads_get_bid_recommendations",
-            "Amazon SUGGESTED BIDS, LIVE from Amazon Ads API via AEC (not ACOS-derived). Pass keyword_ids "
-            + "(comma-separated real keyword ids from ads_list_entities sp_keywords) with store_scope to get "
-            + "the real suggested bid range Seller Central shows. Real external read; returns structured error "
-            + "if the upstream/auth is unavailable — never a guessed value.",
+            "READ-ONLY bid advice derived from AEC's real synced ad reports (NOT Amazon Suggested Bids, no live "
+            + "external call). Pass keyword_ids (comma-separated real keyword ids from ads_list_entities "
+            + "sp_keywords) with store_scope. Aggregates the last 30 days of real impressions/clicks/cost/"
+            + "attributed conversions+sales, and applies general ad-tuning rules: high ACOS or poor conversion "
+            + "=> lower bid, no impressions => raise bid slightly, healthy => hold. Returns current_bid, "
+            + "suggested_bid, action and reason. Items without real data are marked insufficient_data — never "
+            + "a fabricated value, and nothing is written back.",
             storeScopeSchema("keyword_ids", Ports.jsonObject("type", "string",
-                "description", "comma-separated real keyword ids to look up live suggested bids.")),
+                "description", "comma-separated real keyword ids to derive bid advice from.")),
             (n, a) -> getBidRecommendations(a)));
         out.add(tool("ads_get_settings",
             "ACOS thresholds / click-cost gates. NOT available in AEC (no such config table). Returns capability_unsupported.",
@@ -225,6 +225,10 @@ public final class StoreAdsTools {
     }
 
     /** ads_get_bid_recommendations：按真实 keywordId 查归属后，实时读取 Amazon 官方建议竞价。 */
+    /**
+     * ads_get_bid_recommendations：基于 AEC 已落库的真实报表数据 + 通用广告调节规则推导建议价。
+     * 全程只读、不实时外呼、不写回。缺数据的关键词标注 insufficient_data，绝不编造建议价。
+     */
     public Object getBidRecommendations(Map<String, Object> args) {
         Long profileId = parseLong(args == null ? null : args.get("store_scope"));
         if (profileId == null) return Ports.jsonObject("ok", false, "error", "invalid_store_scope");
@@ -232,47 +236,164 @@ public final class StoreAdsTools {
         if (idsRaw == null || idsRaw.isEmpty())
             return Ports.jsonObject("ok", false, "error", "keyword_ids_required",
                 "hint", "传入 ads_list_entities(sp_keywords) 返回的真实 keywordId（逗号分隔）。");
-        if (transport == null)
-            return Ports.jsonObject("ok", false, "error", "transport_unavailable",
-                "reason", "未配置 ERP 只读转发通道，拒绝返回猜测的建议价。");
+        if (jdbc == null)
+            return Ports.jsonObject("ok", false, "error", "datasource_unavailable",
+                "reason", "未配置只读业务库连接，无法读取真实报表数据，拒绝返回猜测的建议价。");
 
         List<Object> results = new ArrayList<>();
         List<Object> unresolved = new ArrayList<>();
-        String[] ids = idsRaw.split(",");
         int count = 0;
-        for (String raw : ids) {
+        for (String raw : idsRaw.split(",")) {
             if (count++ >= MAX_ROWS) break;
             String id = raw == null ? "" : raw.trim();
             if (id.isEmpty()) continue;
             Long keywordId;
             try { keywordId = Long.valueOf(id); }
             catch (NumberFormatException e) { unresolved.add(Ports.jsonObject("keyword_id", id, "status", "invalid_id")); continue; }
-            // 归属校验：keywordId 必须真实存在于该 profile 的已落库关键词表，防跨租户查询与造数据。
-            List<Map<String, Object>> found = normalize(jdbc == null ? new ArrayList<>()
-                : jdbc.queryForList("SELECT keywordid, keywordtext, matchtype, bid, state "
-                    + "FROM db_amazon_adv.t_amz_adv_keywords WHERE profileid = ? AND keywordid = ? LIMIT 1",
+
+            // 归属校验：keywordId 必须真实存在于该 profile 的关键词表，防跨租户查询与造数据。
+            List<Map<String, Object>> found;
+            try {
+                found = normalize(jdbc.queryForList(
+                    "SELECT keywordid, keywordtext, matchtype, bid, state "
+                        + "FROM db_amazon_adv.t_amz_adv_keywords WHERE profileid = ? AND keywordid = ? LIMIT 1",
                     profileId, keywordId));
+            } catch (Exception e) {
+                unresolved.add(Ports.jsonObject("keyword_id", id, "status", "lookup_failed",
+                    "message", e.getMessage() == null ? "LOOKUP_FAILED" : e.getMessage()));
+                continue;
+            }
             if (found.isEmpty()) {
                 unresolved.add(Ports.jsonObject("keyword_id", id, "status", "not_found_in_profile"));
                 continue;
             }
             Map<String, Object> term = found.get(0);
-            Map<String, Object> live = transport.getKeywordSuggestedBid(String.valueOf(profileId), id);
-            if (!Boolean.TRUE.equals(live.get("ok"))) {
-                unresolved.add(Ports.jsonObject("keyword_id", id, "status", "live_lookup_failed",
-                    "error", live.get("error"), "message", live.get("message")));
+
+            // 聚合最近 30 天真实报表：曝光/点击/花费来自 rpt2_sp_keywords，
+            // 归因转化/销售来自 rpt2_sp_keywords_attributed（按 keywordId + bydate 关联）。
+            double[] perf;
+            try {
+                perf = aggregateKeywordPerformance(profileId, keywordId);
+            } catch (Exception e) {
+                unresolved.add(Ports.jsonObject("keyword_id", id, "status", "performance_lookup_failed",
+                    "message", e.getMessage() == null ? "PERF_LOOKUP_FAILED" : e.getMessage()));
                 continue;
             }
-            results.add(Ports.jsonObject("keyword_id", keywordId,
-                "keyword_text", term.get("keywordtext"), "match_type", term.get("matchtype"),
-                "current_bid", term.get("bid"), "state", term.get("state"),
-                "suggested_bid", live.get("data"), "source", live.get("source")));
+            results.add(deriveBidAdvice(keywordId, term, perf));
         }
-        return Ports.jsonObject("ok", true, "source", "amazon-suggested-bids:live-via-aec",
+        return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv(rpt2,last-30d)",
             "profileid", profileId, "resolved", results.size(), "unresolved", unresolved.size(),
             "data", results, "not_resolved", unresolved,
-            "note", "suggested_bid 为 Amazon 官方实时建议价（经 AEC/amazon-adv 转发）；"
-                + "current_bid 为 AEC 已落库当前出价。实时外呼失败或找不到归属关键词的条目列在 not_resolved，未编造数值。");
+            "rules", BID_RULES,
+            "note", "suggested_bid 由通用广告调节规则基于最近 30 天真实报表数据推导（非 Amazon 官方建议价、"
+                + "无实时外呼），仅为建议、未写回任何出价。无真实数据的条目标注 insufficient_data；"
+                + "真正执行须经 Seller Central 或 StoreWriteTools 的 prepare→confirm 写闸门。");
+    }
+
+    /** 通用广告调节规则说明（随响应返回，便于审计 agent 的推导依据）。 */
+    private static final java.util.List<Object> BID_RULES = java.util.List.of(
+        "1) 最近30天无曝光(impressions=0)且词在投(state=enabled) => 提价10%，争取曝光；",
+        "2) ACOS=cost/sales 偏高(>0.5) => 降价15%，压缩浪费；",
+        "3) 有花费无归因转化(cost>0 且 conversions=0) => 降价20%，止损；",
+        "4) 点击多但转化差(clicks>=20 且 CVR<2%) => 降价15%；",
+        "5) 有曝光有转化且 ACOS 健康(<=0.5) => 维持当前出价；",
+        "6) 无真实报表数据或出价缺失 => insufficient_data，不建议、不造数值。");
+
+    /** 聚合一个关键词最近 30 天的真实表现，返回 [impressions, clicks, cost, conversions, sales, hasReport]。 */
+    private double[] aggregateKeywordPerformance(Long profileId, Long keywordId) {
+        String window = " AND bydate >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)";
+        List<Map<String, Object>> base = normalize(jdbc.queryForList(
+            "SELECT COALESCE(SUM(impressions),0) AS imp, COALESCE(SUM(clicks),0) AS clk, "
+                + "COALESCE(SUM(cost),0) AS cost, COUNT(*) AS days "
+                + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords "
+                + "WHERE profileid = ? AND keywordId = ?" + window,
+            profileId, keywordId));
+        List<Map<String, Object>> attr = normalize(jdbc.queryForList(
+            "SELECT COALESCE(SUM(attributedConversions7d),0) AS conv, COALESCE(SUM(attributedSales7d),0) AS sales "
+                + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords_attributed "
+                + "WHERE keywordId = ?" + window,
+            keywordId));
+        double imp = base.isEmpty() ? 0 : num(base.get(0).get("imp"));
+        double clk = base.isEmpty() ? 0 : num(base.get(0).get("clk"));
+        double cost = base.isEmpty() ? 0 : num(base.get(0).get("cost"));
+        double days = base.isEmpty() ? 0 : num(base.get(0).get("days"));
+        double conv = attr.isEmpty() ? 0 : num(attr.get(0).get("conv"));
+        double sales = attr.isEmpty() ? 0 : num(attr.get(0).get("sales"));
+        return new double[]{imp, clk, cost, conv, sales, days};
+    }
+
+    /**
+     * 纯函数：按通用规则从真实表现数据推导建议价。无副作用、可确定性测试。
+     * perf = [impressions, clicks, cost, conversions, sales, reportDays]。
+     */
+    static Map<String, Object> deriveBidAdvice(Long keywordId, Map<String, Object> term, double[] perf) {
+        double imp = perf[0], clk = perf[1], cost = perf[2], conv = perf[3], sales = perf[4], days = perf[5];
+        Object currentRaw = term.get("bid");
+        Double current = currentRaw == null ? null : num(currentRaw);
+        String state = str(term.get("state"));
+        double acos = sales > 0 ? cost / sales : -1;
+        double cvr = clk > 0 ? conv / clk : 0;
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("keyword_id", keywordId);
+        out.put("keyword_text", term.get("keywordtext"));
+        out.put("match_type", term.get("matchtype"));
+        out.put("state", state);
+        out.put("current_bid", currentRaw);
+        out.put("metrics", Ports.jsonObject(
+            "window_days", 30, "report_days", (long) days,
+            "impressions", (long) imp, "clicks", (long) clk,
+            "cost", fmt(cost), "conversions_7d", (long) conv, "sales_7d", fmt(sales),
+            "acos", acos < 0 ? null : fmt(acos), "cvr", fmt(cvr)));
+
+        if (current == null || current <= 0 || days <= 0) {
+            out.put("status", "insufficient_data");
+            out.put("action", "none");
+            out.put("suggested_bid", null);
+            out.put("reason", "无真实出价或最近30天无报表数据，无法推导建议价；未造数值。");
+            return out;
+        }
+
+        String action;
+        double factor;
+        String reason;
+        if (imp <= 0 && "enabled".equalsIgnoreCase(state == null ? "" : state)) {
+            action = "raise"; factor = 1.10;
+            reason = "最近30天无曝光但词在投，提价10%争取曝光。";
+        } else if (acos > 0.5) {
+            action = "lower"; factor = 0.85;
+            reason = "ACOS(" + fmt(acos) + ")偏高>0.5，降价15%压缩浪费。";
+        } else if (cost > 0 && conv <= 0) {
+            action = "lower"; factor = 0.80;
+            reason = "有花费(" + fmt(cost) + ")但无归因转化，降价20%止损。";
+        } else if (clk >= 20 && cvr < 0.02) {
+            action = "lower"; factor = 0.85;
+            reason = "点击(" + (long) clk + ")多但转化率(" + fmt(cvr) + ")<2%，降价15%。";
+        } else if (conv > 0 && cost > 0 && acos >= 0 && acos <= 0.5) {
+            action = "hold"; factor = 1.0;
+            reason = "有转化且 ACOS(" + fmt(acos) + ")健康，维持当前出价。";
+        } else {
+            action = "hold"; factor = 1.0;
+            reason = "真实数据不足以触发调价规则，维持当前出价。";
+        }
+        double suggested = Math.round(current * factor * 100.0) / 100.0;
+        out.put("status", "derived");
+        out.put("action", action);
+        out.put("suggested_bid", fmt(suggested));
+        out.put("reason", reason);
+        return out;
+    }
+
+    private static double num(Object v) {
+        if (v == null) return 0;
+        try { return Double.parseDouble(String.valueOf(v)); }
+        catch (NumberFormatException e) { return 0; }
+    }
+
+    /** 金额/比率统一格式化：去掉浮点尾噪，保留最多 4 位小数。 */
+    private static String fmt(double v) {
+        if (!Double.isFinite(v)) return null;
+        return java.math.BigDecimal.valueOf(v).setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
     /** ads_prepare_changes：只读校验型预览，基于真实广告实体核对目标对象，绝不写库。 */

@@ -10,7 +10,8 @@ import org.junit.jupiter.api.Test;
 /**
  * StoreAdsTools 确定性逻辑测试：不连数据库，验证能力边界与参数校验。
  * 重点是 2 个无能力工具必须明确返回 unsupported，绝不造数据；
- * 两个新工具（竞价建议 / 校验型预览）在无 transport / 无库时必须拒绝或如实标注，不编造数值。
+ * 竞价建议基于真实报表数据 + 通用规则推导（纯函数，确定性可测），无库时拒绝不造数值；
+ * 校验型预览在无库时如实标注，不编造校验结果。
  */
 class StoreAdsToolsTest {
 
@@ -51,13 +52,54 @@ class StoreAdsToolsTest {
     }
 
     @Test
-    void bidRecommendationsWithoutTransportRefusesRatherThanFabricates() throws Exception {
+    void bidRecommendationsWithoutDatasourceRefusesRatherThanFabricates() throws Exception {
         @SuppressWarnings("unchecked")
         Map<String, Object> r = (Map<String, Object>) tools.getBidRecommendations(
             Map.of("store_scope", "1", "keyword_ids", "12345"));
-        // 无 JDBC（归属无法核对）时，不会外呼也不会编造；如实返回空/错误而非 suggested_bid 猜测值。
+        // 无 JDBC（读不到真实报表）时，不会编造建议价；如实返回 datasource_unavailable。
         assertEquals(false, r.get("ok"));
-        assertNotNull(r.get("error"));
+        assertEquals("datasource_unavailable", r.get("error"));
+    }
+
+    private static Map<String, Object> term(double bid, String state) {
+        Map<String, Object> t = new java.util.LinkedHashMap<>();
+        t.put("keywordtext", "test kw"); t.put("matchtype", "EXACT");
+        t.put("bid", bid); t.put("state", state);
+        return t;
+    }
+
+    @Test
+    void deriveBidAdviceRulesAreDeterministicAndNeverFabricate() {
+        // perf = [impressions, clicks, cost, conversions, sales, reportDays]
+        Map<String, Object> noImp = StoreAdsTools.deriveBidAdvice(1L, term(1.0, "enabled"),
+            new double[]{0, 0, 0, 0, 0, 7});
+        assertEquals("raise", noImp.get("action"));
+        assertEquals("1.1", noImp.get("suggested_bid"));
+
+        Map<String, Object> highAcos = StoreAdsTools.deriveBidAdvice(2L, term(1.0, "enabled"),
+            new double[]{1000, 100, 50, 5, 50, 7}); // acos=50/50=1.0 -> 但 conv>0 先命中 acos>0.5
+        assertEquals("lower", highAcos.get("action"));
+        assertEquals("0.85", highAcos.get("suggested_bid"));
+
+        Map<String, Object> noConv = StoreAdsTools.deriveBidAdvice(3L, term(1.0, "enabled"),
+            new double[]{1000, 5, 20, 0, 0, 7}); // cost>0 且 conv=0 -> 降价20%
+        assertEquals("lower", noConv.get("action"));
+        assertEquals("0.8", noConv.get("suggested_bid"));
+
+        Map<String, Object> poorCvr = StoreAdsTools.deriveBidAdvice(4L, term(1.0, "enabled"),
+            new double[]{5000, 100, 10, 1, 40, 7}); // acos=0.25 健康但 cvr=1%<2% 且 clicks>=20 -> 降价15%
+        assertEquals("lower", poorCvr.get("action"));
+        assertEquals("0.85", poorCvr.get("suggested_bid"));
+
+        Map<String, Object> healthy = StoreAdsTools.deriveBidAdvice(5L, term(1.0, "enabled"),
+            new double[]{5000, 100, 10, 10, 40, 7}); // acos=0.25, cvr=10% -> hold
+        assertEquals("hold", healthy.get("action"));
+        assertEquals("1", healthy.get("suggested_bid"));
+
+        Map<String, Object> insufficient = StoreAdsTools.deriveBidAdvice(6L, term(1.0, "enabled"),
+            new double[]{0, 0, 0, 0, 0, 0}); // 无报表数据 -> insufficient_data
+        assertEquals("insufficient_data", insufficient.get("status"));
+        assertEquals(null, insufficient.get("suggested_bid"));
     }
 
     @Test
