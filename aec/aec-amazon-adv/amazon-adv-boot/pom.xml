@@ -97,16 +97,21 @@
 			    <artifactId>mybatis-paginator</artifactId>
 			    <version>1.2.17</version>
 			</dependency>
-			   <!--通用Mapper-->
+			   <!-- 通用Mapper：升级 4.0.2→5.0.2 根治 Boot3/jakarta 注解不兼容。
+			        旧版 mapper-core 只认 javax.persistence，读不到实体的 jakarta @Table/@Column，
+			        导致按类名/属性名推导表名列名（amz_adv_request、treatstatus 等），
+			        selectByExample 运行时静默失败、广告数据自 12-03 停更。
+			        5.0.2 内部改用 jakarta.persistence 且基于 Spring Boot 3.3（项目为 3.3.9），
+			        API 完全兼容，Example/selectByExample/BaseMapper 调用无需改动。 -->
 	        <dependency>
 	            <groupId>tk.mybatis</groupId>
 	            <artifactId>mapper</artifactId>
-	            <version>4.0.2</version>
+	            <version>5.0.2</version>
 	        </dependency>
 	        <dependency>
 	            <groupId>tk.mybatis</groupId>
 	            <artifactId>mapper-spring-boot-starter</artifactId>
-	            <version>2.0.3</version>
+	            <version>5.0.2</version>
 	        </dependency>
         
 			 <!-- 【Boot3/Spring6 迁移修复 2026-12-04】原显式锁 1.3.2(Boot2 时代)的
