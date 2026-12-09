@@ -318,7 +318,13 @@ import materialApi from '@/api/erp/material/materialApi.js';
 						 datas.material.id="";
 						 datas.iscopy="ok";
 					}
-					FormDatas.append("infostr",JSON.stringify(datas));
+					// 商品详情工作簿：后端为 String(LONGTEXT) 字段，提交时将对象序列化为 JSON 字符串；
+					// 用浅拷贝避免污染页面内存中的对象（否则保存后 UI 内 workbookDetail 变成字符串无法继续编辑）
+					let submitDatas=datas;
+					if(datas.material.workbookDetail && typeof datas.material.workbookDetail!=='string'){
+						submitDatas={...datas,material:{...datas.material,workbookDetail:JSON.stringify(datas.material.workbookDetail)}};
+					}
+					FormDatas.append("infostr",JSON.stringify(submitDatas));
 					if(state.forms.baseforms.imgfile){
 						FormDatas.append("file",state.forms.baseforms.imgfile);
 					}else{
