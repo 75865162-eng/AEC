@@ -21419,6 +21419,22 @@ CREATE TABLE IF NOT EXISTS `t_erp_material` (
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
 
+-- -- t_erp_material_attachment.sql --
+-- 物料附件表（字段与 MaterialAttachment 实体 / MaterialAttachmentMapper 对应）
+CREATE TABLE IF NOT EXISTS `t_erp_material_attachment` (
+  `id` bigint unsigned NOT NULL COMMENT '附件ID',
+  `materialid` bigint unsigned DEFAULT NULL COMMENT '物料ID',
+  `shopid` bigint unsigned DEFAULT NULL COMMENT '公司/店铺ID',
+  `fileid` bigint unsigned DEFAULT NULL COMMENT '文件ID(t_sys_tool_large_file.id)',
+  `file_name` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT '文件名称',
+  `file_type` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT '文件类型(MIME)',
+  `file_path` varchar(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT '文件路径',
+  `opttime` datetime DEFAULT NULL COMMENT '操作时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_materialid` (`materialid`),
+  KEY `idx_shopid` (`shopid`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC COMMENT='物料附件表';
+
 -- -- t_erp_material_brand.sql --
 -- --------------------------------------------------------
 -- 主机:                           aec.rwlb.rds.aliyuncs.com
