@@ -67,6 +67,15 @@ export const menuApi={
 			 								     }
 			 						 
 			 							     sublist.push({"namegroup":namegrouplist,"isShow":false,name:child.meta.title}) ;
+			 								}else if(child.path && !child.children){
+			 								   // 一级菜单下直接挂载的叶子菜单（如"设置"下的 AI模型配置/MCP服务配置）
+			 								   // 旧逻辑仅处理有 children 的分组，导致此类叶子被丢弃、菜单入口消失。
+			 								   // 这里将其包装为单元素分组，兼容 AsideMenu 的 menugroup/namegroup 渲染结构。
+			 								   let leafGroup=[{"id":child.name,
+			 								                   "name":child.meta.title,
+			 								                   "path":child.path,
+			 								                   "isout":false}];
+			 								   sublist.push({"namegroup":leafGroup,"isShow":false,name:child.meta.title});
 			 								}
 			 						     }
 			 						  }
