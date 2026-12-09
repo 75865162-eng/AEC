@@ -82,7 +82,35 @@ public class TkEntityNameInitConfig implements ApplicationRunner {
             mapperHelper.registerMapper(MySqlMapper.class);
             mapperHelper.registerMapper(BaseMapper.class);
             mapperHelper.registerMapper(ExampleProvider.class);
+
+            // 2a) 注册所有实际的 DAO 接口。isMapperMethod() 通过 MsUtil.getMapperClass(msId)
+            //     取到 DAO 接口后要求 hasRegisterMapper(DAO) 为 true 才会替换其 SqlSource；
+            //     仅注册通用父接口(Mapper/BaseMapper)不会覆盖子接口，导致这些手动扫描的 DAO
+            //     仍走原生 ProviderSqlSource → ExampleProvider.<init>() 无参构造异常。
+            ClassPathScanningCandidateComponentProvider daoScanner =
+                    new ClassPathScanningCandidateComponentProvider(false) {
+                        @Override
+                        protected boolean isCandidateComponent(
+                                org.springframework.beans.factory.annotation.AnnotatedBeanDefinition bd) {
+                            return bd.getMetadata().isInterface() && bd.getMetadata().isIndependent();
+                        }
+                    };
+            daoScanner.addIncludeFilter(new AnnotationTypeFilter(
+                    org.apache.ibatis.annotations.Mapper.class));
+            int daoCount = 0;
+            for (BeanDefinition def : daoScanner.findCandidateComponents("com.aec.amazon.adv")) {
+                try {
+                    Class<?> dao = Class.forName(def.getBeanClassName());
+                    mapperHelper.registerMapper(dao);
+                    daoCount++;
+                } catch (Throwable ignore) {
+                    // 单个 DAO 注册失败不影响其余
+                }
+            }
+            log.info("[adv-batch] MapperHelper 已注册 DAO 接口数={}", daoCount);
+
             mapperHelper.processConfiguration(sqlSessionFactory.getConfiguration());
+            log.info("[adv-batch] MapperHelper.SqlProvider 处理完成");
         } catch (Throwable t) {
             log.error("[adv-batch] MapperHelper.SqlProvider 处理失败，降级为原生行为；Example 查询可能受影响", t);
         }
