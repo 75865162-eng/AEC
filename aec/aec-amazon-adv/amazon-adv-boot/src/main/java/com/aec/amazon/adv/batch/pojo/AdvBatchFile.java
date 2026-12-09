@@ -7,6 +7,8 @@ import java.util.Date;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 
@@ -18,6 +20,7 @@ import com.aec.amazon.adv.common.pojo.JsonBigIntergeSerializer;
 public class AdvBatchFile {
 
 	@Column(name="id")
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	@Id
 	@JsonSerialize(using = JsonBigIntergeSerializer.class)
 	private BigInteger id;

@@ -44,6 +44,7 @@ public class AdChangeValidationServiceImpl implements IAdChangeValidationService
         // state
         String state = firstNotBlank(row.get(BatchConstants.F_STATE + "_target"),
                                      row.get(BatchConstants.F_STATE));
+        ValidationResult target = null; // 校验通过时保留携带目标字段/目标值的结果
         if (state != null && !state.isEmpty()) {
             anyField = true;
             if (!BatchConstants.allowedField(entity, BatchConstants.F_STATE)) {
@@ -51,24 +52,25 @@ public class AdChangeValidationServiceImpl implements IAdChangeValidationService
             }
             ValidationResult vr = checkState(state);
             if (!vr.isValid()) return vr;
+            if (target == null) target = vr;
         }
         // bid / defaultbid / budget
         ValidationResult vr = checkDecimalField(entity, row, BatchConstants.F_BID, MAX_BID);
         if (vr != null && !vr.isValid()) return vr;
-        if (vr != null) anyField = true;
+        if (vr != null) { anyField = true; if (target == null) target = vr; }
 
         vr = checkDecimalField(entity, row, BatchConstants.F_DEFAULTBID, MAX_BID);
         if (vr != null && !vr.isValid()) return vr;
-        if (vr != null) anyField = true;
+        if (vr != null) { anyField = true; if (target == null) target = vr; }
 
         vr = checkDecimalField(entity, row, BatchConstants.F_BUDGET, MAX_BUDGET);
         if (vr != null && !vr.isValid()) return vr;
-        if (vr != null) anyField = true;
+        if (vr != null) { anyField = true; if (target == null) target = vr; }
 
         if (!anyField) {
             return ValidationResult.fail("NO_TARGET", "未找到任何可修改的目标字段(state/bid/budget/defaultBid)");
         }
-        return ValidationResult.ok();
+        return target != null ? target : ValidationResult.ok();
     }
 
     @Override
