@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -55,6 +56,36 @@ public class ReplenishCalcServiceImpl {
     private final ReplenishCalcMapper calcMapper;
     private final ReplenishResultMapper resultMapper;
     private final IDaysalesFormulaService daysalesFormulaService;
+
+    /**
+     * 系统内置默认备货规则：当店铺无任何规则、或规则均未命中时使用。
+     * 这是补货规则的唯一默认值来源——计算引擎与规则设置页共用，避免两处硬编码漂移，
+     * 从根上消除"建议补货有数量、但规则设置显示暂无数据"的不一致。
+     * 与前端 ruleDialog.addRule 的初始默认值保持一致。
+     */
+    public static Map<String, Object> systemDefaultRule(String shopid) {
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("id", null);
+        d.put("shopid", shopid);
+        d.put("scope", 0);
+        d.put("msku", "");
+        d.put("marketplaceid", "");
+        d.put("transtype", 0);
+        d.put("purchase_days", 3);
+        d.put("domestic_process_days", 2);
+        d.put("first_leg_days", 25);
+        d.put("oversea_process_days", 3);
+        d.put("fba_receive_days", 3);
+        d.put("safe_days", 10);
+        d.put("target_cover_days", 30);
+        d.put("warn_days", 15);
+        d.put("moq", 1);
+        d.put("pack_size", 1);
+        d.put("enabled", 1);
+        d.put("builtin", true); // 标记：系统内置默认，尚未落库；保存后写入 t_replenish_rule
+        d.put("remark", "系统默认规则（计算补货建议所用默认值，编辑保存后固化为该店铺正式规则）");
+        return d;
+    }
 
     /**
      * 对指定店铺执行全量补货计算（供定时任务/手动批量触发）。
@@ -144,21 +175,25 @@ public class ReplenishCalcServiceImpl {
         r.setPurchaseOnway(nz(src.getPurchaseOnway()));
         r.setPurchaseUndelivered(nz(src.getPurchaseUndelivered()));
 
-        // ---- 匹配规则（最高优先级）----
+        // ---- 匹配规则（最高优先级）；未命中一律回退到系统默认规则 ----
+        // 系统默认规则是计算引擎与规则设置页共用的唯一来源：
+        // 保证"建议补货有数量"时，规则设置页一定能看到对应的默认规则，不再出现"暂无数据"歧义。
         Map<String, Object> rule = pickRule(rules, r.getMsku(), r.getMarketplaceid());
-        long ruleId = rule == null ? 0L : toLong(rule.get("id"));
+        Map<String, Object> defRule = systemDefaultRule(shopid);
+        Map<String, Object> eff = rule == null ? defRule : rule;
+        long ruleId = rule == null ? 0L : toLong(rule.get("id")); // 内置默认规则未落库，不记 ruleId
         r.setRuleId(ruleId == 0 ? null : ruleId);
 
-        int purchaseDays = toInt(rule, "purchase_days", 3);
-        int domesticDays = toInt(rule, "domestic_process_days", 2);
-        int firstLegDays = toInt(rule, "first_leg_days", 25);
-        int overseaDays = toInt(rule, "oversea_process_days", 3);
-        int fbaReceiveDays = toInt(rule, "fba_receive_days", 3);
-        int safeDays = toInt(rule, "safe_days", 10);
-        int coverTarget = toInt(rule, "target_cover_days", 30);
-        int warnDays = toInt(rule, "warn_days", 15);
-        int moq = Math.max(1, toInt(rule, "moq", 1));
-        int pack = Math.max(1, toInt(rule, "pack_size", 1));
+        int purchaseDays = toInt(eff, "purchase_days", defInt(defRule, "purchase_days"));
+        int domesticDays = toInt(eff, "domestic_process_days", defInt(defRule, "domestic_process_days"));
+        int firstLegDays = toInt(eff, "first_leg_days", defInt(defRule, "first_leg_days"));
+        int overseaDays = toInt(eff, "oversea_process_days", defInt(defRule, "oversea_process_days"));
+        int fbaReceiveDays = toInt(eff, "fba_receive_days", defInt(defRule, "fba_receive_days"));
+        int safeDays = toInt(eff, "safe_days", defInt(defRule, "safe_days"));
+        int coverTarget = toInt(eff, "target_cover_days", defInt(defRule, "target_cover_days"));
+        int warnDays = toInt(eff, "warn_days", defInt(defRule, "warn_days"));
+        int moq = Math.max(1, toInt(eff, "moq", defInt(defRule, "moq")));
+        int pack = Math.max(1, toInt(eff, "pack_size", defInt(defRule, "pack_size")));
         r.setMoq(moq);
         r.setPackSize(pack);
 
@@ -333,5 +368,10 @@ public class ReplenishCalcServiceImpl {
         Object o = m.get(key);
         if (o == null) return def;
         return o instanceof Number ? ((Number) o).intValue() : Integer.parseInt(o.toString());
+    }
+
+    /** 从系统默认规则取整数值，作为字段缺失时的兜底（与展示页同源）。 */
+    private static int defInt(Map<String, Object> defRule, String key) {
+        return toInt(defRule, key, 0);
     }
 }

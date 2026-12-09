@@ -251,4 +251,33 @@ class ReplenishCalcTest {
         assertEquals(18, r.getLeadDays()); // 3+2+10+3，用产品规则而非全局
     }
 
+    // ===== 场景16：规则表为空时用系统默认口径（无规则也有补货建议）=====
+    @Test @DisplayName("场景16 无任何规则-回退系统默认口径")
+    void s16_noRuleFallback() {
+        ReplenishResultVo r = calc(src(70, 150, 300, 5), new ArrayList<>());
+        // 系统默认：采购3+国内2+头程25+FBA3 = 33天
+        assertEquals(33, r.getLeadDays());
+        assertTrue(r.getFinalQty() > 0, "无规则时仍应按系统默认算出补货建议");
+        assertNull(r.getRuleId(), "内置默认规则未落库，不应记 ruleId");
+    }
+
+    // ===== 场景17：默认规则单一来源（计算与规则页共用）=====
+    @Test @DisplayName("场景17 系统默认规则-内置标记与字段")
+    void s17_systemDefaultRule() {
+        Map<String, Object> d = ReplenishCalcServiceImpl.systemDefaultRule("1");
+        assertEquals(0, ((Number) d.get("scope")).intValue());
+        assertEquals(Boolean.TRUE, d.get("builtin"));
+        assertEquals("1", d.get("shopid"));
+        assertEquals(3, ((Number) d.get("purchase_days")).intValue());
+        assertEquals(2, ((Number) d.get("domestic_process_days")).intValue());
+        assertEquals(25, ((Number) d.get("first_leg_days")).intValue());
+        assertEquals(3, ((Number) d.get("oversea_process_days")).intValue());
+        assertEquals(3, ((Number) d.get("fba_receive_days")).intValue());
+        assertEquals(10, ((Number) d.get("safe_days")).intValue());
+        assertEquals(30, ((Number) d.get("target_cover_days")).intValue());
+        assertEquals(15, ((Number) d.get("warn_days")).intValue());
+        assertEquals(1, ((Number) d.get("moq")).intValue());
+        assertEquals(1, ((Number) d.get("pack_size")).intValue());
+    }
+
 }

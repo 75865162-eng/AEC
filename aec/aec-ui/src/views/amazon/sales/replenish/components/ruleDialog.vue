@@ -3,9 +3,12 @@
 		<el-tabs v-model="activeTab">
 			<!-- Tab1：备货周期规则 -->
 			<el-tab-pane label="备货规则" name="lead">
-				<div class="tip">规则优先级：产品规则 &gt; 物流渠道规则 &gt; 店铺站点规则 &gt; 全局默认。数值越大优先级越高。</div>
+				<div class="tip">规则优先级：产品规则 &gt; 物流渠道规则 &gt; 店铺站点规则 &gt; 全局默认。数值越大优先级越高。系统已内置一条默认规则用于计算补货建议，如需调整请直接编辑保存。</div>
 				<el-table :data="rules" border size="small">
-					<el-table-column label="级别" width="100"><template #default="s">{{ scopeName(s.row.scope) }}</template></el-table-column>
+					<el-table-column label="级别" width="130"><template #default="s">
+						<el-tag v-if="s.row.builtin" type="info" size="small" effect="plain">系统默认</el-tag>
+						<span v-else>{{ scopeName(s.row.scope) }}</span>
+					</template></el-table-column>
 					<el-table-column prop="msku" label="产品SKU" width="120" />
 					<el-table-column prop="marketplaceid" label="站点" width="90" />
 					<el-table-column label="物流渠道" width="130"><template #default="s">{{ routeName(s.row.transtype) }}</template></el-table-column>

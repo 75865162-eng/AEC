@@ -106,7 +106,29 @@ public class ReplenishController {
     @ApiOperation("规则列表")
     @GetMapping("/rules")
     public Result<List<Map<String, Object>>> rules() {
-        return Result.success(ruleMapper.listRules(UserInfoContext.get().getCompanyid()));
+        String shopid = UserInfoContext.get().getCompanyid();
+        List<Map<String, Object>> list = ruleMapper.listRules(shopid);
+        if (list == null) list = new ArrayList<>();
+        // 系统默认规则是补货建议计算的兜底口径。当店铺尚未配置全局默认规则(scope=0)时，
+        // 补一条"内置默认"展示出来，避免"建议补货有数量、规则设置却显示暂无数据"的口径割裂。
+        // 该行未落库(builtin=true)，运营编辑保存后即固化为正式规则；scope=0 不可删除。
+        if (!hasGlobalDefault(list)) {
+            list.add(ReplenishCalcServiceImpl.systemDefaultRule(shopid));
+        }
+        return Result.success(list);
+    }
+
+    /** 是否已存在全局默认规则：scope=0 且未绑定 SKU/站点（对全店铺生效）。 */
+    private boolean hasGlobalDefault(List<Map<String, Object>> list) {
+        for (Map<String, Object> m : list) {
+            Object scope = m.get("scope");
+            int sc = scope instanceof Number ? ((Number) scope).intValue()
+                    : (scope == null ? -1 : Integer.parseInt(scope.toString()));
+            String msku = m.get("msku") == null ? "" : m.get("msku").toString();
+            String market = m.get("marketplaceid") == null ? "" : m.get("marketplaceid").toString();
+            if (sc == 0 && msku.isEmpty() && market.isEmpty()) return true;
+        }
+        return false;
     }
 
     @ApiOperation("保存规则(含版本留痕)")
