@@ -1601,6 +1601,17 @@ public class MaterialController {
 	    
 	    @GetMapping("/copyImageForProduct")
 		public Result<List<Map<String, Object>>> copyImageForProductAction(String sku,String materialid,String image) {
+	    	return doCopyImageForProduct(sku,materialid,image);
+		}
+
+	    // 一次同步100条SKU时图片URL拼接后参数很大，GET会因URL过长返回414(前端表现为网络请求失败)，
+	    // 新增POST以body传参规避长度限制；保留GET兼容旧调用。
+	    @PostMapping("/copyImageForProduct")
+		public Result<List<Map<String, Object>>> copyImageForProductPostAction(@RequestBody Map<String,String> params) {
+	    	return doCopyImageForProduct(params.get("sku"),params.get("materialid"),params.get("image"));
+		}
+
+		private Result<List<Map<String, Object>>> doCopyImageForProduct(String sku,String materialid,String image) {
 			List<Map<String, Object>> list = new ArrayList<Map<String,Object>>();
 			UserInfo user=UserInfoContext.get();
 			String[] skuStr = null;
@@ -1615,11 +1626,14 @@ public class MaterialController {
 			if(StrUtil.isNotEmpty(image)) {
 				imageStr = image.split("%,#");
 			}
+			if(skuStr==null || skuStr.length==0) {
+				return Result.success(list);
+			}
 			for(int i = 0; i < skuStr.length; i++) {
 				Map<String, Object> maps = new HashMap<String, Object>();
 				maps.put("sku", skuStr[i]);
-				maps.put("materialid", materialidStr[i]);
-				maps.put("image", imageStr[i]);
+				maps.put("materialid", materialidStr!=null&&i<materialidStr.length?materialidStr[i]:"");
+				maps.put("image", imageStr!=null&&i<imageStr.length?imageStr[i]:"");
 				list.add(maps);
 			}
 			return Result.success(iMaterialService.copyImageForProduct(list, user));

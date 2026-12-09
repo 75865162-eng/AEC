@@ -60,7 +60,9 @@ function pairByAsin(data){
 	return request.post('/amazon/api/v1/report/product/productInOpt/pairByAsin',data);
 }
 function copyImageForProduct(data){
-	return request.get('/erp/api/v1/material/copyImageForProduct',{params:data});
+	// 用 POST(body) 传参：一次同步100条SKU时图片URL拼接后请求体会很大，
+	// GET 拼进 query string 会超过网关/容器 URL 长度限制返回 414(前端表现为“网络请求失败”)
+	return request.post('/erp/api/v1/material/copyImageForProduct',data);
 }
 function copyDimsForProduct(data){
 	return request.post('/erp/api/v1/material/copyDimsForProduct',data);
