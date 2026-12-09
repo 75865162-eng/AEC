@@ -1,10 +1,12 @@
-# AEC ERP — AI 长期执行规范（v3.4，2026-12-09 修订，脱敏版）
+# AEC ERP — AI 长期执行规范（v3.5，2026-12-09 修订，脱敏版）
 > 说明：本文件为脱敏版，密钥已替换为占位符；含真实凭据的明文版仅保存在本地，不进入远端仓库。
 
 
-> 本次修订（v3.4）：新增红线——通用 Mapper 批量写入 XML 禁用 `REPLACE INTO ... ON DUPLICATE KEY UPDATE` 混用（MySQL 二者互斥，必抛 BadSqlGrammarException）；fa6910d9(12-06) 把 27 个 mapper 的 `INSERT INTO` 误改为 `replace into`，导致广告报表自 12-02 起全部入库失败、汇总/明细表停更，且 `treatReport` catch 吞异常仍标 success 造成"假成功"。根治为改回 `INSERT INTO ... ON DUPLICATE KEY UPDATE`。v3.3（ORM 主版本兼容红线 + 数据新鲜度验收铁律）、v3.2（预构建发布包、服务器零编译）保留。
+> 本次修订（v3.5）：新增铁律——**每次写完代码都必须 commit + push**（不只部署前）；每轮代码改动完成并本地验证后立即提交、推送到远端，避免会话中断/上下文压缩导致改动滞留本地。竞价建议工具已从"Amazon 官方实时建议价"改为"基于 AEC 已落库真实报表 + 通用广告调节规则推导"（无实时外呼、不造数据、不写回出价；缺数据标 insufficient_data）。v3.4（SQL 语法互斥红线 + treatReport 假成功反模式）、v3.3（ORM 主版本兼容红线 + 数据新鲜度验收铁律）、v3.2（预构建发布包、服务器零编译）保留。
 
-部署前必须先获取 github 远端最新代码合并到本地沙箱后先 commit 和 push。所有编译（JDK17 mvn clean package + 前端 vite build）都在本地沙箱 / CI 侧完成，产出 `cloud-prebuilt` 发布包；生产服务器**只接收发布包、禁止任何编译**（不跑 mvn/npm/pnpm/vite）。部署走 `scripts/build-release.sh`（本地预构建）→ 传包 → `deploy/aec-p0/deploy-release.sh`（服务器接收）。不走 github 的 ci 自动部署。
+> v3.4 修订：新增红线——通用 Mapper 批量写入 XML 禁用 `REPLACE INTO ... ON DUPLICATE KEY UPDATE` 混用（MySQL 二者互斥，必抛 BadSqlGrammarException）；fa6910d9(12-06) 把 27 个 mapper 的 `INSERT INTO` 误改为 `replace into`，导致广告报表自 12-02 起全部入库失败、汇总/明细表停更，且 `treatReport` catch 吞异常仍标 success 造成"假成功"。根治为改回 `INSERT INTO ... ON DUPLICATE KEY UPDATE`。
+
+**代码提交铁律（v3.5）：每次写完代码都必须 commit + push，不只部署前。** 每轮改动完成并通过本地编译/测试后，立即 `git add` + `git commit` + `git push` 到远端对应分支（main 用代码改动、DOCS 用长期记忆文档），不把改动滞留在本地工作区——会话中断或上下文压缩后，未提交的改动容易丢失或与并行提交冲突。push 遇 non-fast-forward 时先 `git fetch` + `rebase` 再推，保留双方改动。部署前仍须先获取远端最新代码合并到本地再 commit/push（原规则保留并强化）。所有编译（JDK17 mvn clean package + 前端 vite build）都在本地沙箱 / CI 侧完成，产出 `cloud-prebuilt` 发布包；生产服务器**只接收发布包、禁止任何编译**（不跑 mvn/npm/pnpm/vite）。部署走 `scripts/build-release.sh`（本地预构建）→ 传包 → `deploy/aec-p0/deploy-release.sh`（服务器接收）。不走 github 的 ci 自动部署。
 
 ## 零、部署链路与服务器环境（2026-12-09 校准，最高可信）
 
