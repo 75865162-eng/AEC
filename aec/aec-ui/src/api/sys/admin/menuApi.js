@@ -75,7 +75,9 @@ export const menuApi={
 			 								                   "name":child.meta.title,
 			 								                   "path":child.path,
 			 								                   "isout":false}];
-			 								   sublist.push({"namegroup":leafGroup,"isShow":false,name:child.meta.title});
+			 								   // leafPath: 单元素叶子分组的标题与子项同名，标题默认不可点，
+			 								   // 用户点标题会以为“打不开”。带此标记后 AsideMenu 将标题也渲染为可跳转链接。
+			 								   sublist.push({"namegroup":leafGroup,"isShow":false,name:child.meta.title,leafPath:child.path});
 			 								}
 			 						     }
 			 						  }

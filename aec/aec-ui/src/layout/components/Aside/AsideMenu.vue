@@ -48,7 +48,13 @@
 			 v-show='submenu.isShow' v-for="submenu in submenus.list" :key="submenu.id">
                  <div class="item" v-for="subgroup in submenu.menugroup" :key="subgroup.id">
 					 <div class="menu-group  flex-center" >
-						 <span class="font-extraSmall">{{subgroup.name}}</span>
+						 <!-- 叶子分组(标题与唯一子项同名，如设置下的 AI模型配置/MCP服务配置)：
+						      标题也渲染为可跳转链接，避免用户点标题时“打不开”。 -->
+						 <router-link v-if="subgroup.leafPath" class="font-extraSmall menu-group-link"
+						              active-class="active"
+						              :to="{path:subgroup.leafPath, query:{title:subgroup.name, path:subgroup.leafPath}}"
+						              @click="drawer=false">{{subgroup.name}}</router-link>
+						 <span v-else class="font-extraSmall">{{subgroup.name}}</span>
 					 <el-icon
 					class="pointer icon-pos"
 					:class="subgroup.rotate"
@@ -483,6 +489,15 @@ width:64px;
 	padding-left:16px;
 	padding-top: 8px;
 	padding-bottom:8px;
+}
+/* 叶子菜单分组标题(如 AI模型配置/MCP服务配置)本身可点击跳转 */
+.menu-group-link{
+	text-decoration:none;
+	cursor:pointer;
+	color:inherit;
+}
+.menu-group-link:hover,.menu-group-link.active{
+	color:var(--el-color-primary);
 }
 
 /*过渡动画*/
