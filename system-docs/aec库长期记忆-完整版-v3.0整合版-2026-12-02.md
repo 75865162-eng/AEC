@@ -1,8 +1,8 @@
-# AEC ERP — AI 长期执行规范（v3.2，2026-12-09 修订，脱敏版）
+# AEC ERP — AI 长期执行规范（v3.3，2026-12-09 修订，脱敏版）
 > 说明：本文件为脱敏版，密钥已替换为占位符；含真实凭据的明文版仅保存在本地，不进入远端仓库。
 
 
-> 本次修订：统一部署链路为「预构建发布包，服务器零编译」——删除原「推源码到服务器、服务器本地编译（build-on-server.sh / 方式A）」全部表述。所有编译在本地沙箱 / CI 完成，生产服务器只接收发布包。服务端验收接口约定等实测事实保留。
+> 本次修订（v3.3）：新增两条红线/铁律——(1) 框架主版本升级必须同步核对 ORM/通用 Mapper 主版本兼容（Boot3 只认 jakarta，tk.mybatis 4.0.2 读 javax 导致广告数据 12-03 停更，根治为升级 mapper 5.0.2 + tk 原生 @MapperScan）；(2) 数据新鲜度验收必须查库时间推进，不能只看接口 200。v3.2 修订（统一部署链路为预构建发布包、服务器零编译）保留。
 
 部署前必须先获取 github 远端最新代码合并到本地沙箱后先 commit 和 push。所有编译（JDK17 mvn clean package + 前端 vite build）都在本地沙箱 / CI 侧完成，产出 `cloud-prebuilt` 发布包；生产服务器**只接收发布包、禁止任何编译**（不跑 mvn/npm/pnpm/vite）。部署走 `scripts/build-release.sh`（本地预构建）→ 传包 → `deploy/aec-p0/deploy-release.sh`（服务器接收）。不走 github 的 ci 自动部署。
 
@@ -17,6 +17,7 @@
 5. **服务器严禁编译**：禁止在服务器跑 `mvn` / `npm` / `pnpm` / `vite`（内存不足会 OOM 并拖垮生产 JVM）；`build-on-server.sh`（方式A/服务器本地编译）已废弃删除，禁止复用。`deploy-release.sh` 校验 `build_mode` 必须为 `cloud-prebuilt`，否则拒收。
 6. **服务端验收接口约定**：登录 `POST /admin/api/v1/auth/login`，取 `data.session`；业务接口用请求头 `jsessionid: <session>`（非 Bearer Token）。网关 `127.0.0.1:8099`。验收须核对响应体字段真实值，不能只看 HTTP 200。
 7. **远端仓库地址**：规范地址为大写 `AEC.git`（旧小写 `aec.git` 可用但会重定向）。
+8. **数据新鲜度验收铁律**：定时任务"返回 code=200"不等于数据入库。广告等同步任务验收必须查库最新时间（请求表 `MAX(requesttime)`、汇总表 `MAX(bydate)`）确实推进，且核对请求 status 从 PENDING→完成。接口 200 + stderr 无异常 + 库时间推进，三者齐备才算成功。服务 stderr 路径：systemd unit 的 `StandardError=append:<版本目录>/<服务>.err.log`，排障必看。
 
 ## 一、最高优先级：项目边界
 
@@ -48,6 +49,7 @@
 红线：
 1. 部署前必须先获取远端最新代码，合并并保留双方修改，再推送、部署。
 2. 不能把本地测试通过等同于生产验收通过，必须部署完前端可查可复现。
+3. **框架主版本升级（如 Boot2→Boot3、javax→jakarta）必须同步核对所有 ORM/通用 Mapper 依赖的主版本兼容性。** Boot3 只认 jakarta.persistence；tk.mybatis 4.0.2 / mapper-spring-boot-starter 2.0.3 只读 javax.persistence，升级后实体 @Table/@Column 读不到，会按类名/属性名推导错表名列名（如 amz_adv_request、treatstatus），selectByExample 静默失败、数据停更。广告链路 2026-12-03 停更即此因，根治为升级 mapper 到 5.0.2（内部改 jakarta、基于 Boot3.3）并改用 tk 原生 `@MapperScan`（`tk.mybatis.spring.annotation.MapperScan`）。**禁止用兼容视图/手写 XML 逐个绕行**——治标且会遗漏。验证 ORM 问题必须看服务 stderr（systemd `StandardError` 指向的版本目录 `*.err.log`），不能只看接口 200。
 
 ## 四、改进落位规则
 
