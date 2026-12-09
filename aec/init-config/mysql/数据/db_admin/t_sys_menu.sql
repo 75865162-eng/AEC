@@ -231,8 +231,8 @@ INSERT INTO `t_sys_menu` (`id`, `name`, `parent_id`, `apppath`, `path`, `compone
 	(1012161, '成本核算', 66611, NULL, '/customized/chelsea/finance', 'customized/chelsea/finance/index', '', '', 78, 1, '', NULL, NULL, '2025-02-11 17:37:48', '2025-02-11 17:37:48', NULL),
 	(1012169, '海外仓库存', 225, NULL, '/erp/oversea/inv', 'erp/warehouse/overseas/inv/index', NULL, '', 216, 1, NULL, b'1', NULL, NULL, NULL, '18cca274-23bc-4af7-92a6-2d6a85abb8df'),
 	(1012171, '工具', 16, NULL, '', '', 'calculator', '', 75, 1, NULL, b'1', NULL, NULL, NULL, '94a71ce4-ab14-11e6-bab5-00e04c023f0e'),
-	(1012172, 'AI问答', 1012171, NULL, '/sys/deepseek', 'sys/deepseek/index', NULL, '', 11, 1, '', b'1', NULL, NULL, '2024-09-09 15:12:07', '94a71ce4-ab14-11e6-bab5-00e04c023f0e'),
-	(1012173, '团队公告', 1012171, NULL, '/sys/notepad', 'sys/notepad/index', NULL, '', 11, 1, '', b'1', NULL, NULL, '2024-09-09 15:12:07', '94a71ce4-ab14-11e6-bab5-00e04c023f0e'),
+	(1012172, 'AI问答', 1012171, NULL, '/sys/ai/assistant', 'sys/ai/assistant/index', NULL, '', 11, 1, '', b'1', NULL, NULL, '2024-09-09 15:12:07', '94a71ce4-ab14-11e6-bab5-00e04c023f0e'),
+	(1012173, '团队公告', 1012171, NULL, '/sys/notepad', 'sys/notepad/index', NULL, '', 11, 0, '', b'1', NULL, NULL, '2024-09-09 15:12:07', '94a71ce4-ab14-11e6-bab5-00e04c023f0e'),
 	(1012174, '凭证管理', 1012188, NULL, '', NULL, '', '', 1, 1, '', NULL, NULL, '2025-11-13 14:05:07', '2025-11-13 14:05:07', NULL),
 	(1012175, '凭证录入', 1012174, NULL, '/fin/voucher/create', 'finance/vouchers/create/index', '', '', 1, 1, '', NULL, NULL, '2025-11-13 14:06:39', '2025-11-13 14:06:39', NULL),
 	(1012176, '查凭证', 1012174, NULL, '/fin/voucher/list', 'finance/vouchers/list/index', '', '', 2, 1, '', NULL, NULL, '2025-11-13 14:07:54', '2025-11-13 14:07:54', NULL),
@@ -254,7 +254,7 @@ INSERT INTO `t_sys_menu` (`id`, `name`, `parent_id`, `apppath`, `path`, `compone
 	(1012194, '开发管理', 1010, NULL, NULL, NULL, NULL, '', 618, 1, '', b'1', NULL, '2022-09-23 15:29:16', '2022-09-23 15:29:18', '03c78157-c45a-11e6-bab5-00e04c023f0e'),
 	(1012195, '客户订单', 1012193, NULL, '/sys/customer/order', 'sys/customer/order/index', NULL, '', 92, 1, NULL, b'1', NULL, NULL, NULL, '4a9a932e-1727-44f1-a8b4-566a2e9ebc84'),
 	(1012196, '凭证字管理', 214, NULL, '/fin/vouchertype', 'finance/vouchertype/index', '', '', 2, 1, '', NULL, NULL, '2025-11-13 14:06:39', '2025-11-13 14:06:39', NULL),
-	(1012197, '文件资源', 1012171, NULL, '/sys/fileuser', 'sys/fileuser/index', '', '', 1, 1, '', NULL, NULL, '2026-06-23 15:23:32', '2026-06-23 15:23:32', NULL),
+	(1012197, '文件资源', 1012171, NULL, '/sys/fileuser', 'sys/fileuser/index', '', '', 1, 0, '', NULL, NULL, '2026-06-23 15:23:32', '2026-06-23 15:23:32', NULL),
 	(1012198, '采购账户台账', 1012202, NULL, '/fin/ledger/purchase', 'finance/ledger/purchase/index', '', '', 1, 1, '', NULL, NULL, '2026-07-10 10:00:00', '2026-07-10 10:00:00', NULL),
 	(1012199, '发票台账', 1012202, NULL, '/fin/ledger/invoice', 'finance/ledger/invoice/index', '', '', 2, 1, '', NULL, NULL, '2026-07-10 10:00:00', '2026-07-10 10:00:00', NULL),
 	(1012200, '供应商台账', 1012202, NULL, '/fin/ledger/supplier', 'finance/ledger/supplier/index', '', '', 3, 1, '', NULL, NULL, '2026-07-10 10:00:00', '2026-07-10 10:00:00', NULL),
@@ -266,8 +266,8 @@ INSERT INTO `t_sys_menu` (`id`, `name`, `parent_id`, `apppath`, `path`, `compone
 	(1012206, 'AI技能中心', 1012171, NULL, '/sys/ai/skills', 'sys/ai/skills/index', 'Tools', '', 12, 1, '', b'1', NULL, '2026-11-25 22:00:00', '2026-11-25 22:00:00', NULL),
 	(1012207, '选品研究', 1012171, NULL, '/sys/ai/research', 'sys/ai/research/index', 'Search', '', 13, 1, '', b'1', NULL, '2026-11-25 22:00:00', '2026-11-25 22:00:00', NULL),
 	(1012208, 'AI运行历史', 1012171, NULL, '/sys/ai/history', 'sys/ai/history/index', 'Clock', '', 14, 1, '', b'1', NULL, '2026-11-25 22:00:00', '2026-11-25 22:00:00', NULL),
-	(1012209, '销量统计', 1012171, NULL, '/sys/ai/sellfox', 'sys/ai/sellfox/index', 'TrendCharts', '', 15, 1, '', b'1', NULL, '2026-11-25 22:00:00', '2026-11-25 22:00:00', NULL),
-	(1012210, 'AI模型配置', 1012171, NULL, '/sys/ai/settings', 'sys/ai/settings/index', 'Setting', '', 16, 1, '', b'1', NULL, '2026-12-01 22:00:00', '2026-12-01 22:00:00', NULL),
+	(1012209, '销量统计', 1012171, NULL, '/sys/ai/sellfox', 'sys/ai/sellfox/index', 'TrendCharts', '', 15, 0, '', b'1', NULL, '2026-11-25 22:00:00', '2026-11-25 22:00:00', NULL),
+	(1012210, 'AI模型配置', 87, NULL, '/sys/ai/settings', 'sys/ai/settings/index', 'Setting', '', 16, 1, '', b'1', NULL, '2026-12-01 22:00:00', '2026-12-01 22:00:00', NULL),
 	(1012211, '产品分析', 2, NULL, '/amazon/listing/analysisWide', 'amazon/listing/analysisWide/index', 'TrendCharts', '', 313, 1, '', b'1', NULL, '2026-12-05 22:00:00', '2026-12-05 22:00:00', NULL);
 
 /*!40103 SET TIME_ZONE=IFNULL(@OLD_TIME_ZONE, 'system') */;
