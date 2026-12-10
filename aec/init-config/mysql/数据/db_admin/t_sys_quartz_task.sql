@@ -111,3 +111,5 @@ REPLACE INTO `t_sys_quartz_task` (`id`, `name`, `fgroup`, `priority`, `descripti
 -- 计算依赖库存/订单/销量同步，安排在每日 8:10（晚于 FBA库存1h拉取、订单15min、销售计划6h刷新）
 -- shopid 留空 = 遍历所有授权店铺；如需按单店计算，path 追加 ?shopid=xxx
 REPLACE INTO `t_sys_quartz_task` (`id`, `name`, `fgroup`, `priority`, `description`, `cron`, `server`, `bean`, `method`, `parameter`, `path`, `isdelete`, `createdate`) VALUES (282, 'AEC-SYNC-REPLENISH-CALC', 'aec-sync', 5, '补货建议计算-每天8点10(全店铺)', '0 10 8 * * ?', '', '', '', '', 'http://127.0.0.1:8080/amazon/api/v1/replenish/calculateByShop', b'0', '2026-12-06 04:30:00');
+-- 流量报表回看：T-3/T-7 重拉已结算流量，覆盖 T+1 未结算的 Sessions/PV=0 占位值
+REPLACE INTO `t_sys_quartz_task` (`id`, `name`, `fgroup`, `priority`, `description`, `cron`, `server`, `bean`, `method`, `parameter`, `path`, `isdelete`, `createdate`) VALUES (290, 'AEC-SYNC-REQ-TRAFFIC-LOOKBACK', 'aec-sync', 5, '流量报表回看(T-3/T-7重拉已结算数据)', '0 50 5 * * ?', '', '', '', '', 'http://127.0.0.1:8080/amazon/api/v1/report/requestTrafficLookback', b'0', '2026-12-10 12:00:00');

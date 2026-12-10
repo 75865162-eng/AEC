@@ -111,6 +111,25 @@ public class ReportController {
     	handlerReportService.requestReport(type,true); 
         return Result.success();
     }
+
+    /**
+     * 流量报表回看：重拉 T-3/T-7 已结算流量数据，覆盖 T+1 的 0 占位值。
+     * 由 Quartz 每天调度；也可手动触发做历史回填。
+     */
+    @GetMapping("/requestTrafficLookback")
+    public Result<?> requestTrafficLookbackAction() {
+    	log.info("流量报表回看启动-----"+new Date());
+    	handlerReportService.requestTrafficLookback();
+    	return Result.success();
+    }
+
+    /** 流量报表历史回填：按 yyyy-MM-dd 区间逐日重拉已结算流量数据（一次性修复历史0占位） */
+    @GetMapping("/requestTrafficBackfill")
+    public Result<?> requestTrafficBackfillAction(String start, String end) {
+    	log.info("流量报表历史回填启动-----"+new Date()+" "+start+"~"+end);
+    	handlerReportService.requestTrafficBackfill(start, end);
+    	return Result.success();
+    }
  
     
     /**
