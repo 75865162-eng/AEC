@@ -78,14 +78,6 @@ public class AdChangeExecutionServiceImpl implements IAdChangeExecutionService {
                 && !BatchConstants.TASK_PARTIAL.equals(task.getTaskStatus())) {
             throw new BaseException("任务当前状态不允许执行：" + task.getTaskStatus());
         }
-        BigInteger profileId = task.getProfileid();
-        if (profileId == null) throw new BaseException("任务未指定广告账户");
-
-        // 执行前复核授权
-        if (!apiAdapter.checkAuth(profileId)) {
-            throw new BaseException("广告账户授权已失效，请重新授权后再执行");
-        }
-
         // 取已勾选、校验通过、匹配成功、尚未成功执行的目标项
         Example ie = new Example(AdvBatchItem.class);
         ie.createCriteria().andEqualTo("taskId", taskId)
@@ -96,6 +88,18 @@ public class AdChangeExecutionServiceImpl implements IAdChangeExecutionService {
         ie.setOrderByClause("id asc");
         List<AdvBatchItem> targets = itemMapper.selectByExample(ie);
         if (targets.isEmpty()) throw new BaseException("没有可执行的修改项");
+
+        // 账户来源：优先用每行明细自身的 profileid，任务级 profileid 仅作明细缺失时的兜底。
+        // 修复：任务级账户为空不再拦截——Draft 每行自带账户，混账户任务必须逐行按各自账户执行，避免串账户。
+        BigInteger taskProfileId = task.getProfileid();
+        for (AdvBatchItem it : targets) {
+            BigInteger pid = it.getProfileid() != null ? it.getProfileid() : taskProfileId;
+            if (pid == null) throw new BaseException("第" + it.getRowNo() + "行未指定广告账户");
+            // 执行前逐账户复核授权（同一账户只校验一次由checkAuth内部兜底，重复校验无副作用）
+            if (!apiAdapter.checkAuth(pid)) {
+                throw new BaseException("广告账户(" + pid + ")授权已失效，请重新授权后再执行");
+            }
+        }
 
         // 抢占任务状态
         task.setTaskStatus(BatchConstants.TASK_RUNNING);
@@ -119,13 +123,13 @@ public class AdChangeExecutionServiceImpl implements IAdChangeExecutionService {
         BigInteger execId = exec.getId();
 
         int success = 0, failed = 0;
-        // 按对象类型分组（活动→广告组→关键词 顺序）
+        // 按对象类型分组（活动→广告组→关键词 顺序）；每行用自身账户执行
         List<AdvBatchItem> campaigns = filterType(targets, BatchConstants.ENTITY_CAMPAIGN);
         List<AdvBatchItem> adgroups = filterType(targets, BatchConstants.ENTITY_ADGROUP);
         List<AdvBatchItem> keywords = filterType(targets, BatchConstants.ENTITY_KEYWORD);
-        success += execGroup(execId, taskId, profileId, campaigns);
-        success += execGroup(execId, taskId, profileId, adgroups);
-        success += execGroup(execId, taskId, profileId, keywords);
+        success += execGroup(execId, taskId, taskProfileId, campaigns);
+        success += execGroup(execId, taskId, taskProfileId, adgroups);
+        success += execGroup(execId, taskId, taskProfileId, keywords);
         failed = targets.size() - success;
 
         // 更新执行记录
@@ -154,15 +158,16 @@ public class AdChangeExecutionServiceImpl implements IAdChangeExecutionService {
         return result;
     }
 
-    /** 执行一组（同对象类型），分批+限流+逐条回执 */
-    private int execGroup(BigInteger execId, BigInteger taskId, BigInteger profileId, List<AdvBatchItem> group) {
+    /** 执行一组（同对象类型），分批+限流+逐条回执；每行按自身账户执行，taskProfileId仅兜底 */
+    private int execGroup(BigInteger execId, BigInteger taskId, BigInteger taskProfileId, List<AdvBatchItem> group) {
         int success = 0;
         for (int start = 0; start < group.size(); start += BATCH_SIZE) {
             int end = Math.min(start + BATCH_SIZE, group.size());
             for (int i = start; i < end; i++) {
                 AdvBatchItem item = group.get(i);
+                BigInteger pid = item.getProfileid() != null ? item.getProfileid() : taskProfileId;
                 // 执行前再次读取关键对象当前状态（在adapter.apply内部取完整对象实现）
-                ApiResult api = applyWithRetry(profileId, item, execId, taskId);
+                ApiResult api = applyWithRetry(pid, item, execId, taskId);
                 if (api.isSuccess()) {
                     item.setExecStatus(BatchConstants.EXEC_SUCCESS);
                     item.setExecMsg("SUCCESS");
