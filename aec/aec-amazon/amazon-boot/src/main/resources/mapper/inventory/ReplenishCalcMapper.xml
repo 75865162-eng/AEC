@@ -47,7 +47,7 @@
             ifnull(dml.lockedqty,0) domesticLockedQty,
             ifnull(po.onway,0) purchaseOnway,
             ifnull(po.undelivered,0) purchaseUndelivered,
-            ma.workbook_detail workbookDetail
+            ifnull(maw.workbook_detail, ma.workbook_detail) workbookDetail
         FROM t_inventory_report t
         LEFT JOIN t_amazon_auth a ON a.id = t.amazonAuthId
         LEFT JOIN t_marketplace m ON m.marketplaceId = t.marketplaceid
@@ -57,6 +57,8 @@
         LEFT JOIN t_product_in_order sys ON sys.pid = i.id
         LEFT JOIN t_product_info_status_define s ON s.name = i.status AND s.shopid = a.shop_id
         LEFT JOIN db_erp.t_erp_material ma ON ma.sku = ifnull(opt.msku, i.sku) AND ma.shopid = a.shop_id
+        -- 淡旺季档位取数：ERP商品主档 sku 实为 ASIN，需用 t_product_info.asin 关联(原有 ma 用 seller sku 关联对其取不到档位)
+        LEFT JOIN db_erp.t_erp_material maw ON maw.sku = i.asin AND maw.shopid = a.shop_id
         LEFT JOIN db_admin.t_userinfo u ON u.id = ma.owner
         -- 海外仓可用库存(ftype=oversea_usable)
         LEFT JOIN (

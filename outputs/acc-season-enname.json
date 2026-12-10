@@ -1,0 +1,78 @@
+{
+  "time": "2026-12-10T02:20:56.167Z",
+  "material": {
+    "id": "2130372733107687425",
+    "sku": "B0FB37V8G7"
+  },
+  "results": [
+    {
+      "name": "产品编辑页出现\"英文名\"字段",
+      "ok": true,
+      "detail": "labelCount=2"
+    },
+    {
+      "name": "英文名输入框可定位",
+      "ok": true,
+      "detail": "inputCount=1"
+    },
+    {
+      "name": "英文名输入框可填写",
+      "ok": true,
+      "detail": "value=AutoTest English Name"
+    },
+    {
+      "name": "点击保存按钮",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "英文名保存后回显正确",
+      "ok": false,
+      "detail": "echo="
+    },
+    {
+      "name": "补货建议页加载(非白屏)",
+      "ok": true,
+      "detail": "len=15916"
+    },
+    {
+      "name": "补货规则按钮存在",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "影响因子Tab存在",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "影响因子Tab-启用开关存在",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "影响因子Tab-强度滑块存在",
+      "ok": true,
+      "detail": "slider=1"
+    },
+    {
+      "name": "重新计算按钮存在",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "补货验收异常",
+      "ok": false,
+      "detail": "TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: /重新计算/ }).first()\u001b[22m\n\u001b[2m    - locator resolved to <button type=\"button\" data-v-cc3829e3=\"\" aria-disabled=\"false\" class=\"el-button el-button--primary el-button--default\">…</button>\u001b[22m\n\u001b[2m  - attempting click action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is visible, enabled and stable\u001b[22m\n\u001b[2m      - scrolling into view if needed\u001b[22m\n\u001b[2m      - done scrolling\u001b[22m\n\u001b[2m      - <div role=\"dialog\" aria-modal=\"true\" aria-label=\"补货规则设置\" class=\"el-overlay-dialog\" aria-describedby=\"el-id-5306-59\">…</div> from <div class=\"el-overlay el-modal-dialog\">…</div> subtree intercepts pointer events\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is visible, enabled and stable\u001b[22m\n\u001b[2m      - scrolling into view if needed\u001b[22m\n\u001b[2m      - done scrolling\u001b[22m\n\u001b[2m      - <div role=\"dialog\" aria-modal=\"true\" aria-label=\"补货规则设置\" class=\"el-overlay-dialog\" aria-describedby=\"el-id-5306-59\">…</div> from <div class=\"el-overlay el-modal-dialog\">…</div> subtree intercepts pointer events\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    58 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m       - element is visible, enabled and stable\u001b[22m\n\u001b[2m       - scrolling into view if needed\u001b[22m\n\u001b[2m       - done scrolling\u001b[22m\n\u001b[2m       - <div role=\"dialog\" aria-modal=\"true\" aria-label=\"补货规则设置\" class=\"el-overlay-dialog\" aria-describedby=\"el-id-5306-59\">…</div> from <div class=\"el-overlay el-modal-dialog\">…</div> subtree intercepts pointer events\u001b[22m\n\u001b[2m     - retrying click action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n"
+    },
+    {
+      "name": "页面零JS错误",
+      "ok": false,
+      "detail": "canceled || canceled"
+    }
+  ],
+  "pageErrors": [
+    "canceled",
+    "canceled"
+  ]
+}
