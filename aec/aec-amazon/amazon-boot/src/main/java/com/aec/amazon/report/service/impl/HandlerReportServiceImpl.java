@@ -263,6 +263,52 @@ public class HandlerReportServiceImpl implements IHandlerReportService,IAwsSQSMe
 		 amazonAuthorityService.executThread(runnables,"requestReport");
 	}
 	
+	/**
+	 * 流量报表回看（根治 Sessions/PV 为 0）
+	 * 亚马逊「销售和流量」报表的流量指标(Sessions/PageViews/BuyBox)有 72h+ 结算延迟：
+	 * 每天 T+1 拉取的报表里销量/订单正常，但流量字段还是未结算的 0 占位值。
+	 * 本方法重拉 T-3、T-7 两个已结算日期的流量报表，后续经 refresh/process/download/summary 链路
+	 * 用真实值覆盖占位 0（downloadRefresh 先删同 byday 行再落库，天然幂等）。
+	 */
+	@Override
+	public void requestTrafficLookback() {
+		// T-3 / T-7：均超过亚马逊 72h 结算窗口，且落在宽表近7天统计口径内
+		int[] lookbackDays = new int[]{3, 7};
+		for (int days : lookbackDays) {
+			Calendar c = Calendar.getInstance();
+			c.add(Calendar.DATE, -days);
+			String day = GeneralUtil.formatDate(c.getTime());
+			requestTrafficDay(day);
+		}
+	}
+
+	@Override
+	public void requestTrafficBackfill(String start, String end) {
+		if (start == null || end == null) return;
+		try {
+			java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("yyyy-MM-dd");
+			java.util.Date d1 = fmt.parse(start);
+			java.util.Date d2 = fmt.parse(end);
+			Calendar cur = Calendar.getInstance();
+			cur.setTime(d1);
+			Calendar last = Calendar.getInstance();
+			last.setTime(d2);
+			// 上限 60 天，避免误传大区间打爆亚马逊报表配额
+			int guard = 0;
+			while (!cur.after(last) && guard++ < 60) {
+				requestTrafficDay(fmt.format(cur.getTime()));
+				cur.add(Calendar.DATE, 1);
+			}
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+	}
+
+	/** 单日流量报表申请：ignore=true 跳过6小时去重，按单日窗口申请 */
+	private void requestTrafficDay(String day) {
+		this.requestReport("SalesAndTrafficBusinessReport", day, day, true);
+	}
+
 	public void requestReport(List<AmazonAuthority> amazonAuthorityList, String reportType, Date start, Date end,Boolean ignore) {
 		ReportRequestType type = iReportRequestTypeService.findByTypeCode(reportType);
 		if(type==null)return;

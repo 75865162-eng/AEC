@@ -47,6 +47,8 @@ public class ReportController {
 	@Autowired
 	IHandlerReportService handlerReportService;
 	@Resource
+	com.aec.amazon.report.service.IDataHealService dataHealService;
+	@Resource
 	ISummaryOrderReportService summaryOrderReportService;
 	@Resource
 	IUserSalesRankService userSalesRankService;
@@ -110,6 +112,38 @@ public class ReportController {
     public Result<?> requestReportIgnoreAction(@PathVariable String type) {
     	handlerReportService.requestReport(type,true); 
         return Result.success();
+    }
+
+    /**
+     * 流量报表回看：重拉 T-3/T-7 已结算流量数据，覆盖 T+1 的 0 占位值。
+     * 由 Quartz 每天调度；也可手动触发做历史回填。
+     */
+    @GetMapping("/requestTrafficLookback")
+    public Result<?> requestTrafficLookbackAction() {
+    	log.info("流量报表回看启动-----"+new Date());
+    	handlerReportService.requestTrafficLookback();
+    	return Result.success();
+    }
+
+    /** 流量报表历史回填：按 yyyy-MM-dd 区间逐日重拉已结算流量数据（一次性修复历史0占位） */
+    @GetMapping("/requestTrafficBackfill")
+    public Result<?> requestTrafficBackfillAction(String start, String end) {
+    	log.info("流量报表历史回填启动-----"+new Date()+" "+start+"~"+end);
+    	handlerReportService.requestTrafficBackfill(start, end);
+    	return Result.success();
+    }
+
+    /** 数据自愈巡检：每日定时触发，遍历规则表判定未就绪数据并强制重拉 */
+    @GetMapping("/dataHeal/inspect")
+    public Result<?> dataHealInspectAction() {
+    	log.info("数据自愈巡检启动-----"+new Date());
+    	return Result.success(dataHealService.inspect());
+    }
+
+    /** 数据自愈规则列表（运维查看） */
+    @GetMapping("/dataHeal/rules")
+    public Result<?> dataHealRulesAction() {
+    	return Result.success(dataHealService.listRules());
     }
  
     
