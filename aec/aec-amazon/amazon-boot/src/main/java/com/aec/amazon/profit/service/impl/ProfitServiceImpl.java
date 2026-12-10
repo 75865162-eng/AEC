@@ -1148,7 +1148,9 @@ public class ProfitServiceImpl implements IProfitService{
 		if(inputDimension_local == null||fbaFee==null) {
 			return null;
 		}
-		isSmlAndLight=checkLight(country,isSmlAndLight,price,ref.getType());
+		// [毛利兜底] 佣金费率表可能无匹配(如 product_group='PC')，ref 为 null 时不再 NPE 中断毛利计算；
+		// 佣金金额下方已用亚马逊报表 estimatedReferralFeePerUnit，此处仅用于轻小件品类判断，null 时按普通品类处理。
+		isSmlAndLight=checkLight(country,isSmlAndLight,price,ref==null?null:ref.getType());
 		InputDimensions inputDimensionNew = new InputDimensions();
 		inputDimensionNew.setLength(new ItemMeasure(fbaFee.getLongestSide(), getDimUnit(country)));
 		inputDimensionNew.setWidth(new ItemMeasure(fbaFee.getMedianSide(), getDimUnit(country)));
@@ -1595,7 +1597,9 @@ public class ProfitServiceImpl implements IProfitService{
 		BigDecimal referralFee = new BigDecimal("0.0");
 		ReferralFee resultfee = referralFeeService.getReferralFeeByTypeCountry(typeId, country);// 根据国家和id或parent_id查询计算标准
 		if (resultfee == null) {
-			return referralFee;
+			// [毛利兜底] 费率表无匹配品类时按亚马逊标准佣金 15% 计算，避免佣金记 0 导致毛利虚高/算不出；
+			// 有匹配时仍走下面的真实阶梯费率，故为"缺则15%"兜底而非强制覆盖。
+			return sellingPrice == null ? referralFee : sellingPrice.multiply(new BigDecimal("0.15"));
 		}
 		BigDecimal min = resultfee.getLoweast();
 		if(country.equals("US")&&typeId==11) {
