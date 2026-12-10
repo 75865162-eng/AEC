@@ -1,0 +1,337 @@
+package com.aec.amazon.adv.batch.service.impl;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import jakarta.annotation.Resource;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
+import com.aec.amazon.adv.batch.dao.AutoKeywordLogMapper;
+import com.aec.amazon.adv.batch.dao.AutoKeywordRuleMapper;
+import com.aec.amazon.adv.batch.pojo.AutoKeywordLog;
+import com.aec.amazon.adv.batch.pojo.AutoKeywordRule;
+import com.aec.amazon.adv.batch.service.IAutoKeywordService;
+import com.aec.amazon.adv.common.pojo.BaseException;
+import com.aec.amazon.adv.sp.service.IAmzAdvKeywordsService;
+import com.aec.common.user.UserInfo;
+import com.github.miemiedev.mybatis.paginator.domain.PageBounds;
+import com.github.miemiedev.mybatis.paginator.domain.PageList;
+
+import tk.mybatis.mapper.entity.Example;
+
+/**
+ * 自动加词（搜索词转精准加投）实现。
+ *
+ * 数据链：搜索词报表(近N天) JOIN 文本表 JOIN 归因表 → 按 queryid 聚合
+ *        → 阈值过滤(点击/转化/ACOS) → 双重去重(已有关键词 + 已加日志)
+ *        → 复用 amzCreateKeywords 写 EXACT 词 → 写执行日志。
+ *
+ * 安全护栏：
+ *  - 每规则每次最多 maxAddPerRun 个词（默认20）
+ *  - 双重去重，绝不重复加词
+ *  - 全限定库名跨库读报表，不依赖Interceptor
+ *  - 系统身份 user 仅用于审计，授权来自 profile
+ */
+@Service
+public class AutoKeywordServiceImpl implements IAutoKeywordService {
+    private static final Logger log = LoggerFactory.getLogger(AutoKeywordServiceImpl.class);
+
+    @Resource private AutoKeywordRuleMapper ruleMapper;
+    @Resource private AutoKeywordLogMapper logMapper;
+    @Resource private IAmzAdvKeywordsService amzAdvKeywordsService;
+
+    /** 扫描时向报表表多取一些候选，供去重后仍能填满 maxAddPerRun */
+    private static final int SCAN_MULTIPLIER = 4;
+
+    @Override
+    public List<AutoKeywordRule> listRules(String profileid, String ruleState) {
+        Example e = new Example(AutoKeywordRule.class);
+        Example.Criteria c = e.createCriteria();
+        if (profileid != null && !profileid.trim().isEmpty()) {
+            c.andEqualTo("profileid", new BigInteger(profileid));
+        }
+        if (ruleState != null && !ruleState.trim().isEmpty()) {
+            c.andEqualTo("ruleState", ruleState);
+        }
+        e.setOrderByClause("updated_date desc");
+        return ruleMapper.selectByExample(e);
+    }
+
+    @Override
+    public AutoKeywordRule getRule(Long id) {
+        return ruleMapper.selectByPrimaryKey(id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AutoKeywordRule saveRule(AutoKeywordRule rule, UserInfo user) {
+        Date now = new Date();
+        if (rule.getId() == null) {
+            rule.setCreatedDate(now);
+            rule.setUpdatedDate(now);
+            if (rule.getRuleState() == null) rule.setRuleState("ENABLED");
+            ruleMapper.insertSelective(rule);
+        } else {
+            rule.setUpdatedDate(now);
+            ruleMapper.updateByPrimaryKeySelective(rule);
+        }
+        return rule;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteRule(Long id) {
+        ruleMapper.deleteByPrimaryKey(id);
+    }
+
+    /** 系统身份：定时任务无登录态，授权来自 profile，user 仅用于审计日志 */
+    private UserInfo systemUser() {
+        UserInfo u = new UserInfo();
+        u.setId("1");
+        return u;
+    }
+
+    @Override
+    public Map<String, Object> executeAll() {
+        Map<String, Object> summary = new HashMap<String, Object>();
+        List<AutoKeywordRule> rules = listRules(null, "ENABLED");
+        int totalAdded = 0, totalSkipped = 0, totalFailed = 0, ruleRun = 0;
+        List<Map<String, Object>> perRule = new ArrayList<Map<String, Object>>();
+        for (AutoKeywordRule rule : rules) {
+            try {
+                Map<String, Object> r = executeRule(rule.getId(), null);
+                Object a = r.get("added");
+                Object s = r.get("skipped");
+                if (a instanceof Number) totalAdded += ((Number) a).intValue();
+                if (s instanceof Number) totalSkipped += ((Number) s).intValue();
+                ruleRun++;
+                perRule.add(r);
+            } catch (Exception ex) {
+                totalFailed++;
+                log.error("[auto-keyword] 规则{}执行异常: {}", rule.getId(), ex.getMessage(), ex);
+                Map<String, Object> err = new HashMap<String, Object>();
+                err.put("ruleId", rule.getId());
+                err.put("error", String.valueOf(ex.getMessage()));
+                perRule.add(err);
+            }
+        }
+        summary.put("ok", true);
+        summary.put("rulesRun", ruleRun);
+        summary.put("totalAdded", totalAdded);
+        summary.put("totalSkipped", totalSkipped);
+        summary.put("totalFailedRules", totalFailed);
+        summary.put("details", perRule);
+        return summary;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> executeRule(Long ruleId, UserInfo operator) {
+        AutoKeywordRule rule = ruleMapper.selectByPrimaryKey(ruleId);
+        if (rule == null) throw new BaseException("规则不存在");
+        if (!"ENABLED".equalsIgnoreCase(String.valueOf(rule.getRuleState()))) {
+            throw new BaseException("规则未启用");
+        }
+        UserInfo user = (operator != null) ? operator : systemUser();
+
+        int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
+        int lookback = rule.getLookbackDays() == null ? 30 : rule.getLookbackDays();
+        int minClicks = rule.getMinClicks() == null ? 5 : rule.getMinClicks();
+        int minConv = rule.getMinConversions() == null ? 1 : rule.getMinConversions();
+        BigDecimal maxAcos = rule.getMaxAcos();
+        BigDecimal defaultBid = rule.getDefaultBid() == null ? new BigDecimal("0.30") : rule.getDefaultBid();
+
+        // 1. 扫描候选（多取一些，供去重后填满）
+        List<Map<String, Object>> candidates = ruleMapper.scanCandidates(
+                rule.getProfileid(), rule.getCampaignid(), rule.getAdgroupid(),
+                lookback, minClicks, minConv, Math.max(50, maxAdd * SCAN_MULTIPLIER));
+
+        int added = 0, skipped = 0;
+        Date execTime = new Date();
+        JSONArray toCreate = new JSONArray();
+        List<AutoKeywordLog> pendingLogs = new ArrayList<AutoKeywordLog>();
+        // 本批次内部去重（同一 queryid 聚合后唯一，但防御）
+        java.util.Set<String> batchSeen = new java.util.HashSet<String>();
+
+        for (Map<String, Object> row : candidates) {
+            if (added + toCreate.size() >= maxAdd) break;
+            BigInteger queryid = toBigInt(row.get("queryid"));
+            String queryText = str(row.get("queryText"));
+            BigInteger campaignid = toBigInt(row.get("campaignid"));
+            BigInteger adgroupid = toBigInt(row.get("adgroupid"));
+            if (queryText == null || queryText.trim().isEmpty() || campaignid == null || adgroupid == null) {
+                continue;
+            }
+            queryText = queryText.trim();
+
+            // ACOS 护栏：有花费有销售才算得出 ACOS；有花费无销售(=0转化)已被 minConv 过滤
+            BigDecimal cost = toDec(row.get("cost"));
+            BigDecimal sales = toDec(row.get("sales"));
+            BigDecimal acos = null;
+            if (cost != null && sales != null && sales.compareTo(BigDecimal.ZERO) > 0) {
+                acos = cost.divide(sales, 4, BigDecimal.ROUND_HALF_UP);
+            }
+            if (maxAcos != null && acos != null && acos.compareTo(maxAcos) > 0) {
+                writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
+                        "SKIP_THRESHOLD", "ACOS " + pct(acos) + " 超过上限 " + pct(maxAcos), execTime);
+                skipped++;
+                continue;
+            }
+
+            // 去重1：日志表已加过
+            if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) {
+                skipped++;
+                continue;
+            }
+            // 去重2：亚马逊关键词表已存在同名 EXACT
+            if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText, "EXACT") > 0) {
+                writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
+                        "SKIP_DUP", "广告组已存在该精准词", execTime);
+                skipped++;
+                continue;
+            }
+            String dedupKey = adgroupid + "|" + queryText.toLowerCase();
+            if (!batchSeen.add(dedupKey)) {
+                skipped++;
+                continue;
+            }
+
+            // 构造创建参数（复用 amzCreateKeywords 的 JSON 契约）
+            JSONObject kw = new JSONObject();
+            kw.put("keywordtext", queryText);
+            kw.put("matchtype", "EXACT");
+            kw.put("bid", defaultBid);
+            kw.put("campaignid", campaignid);
+            kw.put("adgroupid", adgroupid);
+            kw.put("state", "ENABLED");
+            toCreate.add(kw);
+
+            AutoKeywordLog lg = new AutoKeywordLog();
+            lg.setRuleId(ruleId);
+            lg.setProfileid(rule.getProfileid());
+            lg.setQueryid(queryid);
+            lg.setQueryText(queryText);
+            lg.setCampaignid(campaignid);
+            lg.setAdgroupid(adgroupid);
+            lg.setKeywordText(queryText);
+            lg.setMatchType("EXACT");
+            lg.setBid(defaultBid);
+            lg.setClicks(toInt(row.get("clicks")));
+            lg.setCost(cost);
+            lg.setSales(sales);
+            lg.setConversions(toInt(row.get("conversions")));
+            lg.setAcos(acos);
+            lg.setExecTime(execTime);
+            pendingLogs.add(lg);
+        }
+
+        // 2. 批量写 Amazon（一次 API 调用，复用现有写入能力+审计）
+        if (toCreate.size() > 0) {
+            try {
+                amzAdvKeywordsService.amzCreateKeywords(user, rule.getProfileid().toString(), toCreate);
+                for (AutoKeywordLog lg : pendingLogs) {
+                    lg.setAction("ADDED");
+                    lg.setReason("高转化搜索词转精准加投：点击" + lg.getClicks()
+                            + " 转化" + lg.getConversions()
+                            + " ACOS" + (lg.getAcos() == null ? "N/A" : pct(lg.getAcos())));
+                    logMapper.insertSelective(lg);
+                }
+                added = toCreate.size();
+            } catch (Exception ex) {
+                // 写入失败：逐条记 FAILED，不伪造成功
+                log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, ex.getMessage(), ex);
+                for (AutoKeywordLog lg : pendingLogs) {
+                    lg.setAction("FAILED");
+                    lg.setReason("写入失败：" + String.valueOf(ex.getMessage()));
+                    try { logMapper.insertSelective(lg); } catch (Exception ignore) {}
+                }
+                throw new BaseException("写Amazon失败：" + ex.getMessage());
+            }
+        }
+
+        // 3. 更新规则上次执行时间
+        AutoKeywordRule upd = new AutoKeywordRule();
+        upd.setId(ruleId);
+        upd.setLastRunTime(execTime);
+        ruleMapper.updateByPrimaryKeySelective(upd);
+
+        Map<String, Object> res = new HashMap<String, Object>();
+        res.put("ok", true);
+        res.put("ruleId", ruleId);
+        res.put("profileid", String.valueOf(rule.getProfileid()));
+        res.put("candidates", candidates.size());
+        res.put("added", added);
+        res.put("skipped", skipped);
+        res.put("execTime", execTime);
+        return res;
+    }
+
+    private void writeSkipLog(AutoKeywordRule rule, BigInteger queryid, String queryText,
+                              BigInteger campaignid, BigInteger adgroupid, Map<String, Object> row,
+                              BigDecimal acos, String action, String reason, Date execTime) {
+        try {
+            AutoKeywordLog lg = new AutoKeywordLog();
+            lg.setRuleId(rule.getId());
+            lg.setProfileid(rule.getProfileid());
+            lg.setQueryid(queryid);
+            lg.setQueryText(queryText);
+            lg.setCampaignid(campaignid);
+            lg.setAdgroupid(adgroupid);
+            lg.setKeywordText(queryText);
+            lg.setMatchType("EXACT");
+            lg.setClicks(toInt(row.get("clicks")));
+            lg.setCost(toDec(row.get("cost")));
+            lg.setSales(toDec(row.get("sales")));
+            lg.setConversions(toInt(row.get("conversions")));
+            lg.setAcos(acos);
+            lg.setAction(action);
+            lg.setReason(reason);
+            lg.setExecTime(execTime);
+            // 去重uk可能导致重复skip冲突，忽略
+            logMapper.insertSelective(lg);
+        } catch (Exception ignore) {}
+    }
+
+    @Override
+    public List<Map<String, Object>> queryLogs(Long ruleId, String profileid, String action, Integer limit) {
+        BigInteger pid = null;
+        if (profileid != null && !profileid.trim().isEmpty()) pid = new BigInteger(profileid);
+        return logMapper.queryLogs(ruleId, pid, action, null, limit == null ? 100 : Math.min(limit, 500));
+    }
+
+    @Override
+    public void ensureScheduler() {
+        // 定时任务通过 t_sys_quartz_task 统一注册（部署时初始化一条 jobPath 指向
+        // /amazonadv/api/v1/autoKeyword/executeAll，每6小时一次），此处无需逐规则注册。
+    }
+
+    // ---------- 工具 ----------
+    private static String str(Object o) { return o == null ? null : String.valueOf(o); }
+    private static BigInteger toBigInt(Object o) {
+        if (o == null) return null;
+        try { return new BigInteger(String.valueOf(o)); } catch (Exception e) { return null; }
+    }
+    private static BigDecimal toDec(Object o) {
+        if (o == null) return null;
+        try { return new BigDecimal(String.valueOf(o)); } catch (Exception e) { return null; }
+    }
+    private static Integer toInt(Object o) {
+        if (o == null) return 0;
+        try { return ((Number) o).intValue(); } catch (Exception e) { return 0; }
+    }
+    private static String pct(BigDecimal v) {
+        if (v == null) return "N/A";
+        return v.multiply(new BigDecimal("100")).setScale(1, BigDecimal.ROUND_HALF_UP).toPlainString() + "%";
+    }
+}
