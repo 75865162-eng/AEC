@@ -47,6 +47,8 @@ public class ReportController {
 	@Autowired
 	IHandlerReportService handlerReportService;
 	@Resource
+	com.aec.amazon.report.service.IDataHealService dataHealService;
+	@Resource
 	ISummaryOrderReportService summaryOrderReportService;
 	@Resource
 	IUserSalesRankService userSalesRankService;
@@ -129,6 +131,19 @@ public class ReportController {
     	log.info("流量报表历史回填启动-----"+new Date()+" "+start+"~"+end);
     	handlerReportService.requestTrafficBackfill(start, end);
     	return Result.success();
+    }
+
+    /** 数据自愈巡检：每日定时触发，遍历规则表判定未就绪数据并强制重拉 */
+    @GetMapping("/dataHeal/inspect")
+    public Result<?> dataHealInspectAction() {
+    	log.info("数据自愈巡检启动-----"+new Date());
+    	return Result.success(dataHealService.inspect());
+    }
+
+    /** 数据自愈规则列表（运维查看） */
+    @GetMapping("/dataHeal/rules")
+    public Result<?> dataHealRulesAction() {
+    	return Result.success(dataHealService.listRules());
     }
  
     
