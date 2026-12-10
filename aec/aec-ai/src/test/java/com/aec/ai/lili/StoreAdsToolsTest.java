@@ -18,9 +18,9 @@ class StoreAdsToolsTest {
     private final StoreAdsTools tools = new StoreAdsTools(null);
 
     @Test
-    void registersAllNineAdsTools() {
+    void registersAllTwelveAdsTools() {
         List<RuntimeTools.ExtraSkillTool> list = tools.extraSkillTools();
-        assertEquals(9, list.size());
+        assertEquals(12, list.size());
         List<String> names = list.stream().map(x -> x.definition.name).toList();
         assertTrue(names.contains("ads_get_connection_status"));
         assertTrue(names.contains("ads_list_entities"));
@@ -31,8 +31,46 @@ class StoreAdsToolsTest {
         assertTrue(names.contains("ads_get_settings"));
         assertTrue(names.contains("ads_prepare_apply"));
         assertTrue(names.contains("ads_prepare_changes"));
+        // v2.2 新增的 3 个表现数据工具
+        assertTrue(names.contains("ads_get_keyword_performance"));
+        assertTrue(names.contains("ads_get_campaign_performance"));
+        assertTrue(names.contains("ads_get_product_signals"));
         // 全部只读
         list.forEach(x -> assertTrue(x.definition.readOnly()));
+    }
+
+    @Test
+    void newPerformanceToolsRejectInvalidScopeWithoutDatasource() throws Exception {
+        // 无 JDBC 时，3 个新工具先做参数校验：非法 scope 必须拒绝，绝不造数据。
+        @SuppressWarnings("unchecked")
+        Map<String, Object> kw = (Map<String, Object>) tools.getKeywordPerformance(
+            Map.of("store_scope", "not-a-number"));
+        assertEquals(false, kw.get("ok"));
+        assertEquals("invalid_store_scope", kw.get("error"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> camp = (Map<String, Object>) tools.getCampaignPerformance(
+            Map.of("store_scope", "not-a-number"));
+        assertEquals(false, camp.get("ok"));
+        assertEquals("invalid_store_scope", camp.get("error"));
+        // product_signals 无 scope 参数，无数据源时如实拒绝而非造数据
+        @SuppressWarnings("unchecked")
+        Map<String, Object> prod = (Map<String, Object>) tools.getProductSignals(Map.of());
+        assertEquals(false, prod.get("ok"));
+        assertEquals("datasource_unavailable", prod.get("error"));
+    }
+
+    @Test
+    void perfLimitAndOffsetHelpersCapCorrectly() throws Exception {
+        var clampPerf = StoreAdsTools.class.getDeclaredMethod("clampPerf", Object.class);
+        clampPerf.setAccessible(true);
+        assertEquals(2000, clampPerf.invoke(tools, new Object[]{null}));
+        assertEquals(500, clampPerf.invoke(tools, new Object[]{500}));
+        assertEquals(2000, clampPerf.invoke(tools, new Object[]{99999}));
+        var offsetOf = StoreAdsTools.class.getDeclaredMethod("offsetOf", Object.class);
+        offsetOf.setAccessible(true);
+        assertEquals(0L, ((Number) offsetOf.invoke(tools, new Object[]{null})).longValue());
+        assertEquals(200L, ((Number) offsetOf.invoke(tools, new Object[]{200})).longValue());
+        assertEquals(0L, ((Number) offsetOf.invoke(tools, new Object[]{-5})).longValue());
     }
 
     @Test
