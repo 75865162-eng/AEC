@@ -24,9 +24,9 @@
 			<Helper name="产品分析" />
 		</div>
 
-		<!-- 时间段 + 对比（参考竞品：顶部日期范围 + 右上角对比选择器） -->
+		<!-- 时间段 + 对比 + 列组：合并为单行，整体两行布局 -->
 		<div class="period-bar el-white-bg">
-			<el-select v-model="periodPreset" @change="onPeriodPreset" style="width:110px">
+			<el-select v-model="periodPreset" @change="onPeriodPreset" style="width:100px">
 				<el-option label="近7天" value="7" />
 				<el-option label="近15天" value="15" />
 				<el-option label="近30天" value="30" />
@@ -35,7 +35,7 @@
 			<el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
 				range-separator="~" start-placeholder="开始日期" end-placeholder="结束日期"
 				:disabled-date="d => d.getTime() > Date.now()" :clearable="false" @change="onDateChange"
-				style="width:250px" />
+				style="width:215px" />
 			<el-popover v-model:visible="comparePop" placement="bottom-start" :width="250" trigger="click">
 				<template #reference>
 					<el-button class="ic-btn">
@@ -55,7 +55,6 @@
 							range-separator="~" start-placeholder="对比开始" end-placeholder="对比结束"
 							:disabled-date="d => d.getTime() > Date.now()" style="width:100%" />
 					</div>
-					<div v-if="cmpDraft === 'yoy'" class="cmp-hint">生产库无去年同期数据，同比值将显示 `-`</div>
 					<div class="compare-actions">
 						<el-button size="small" @click="comparePop = false">取消</el-button>
 						<el-button size="small" type="primary" @click="applyCompare">确定</el-button>
@@ -65,11 +64,8 @@
 			<el-tag v-if="compareMode !== 'none'" size="small" closable @close="clearCompare"
 				class="cmp-tag">{{ compareLabel }}</el-tag>
 			<el-button class="ic-btn" title="重置" @click="resetPeriod">重置</el-button>
-		</div>
-
-		<!-- 列组快捷定位 -->
-		<div class="group-nav el-white-bg">
-			<el-radio-group v-model="colGroup" size="small">
+			<span class="bar-sep"></span>
+			<el-radio-group v-model="colGroup" size="small" class="group-switch">
 				<el-radio-button label="all">全部列</el-radio-button>
 				<el-radio-button label="base">基础信息</el-radio-button>
 				<el-radio-button label="sale">销售流量</el-radio-button>
@@ -81,7 +77,6 @@
 				<setting-two theme="outline" size="16" :strokeWidth="3" />
 				<span>自定义列</span>
 			</el-button>
-			<span class="tip">共 {{ tableData.total }} 条 · 销售类随所选区间真实聚合（t_orders_summary），广告/利润/库存为最新快照；负面话题来自亚马逊官方Customer Feedback，仅7站点，话题级数据非商品星级</span>
 		</div>
 
 		<div class="table-wrap el-white-bg">
@@ -113,7 +108,8 @@
 						</template>
 						<template #default="{ row }">
 							<div class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</div>
-							<div v-if="compareMode !== 'none'" class="cell-cmp">
+							<!-- 仅当该行该列存在真实对比变化率时才展示；无数据不渲染，绝不编造 -->
+							<div v-if="hasCmp(row, col.prop)" class="cell-cmp">
 								<span class="cmp-label">{{ compareLabel }}</span>
 								<span :class="cmpClass(row, col.prop)">{{ cmpText(row, col.prop) }}</span>
 							</div>
@@ -252,11 +248,15 @@ function dynamicLabel(col) {
 	}
 	return col.title;
 }
-// 对比值文案与颜色(中国习惯：涨红跌绿)；无数据显示 '-'
-function cmpText(row, prop) {
+// 是否存在真实对比变化率：后端仅在对比期有数据且非0时给出 delta；无数据一律不展示
+function hasCmp(row, prop) {
+	if (compareMode.value === 'none' || !cmpFields[prop]) return false;
 	const delta = row[cmpFields[prop]];
-	if (delta === null || delta === undefined || delta === '') return '-';
-	const v = Number(delta);
+	return delta !== null && delta !== undefined && delta !== '' && !isNaN(Number(delta));
+}
+// 对比值文案与颜色(中国习惯：涨红跌绿)；仅在 hasCmp 为真时调用，展示真实变化率
+function cmpText(row, prop) {
+	const v = Number(row[cmpFields[prop]]);
 	return (v > 0 ? '+' : '') + v.toFixed(2) + '%';
 }
 function cmpClass(row, prop) {
@@ -565,12 +565,11 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 <style scoped="scoped">
 .main-sty { padding: 0; }
 .gird-line-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
-.period-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; margin-top: 8px; flex-wrap: wrap; }
-.period-bar .ic-btn { display: inline-flex; align-items: center; gap: 4px; }
-.period-bar .cmp-tag { margin-left: 4px; }
-.group-nav { display: flex; align-items: center; gap: 16px; padding: 8px 16px; margin-top: 4px; }
-.group-nav .tip { color: var(--el-text-color-secondary); font-size: 12px; margin-left: auto; }
-.group-nav .ic-btn { display: inline-flex; align-items: center; gap: 4px; }
+.period-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; margin-top: 8px; flex-wrap: nowrap; }
+.period-bar .ic-btn { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.period-bar .cmp-tag { margin-left: 0; }
+.period-bar .bar-sep { width: 1px; height: 20px; background: var(--el-border-color); margin: 0 4px; flex-shrink: 0; }
+.period-bar .group-switch { flex-shrink: 0; }
 .table-wrap { margin-top: 8px; padding: 8px 12px; }
 .pagination-wrap { display: flex; justify-content: flex-end; padding: 12px 0; }
 /* 对比弹窗 */
