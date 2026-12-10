@@ -74,6 +74,23 @@
 				<el-alert :closable="false" type="info" style="margin-top:10px"
 					title="权重合计应为100%。保存时后端会校验表达式合法性与字段，公式错误将拒绝保存。" />
 			</el-tab-pane>
+
+			<!-- Tab3：淡旺季影响因子(全局开关+强度) -->
+			<el-tab-pane label="影响因子" name="season">
+				<div class="tip">按商品详情中维护的「淡旺季档位」修正补货量：以近30天销量为基准，按到货月档位与当前月档位的比例预估到货月销量，再按强度折算为补货影响因子。后续档位将由 AI 智能补齐。</div>
+				<div class="season-row">
+					<span class="season-label">启用淡旺季因子</span>
+					<el-switch v-model="seasonEnabled" />
+					<span class="season-hint">关闭时对现有补货量零影响</span>
+				</div>
+				<div class="season-row">
+					<span class="season-label">影响强度</span>
+					<el-slider v-model="seasonIntensityPct" :min="0" :max="100" :step="5" style="width:260px" :disabled="!seasonEnabled" />
+					<span class="season-val">{{ seasonIntensityPct }}%</span>
+				</div>
+				<el-alert :closable="false" type="info" style="margin-top:10px"
+					title="计算规则" description="档位比 = 到货月档位 ÷ 当前月档位；到货月预估月销量 = 近30天销量 × 档位比；影响因子 = 1 + (档位比 − 1) × 强度；最终用「加权日均 × 影响因子」计算建议补货量。档位数据未补齐(默认全10)时档位比为1，不影响补货。" />
+			</el-tab-pane>
 		</el-tabs>
 
 		<div class="dialog-footer">
@@ -94,6 +111,9 @@
 	const formulaText = ref('');
 	const ruleEditVisible = ref(false);
 	const editing = reactive({});
+	// 淡旺季影响因子（全局开关+强度，强度前端用0-100百分比，后端存0-1）
+	const seasonEnabled = ref(false);
+	const seasonIntensityPct = ref(0);
 
 	function scopeName(s) { return { 0: '全局默认', 1: '店铺站点', 2: '物流渠道', 3: '产品' }[Number(s)] || s; }
 	function routeName(t) { return t === 2 ? '海外仓中转' : (t === 1 ? '国内直发FBA' : '不限'); }
@@ -101,6 +121,15 @@
 	function loadRules() { replenishApi.rules().then(res => { rules.value = res.data || []; }); }
 	function loadFormula() {
 		replenishApi.loadSalesFormula().then(res => { formulaText.value = res.data || ''; });
+	}
+	function loadSeasonConfig() {
+		replenishApi.loadConfig().then(res => {
+			const cfg = res.data || {};
+			const en = cfg.season_enabled;
+			seasonEnabled.value = en === true || en === 1 || String(en) === 'true';
+			const iv = Number(cfg.season_intensity || 0);
+			seasonIntensityPct.value = Math.round((iv <= 1 ? iv * 100 : iv) / 5) * 5;
+		});
 	}
 	function addRule() {
 		Object.assign(editing, {
@@ -130,14 +159,25 @@
 			replenishApi.saveSalesFormula(formulaText.value).then(() => {
 				ElMessage.success('日销量规则已保存'); emit('saved');
 			});
+		} else if (activeTab.value === 'season') {
+			replenishApi.saveSeasonConfig({
+				enabled: seasonEnabled.value,
+				intensity: Number((seasonIntensityPct.value / 100).toFixed(2)),
+			}).then(() => {
+				ElMessage.success('淡旺季影响因子已保存，正在按新配置重新计算…'); emit('recalc'); emit('saved');
+			});
 		} else {
 			emit('saved');
 		}
 	}
-	onMounted(() => { loadRules(); loadFormula(); });
+	onMounted(() => { loadRules(); loadFormula(); loadSeasonConfig(); });
 </script>
 
 <style scoped>
 	.tip { font-size: 12px; color: var(--el-text-color-secondary); margin-bottom: 10px; line-height: 1.6; }
 	.dialog-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+	.season-row { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
+	.season-label { width: 110px; font-size: 13px; color: var(--el-text-color-primary); }
+	.season-hint { font-size: 12px; color: var(--el-text-color-secondary); }
+	.season-val { width: 48px; font-weight: 600; color: var(--el-color-primary); }
 </style>

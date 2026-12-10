@@ -650,6 +650,7 @@ public class MaterialServiceImpl extends  ServiceImpl<MaterialMapper,Material> i
 		material.setSku(materialvo.getSku());
 		material.setUpc(materialvo.getUpc());
 		material.setName(materialvo.getName());
+		material.setEnglishName(materialvo.getEnglishName());
 		material.setSmlAndLight(false);
 		material.setBrandid(materialvo.getBrandid());
 		if(StrUtil.isNotBlank(materialvo.getGroupid())){

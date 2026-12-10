@@ -80,4 +80,6 @@ public class ReplenishCalcSourceVo {
     private Integer purchaseOnway;
     @ApiModelProperty("采购未交货")
     private Integer purchaseUndelivered;
+    @ApiModelProperty("商品详情工作簿JSON(含旺季12月档位peakSeasonWeights)")
+    private String workbookDetail;
 }

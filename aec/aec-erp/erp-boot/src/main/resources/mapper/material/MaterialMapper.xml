@@ -671,7 +671,7 @@
 
 	<select id="findMaterialById" resultType="com.aec.erp.material.pojo.vo.MaterialVO" parameterType="java.lang.String">
 		select c.name supplier,g.name category,u.name ownername, m.supplier supplierId , IFNULL(p.location,p.url) image,IFNULL(p2.location,p2.url) location,
-		 m.id, m.sku,m.name,m.shopid,m.upc,bran.name brand,bran.id brandid,m.itemDimensions,m.pkgDimensions,m.boxDimensions,
+		 m.id, m.sku,m.name,m.english_name englishName,m.shopid,m.upc,bran.name brand,bran.id brandid,m.itemDimensions,m.pkgDimensions,m.boxDimensions,
 		 m.boxnum, m.specification,m.badrate,m.vatrate,m.drawback_rate,m.productCode,m.delivery_cycle,m.other_cost,m.MOQ,
 	     m.purchaseUrl, m.remark,m.categoryid,m.issfg,m.color,m.owner,m.operator,m.opttime,m.price,
 	     m.createdate, m.creator,m.isSmlAndLight,m.assembly_time,m.isDelete,m.effectivedate,m.image imageid,
@@ -848,7 +848,7 @@
     
   <select id="getMaterialInfoBySkuList" resultType="com.aec.erp.material.pojo.vo.MaterialVO"  parameterType="java.util.Map">
    select c.name supplier,g.name category,u.name ownername, m.supplier supplierId , IFNULL(p.location,p.url) image,
-		 m.id, m.sku,m.name,m.shopid,m.upc,bran.name brand,bran.id brandid,m.itemDimensions,m.pkgDimensions,m.boxDimensions,
+		 m.id, m.sku,m.name,m.english_name englishName,m.shopid,m.upc,bran.name brand,bran.id brandid,m.itemDimensions,m.pkgDimensions,m.boxDimensions,
 		 m.boxnum, m.specification,m.badrate,m.vatrate,m.productCode,m.delivery_cycle,m.other_cost,m.MOQ,
 	     m.purchaseUrl, m.remark,m.categoryid,m.issfg,m.color,m.owner,m.operator,m.opttime,m.price,
 	     m.createdate, m.creator,m.isSmlAndLight,m.assembly_time,m.isDelete,m.effectivedate,m.image imageid,

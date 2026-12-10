@@ -15,6 +15,9 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import com.aec.amazon.common.pojo.entity.DaysalesFormula;
 import com.aec.amazon.common.service.IDaysalesFormulaService;
 import com.aec.amazon.common.service.impl.DaysalesFormulaServiceImpl;
@@ -96,10 +99,11 @@ public class ReplenishCalcServiceImpl {
         List<ReplenishCalcSourceVo> sources = calcMapper.selectCalcSources(shopid);
         List<Map<String, Object>> rules = calcMapper.selectRules(shopid);
         DaysalesFormula formula = daysalesFormulaService.selectByShopid(shopid);
+        Map<String, Object> seasonCfg = calcMapper.selectSeasonConfig(shopid);
 
         List<ReplenishResultVo> results = new ArrayList<>();
         for (ReplenishCalcSourceVo src : sources) {
-            results.add(calculateOne(src, rules, formula, shopid));
+            results.add(calculateOne(src, rules, formula, shopid, seasonCfg));
         }
         if (!results.isEmpty()) {
             resultMapper.batchUpsert(results);
@@ -127,12 +131,24 @@ public class ReplenishCalcServiceImpl {
     }
 
     /**
-     * 单条计算。规则优先级：产品(scope=3) > 物流渠道(2) > 店铺站点(1) > 全局(0)。
+     * 单条计算（兼容旧调用/测试：不启用淡旺季因子）。
      */
     public ReplenishResultVo calculateOne(ReplenishCalcSourceVo src,
                                    List<Map<String, Object>> rules,
                                    DaysalesFormula formula,
                                    String shopid) {
+        return calculateOne(src, rules, formula, shopid, null);
+    }
+
+    /**
+     * 单条计算。规则优先级：产品(scope=3) > 物流渠道(2) > 店铺站点(1) > 全局(0)。
+     * seasonCfg 为淡旺季全局配置(season_enabled/season_intensity)，null 表示不启用。
+     */
+    public ReplenishResultVo calculateOne(ReplenishCalcSourceVo src,
+                                   List<Map<String, Object>> rules,
+                                   DaysalesFormula formula,
+                                   String shopid,
+                                   Map<String, Object> seasonCfg) {
         ReplenishResultVo r = new ReplenishResultVo();
         r.setShopid(shopid);
         r.setGroupid(str(src.getGroupid()));
@@ -232,20 +248,35 @@ public class ReplenishCalcServiceImpl {
         r.setLeadDays(leadDays);
         r.setLeadDetail(leadDetail);
 
-        // ---- 覆盖天数 / 断货日期（avg<=0 不除零）----
         Date today = new Date();
-        if (avg > 0) {
-            BigDecimal cover = BigDecimal.valueOf(position).divide(BigDecimal.valueOf(avg), 1, RoundingMode.HALF_UP);
-            r.setCoverDays(cover);
-            long stockoutDays = (long) (position / avg); // FBA可售口径的断货天数
-            r.setStockoutDate(plusDays(today, (int) stockoutDays));
-        }
         Date arriveDate = plusDays(today, leadDays);
         r.setArriveDate(arriveDate);
 
-        // ---- 建议补货量（库存位置法 + MOQ/包装取整）----
-        if (dataEnough && avg > 0) {
-            int target = (int) Math.ceil(avg * (leadDays + coverTarget));
+        // ---- 淡旺季影响因子（近30天销量为基准，到货月档位为目标）----
+        // 公式：档位比 = 到货月档位 / 当前月档位；预估月销量 = 近30天销量 × 档位比；
+        //       影响因子 = 1 + (档位比 - 1) × 强度；生效日均 = 加权日均 × 影响因子。
+        // 默认(关闭/强度0/无档位数据/档位全默认10) => 档位比=1 => 影响因子=1 => 对现有补货量零影响。
+        SeasonInfo season = resolveSeason(src.getWorkbookDetail(), s30, today, arriveDate, seasonCfg);
+        r.setBaseMonthSales(season.baseSales);
+        r.setCurrentMonthTier(season.currentTier);
+        r.setTargetMonthTier(season.targetTier);
+        r.setSeasonIntensity(season.intensity);
+        r.setSeasonFactor(BigDecimal.valueOf(season.factor).setScale(4, RoundingMode.HALF_UP));
+        r.setForecastMonthSales(season.forecast == null ? null
+                : BigDecimal.valueOf(season.forecast).setScale(2, RoundingMode.HALF_UP));
+        double effAvg = avg * season.factor;
+
+        // ---- 覆盖天数 / 断货日期（effAvg<=0 不除零）----
+        if (effAvg > 0) {
+            BigDecimal cover = BigDecimal.valueOf(position).divide(BigDecimal.valueOf(effAvg), 1, RoundingMode.HALF_UP);
+            r.setCoverDays(cover);
+            long stockoutDays = (long) (position / effAvg); // FBA可售口径的断货天数
+            r.setStockoutDate(plusDays(today, (int) stockoutDays));
+        }
+
+        // ---- 建议补货量（库存位置法 + MOQ/包装取整；日均已按淡旺季因子调整）----
+        if (dataEnough && effAvg > 0) {
+            int target = (int) Math.ceil(effAvg * (leadDays + coverTarget));
             int suggest = Math.max(0, target - position);
             r.setTargetStock(target);
             r.setSuggestQty(suggest);
@@ -297,6 +328,94 @@ public class ReplenishCalcServiceImpl {
         r.setPlanStatus("待处理");
         r.setCalcTime(today);
         return r;
+    }
+
+    private static final ObjectMapper SEASON_JSON = new ObjectMapper();
+
+    /** 淡旺季计算中间结果（全部落库供追溯，factor 恒>0）。 */
+    private static class SeasonInfo {
+        BigDecimal baseSales;      // 基准月销量(近30天)
+        Integer currentTier;       // 当前月档位
+        Integer targetTier;        // 到货月档位
+        BigDecimal intensity;      // 强度快照
+        double factor = 1.0;       // 影响因子
+        Double forecast;           // 预估月销量
+    }
+
+    /**
+     * 解析商品详情工作簿的旺季 12 月档位矩阵，计算淡旺季影响因子。
+     * - 基准月销量 = 近30天销量(s30)；当前月 = 今天月份；目标月 = 到货月份。
+     * - 档位比 = 到货月档位 / 当前月档位；预估月销量 = 基准 × 档位比。
+     * - 影响因子 = 1 + (档位比 - 1) × 强度。
+     * 任何缺失(配置关闭/强度<=0/无档位/当前档位<=0)均返回 factor=1，对现有补货量零影响。
+     */
+    private SeasonInfo resolveSeason(String workbookDetail, int baseSales,
+                                     Date today, Date arriveDate, Map<String, Object> seasonCfg) {
+        SeasonInfo s = new SeasonInfo();
+        s.baseSales = BigDecimal.valueOf(baseSales);
+        s.intensity = BigDecimal.ZERO;
+        // 全局开关与强度
+        boolean enabled = seasonCfg != null && boolVal(seasonCfg.get("season_enabled"));
+        double intensity = seasonCfg == null ? 0 : doubleVal(seasonCfg.get("season_intensity"));
+        if (intensity < 0) intensity = 0;
+        if (intensity > 1) intensity = 1;
+        if (!enabled || intensity <= 0 || baseSales <= 0 || workbookDetail == null || workbookDetail.isEmpty()) {
+            s.intensity = BigDecimal.valueOf(intensity).setScale(2, RoundingMode.HALF_UP);
+            return s;
+        }
+        int[] weights = parsePeakSeasonWeights(workbookDetail);
+        if (weights == null) return s;
+        int currentMonth = monthOf(today);   // 1..12
+        int targetMonth = monthOf(arriveDate);
+        int currentTier = weights[currentMonth - 1];
+        int targetTier = weights[targetMonth - 1];
+        s.currentTier = currentTier;
+        s.targetTier = targetTier;
+        s.intensity = BigDecimal.valueOf(intensity).setScale(2, RoundingMode.HALF_UP);
+        // 档位全为默认值(10)或当前档位无效 => 不施加影响
+        if (currentTier <= 0 || targetTier <= 0) return s;
+        double ratio = (double) targetTier / currentTier;
+        s.forecast = baseSales * ratio;
+        s.factor = 1 + (ratio - 1) * intensity;
+        if (s.factor <= 0) s.factor = 0.0001; // 防止极端负因子
+        return s;
+    }
+
+    /** 从 workbookDetail JSON 解析 improvement.peakSeasonWeights 的 12 个月档位。 */
+    private int[] parsePeakSeasonWeights(String json) {
+        try {
+            JsonNode root = SEASON_JSON.readTree(json);
+            JsonNode im = root.get("improvement");
+            if (im == null) return null;
+            JsonNode w = im.get("peakSeasonWeights");
+            if (w == null || !w.isArray() || w.size() < 12) return null;
+            int[] out = new int[12];
+            for (int i = 0; i < 12; i++) {
+                out[i] = w.get(i).asInt(10);
+            }
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static int monthOf(Date d) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTime(d);
+        return cal.get(java.util.Calendar.MONTH) + 1;
+    }
+
+    private static boolean boolVal(Object o) {
+        if (o == null) return false;
+        if (o instanceof Boolean) return (Boolean) o;
+        String s = o.toString();
+        return "1".equals(s) || "true".equalsIgnoreCase(s);
+    }
+
+    private static double doubleVal(Object o) {
+        if (o == null) return 0;
+        if (o instanceof Number) return ((Number) o).doubleValue();
+        try { return Double.parseDouble(o.toString()); } catch (Exception e) { return 0; }
     }
 
     /**

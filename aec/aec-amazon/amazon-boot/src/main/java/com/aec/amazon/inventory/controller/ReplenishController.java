@@ -170,6 +170,31 @@ public class ReplenishController {
         return Result.success(ruleMapper.listVersions(ruleId));
     }
 
+    @ApiOperation("补货全局配置(含淡旺季影响因子开关/强度)")
+    @GetMapping("/config")
+    public Result<Map<String, Object>> config() {
+        Map<String, Object> cfg = ruleMapper.selectConfig(UserInfoContext.get().getCompanyid());
+        if (cfg == null) {
+            cfg = new HashMap<>();
+            cfg.put("season_enabled", false);
+            cfg.put("season_intensity", java.math.BigDecimal.ZERO);
+        }
+        return Result.success(cfg);
+    }
+
+    @ApiOperation("保存淡旺季影响因子配置(全局开关+强度)")
+    @PostMapping("/config/season")
+    public Result<?> saveSeasonConfig(@RequestBody Map<String, Object> body) {
+        Object enabled = body.get("enabled");
+        Object intensity = body.get("intensity");
+        boolean en = enabled != null && (Boolean.TRUE.equals(enabled) || "1".equals(String.valueOf(enabled)) || "true".equalsIgnoreCase(String.valueOf(enabled)));
+        java.math.BigDecimal inten = new java.math.BigDecimal(intensity == null ? "0" : String.valueOf(intensity));
+        if (inten.compareTo(java.math.BigDecimal.ZERO) < 0) inten = java.math.BigDecimal.ZERO;
+        if (inten.compareTo(java.math.BigDecimal.ONE) > 0) inten = java.math.BigDecimal.ONE;
+        ruleMapper.saveSeasonConfig(UserInfoContext.get().getCompanyid(), en, inten);
+        return Result.success();
+    }
+
     // ==================== 补货计划 ====================
 
     @ApiOperation("加入补货计划(单个/批量)")

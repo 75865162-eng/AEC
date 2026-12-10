@@ -39,6 +39,11 @@ public class Material  extends ErpBaseEntity{
     @TableField(value = "name")
     private String name;
 
+	@ApiModelProperty(value = "产品英文名")
+	@Size(max=1000,message="英文名的长度不能超过1000个字符")
+    @TableField(value = "english_name")
+    private String englishName;
+
 	@ApiModelProperty(value = "公司ID【系统填写】")
     @TableField(value = "shopid")
     private String shopid;

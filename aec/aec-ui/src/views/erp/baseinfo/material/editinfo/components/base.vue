@@ -41,9 +41,18 @@
 			</div>
 		</div>
 	</el-form-item>
-	<el-form-item prop="baseforms.name" :rules="{ required: true,  message: '名称不能为空',  }" label="产品名称" >
-		  <el-input v-model="dataForms.name"  placeholder="产品名称"> </el-input>
-	</el-form-item>
+	<el-row>
+		<el-col :span="12">
+			<el-form-item prop="baseforms.name" :rules="{ required: true,  message: '名称不能为空',  }" label="产品名称" >
+				  <el-input v-model="dataForms.name"  placeholder="产品名称"> </el-input>
+			</el-form-item>
+		</el-col>
+		<el-col :span="12">
+			<el-form-item label="英文名">
+				  <el-input v-model="dataForms.englishName"  placeholder="产品英文名"> </el-input>
+			</el-form-item>
+		</el-col>
+	</el-row>
 	
 	<el-row>
 		<el-col :span="12">

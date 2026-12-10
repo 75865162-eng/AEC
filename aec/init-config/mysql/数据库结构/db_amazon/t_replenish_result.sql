@@ -33,6 +33,14 @@ CREATE TABLE IF NOT EXISTS `t_replenish_result` (
   `formula` varchar(500) DEFAULT NULL COMMENT '使用的日销量公式(可追溯)',
   `data_cutoff` datetime DEFAULT NULL COMMENT '销量数据统计截止时间',
 
+  -- ===== 淡旺季影响因子（近30天为基准，到货月档位为目标）=====
+  `base_month_sales` decimal(12,2) DEFAULT NULL COMMENT '基准月销量(近30天销量)，淡旺季计算基准',
+  `current_month_tier` int DEFAULT NULL COMMENT '当前月档位(来自商品详情旺季权重矩阵)',
+  `target_month_tier` int DEFAULT NULL COMMENT '到货月档位(来自商品详情旺季权重矩阵)',
+  `season_intensity` decimal(5,2) DEFAULT NULL COMMENT '本次应用的影响强度(全局配置快照)',
+  `season_factor` decimal(10,4) DEFAULT NULL COMMENT '淡旺季影响因子=1+(档位比-1)×强度；无档位数据=1',
+  `forecast_month_sales` decimal(12,2) DEFAULT NULL COMMENT '到货月预估月销量=近30天销量×档位比',
+
   -- ===== C/E 库存分布(各仓分开，不重复相加) =====
   `fba_available` int DEFAULT 0 COMMENT 'FBA可售库存',
   `fba_reserved` int DEFAULT 0 COMMENT 'FBA预留库存',

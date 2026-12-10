@@ -48,4 +48,16 @@
         SELECT * FROM t_replenish_rule_version WHERE rule_id = #{ruleId} ORDER BY opttime DESC
     </select>
 
+    <select id="selectConfig" resultType="java.util.HashMap">
+        SELECT shopid, lead_time, safe_days, warn_days, season_enabled, season_intensity, updatetime
+        FROM t_replenish_config WHERE shopid = #{shopid,jdbcType=CHAR}
+    </select>
+
+    <insert id="saveSeasonConfig">
+        INSERT INTO t_replenish_config (shopid, season_enabled, season_intensity, updatetime)
+        VALUES (#{shopid,jdbcType=CHAR}, #{enabled}, #{intensity}, NOW())
+        ON DUPLICATE KEY UPDATE
+            season_enabled=VALUES(season_enabled), season_intensity=VALUES(season_intensity), updatetime=NOW()
+    </insert>
+
 </mapper>

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS `t_erp_material` (
   `id` bigint unsigned NOT NULL COMMENT 'ID(h)',
   `sku` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT 'SKU',
   `name` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT '名称',
+  `english_name` varchar(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT '产品英文名',
   `shopid` bigint unsigned DEFAULT NULL COMMENT '公司ID(h)',
   `groupid` bigint unsigned DEFAULT NULL COMMENT '所属店铺',
   `upc` char(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL COMMENT '条码',

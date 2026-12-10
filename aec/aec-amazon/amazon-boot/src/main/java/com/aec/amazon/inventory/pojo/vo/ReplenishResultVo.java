@@ -47,6 +47,19 @@ public class ReplenishResultVo {
     private String formula;
     private Date dataCutoff;
 
+    /** 淡旺季：基准月销量(近30天销量) */
+    private BigDecimal baseMonthSales;
+    /** 淡旺季：当前月档位 */
+    private Integer currentMonthTier;
+    /** 淡旺季：到货月档位 */
+    private Integer targetMonthTier;
+    /** 淡旺季：本次应用强度快照 */
+    private BigDecimal seasonIntensity;
+    /** 淡旺季：影响因子=1+(档位比-1)×强度 */
+    private BigDecimal seasonFactor;
+    /** 淡旺季：到货月预估月销量=近30天销量×档位比 */
+    private BigDecimal forecastMonthSales;
+
     private Integer fbaAvailable;
     private Integer fbaReserved;
     private Integer fbaInboundWorking;

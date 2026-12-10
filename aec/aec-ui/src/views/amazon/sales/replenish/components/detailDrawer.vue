@@ -24,6 +24,20 @@
 				<div>统计截止：{{ fmt(data.dataCutoff) }}　｜　规则版本ID：{{ data.ruleVersionId || '默认' }}</div>
 			</el-alert>
 
+			<template v-if="data.seasonFactor != null">
+				<el-divider content-position="left">淡旺季影响因子</el-divider>
+				<el-descriptions :column="3" border size="small">
+					<el-descriptions-item label="基准月销量(近30天)">{{ data.baseMonthSales == null ? '-' : data.baseMonthSales }}</el-descriptions-item>
+					<el-descriptions-item label="当前月档位">{{ data.currentMonthTier == null ? '-' : data.currentMonthTier }}</el-descriptions-item>
+					<el-descriptions-item label="到货月档位">{{ data.targetMonthTier == null ? '-' : data.targetMonthTier }}</el-descriptions-item>
+					<el-descriptions-item label="影响强度">{{ data.seasonIntensity == null ? '-' : (data.seasonIntensity * 100) + '%' }}</el-descriptions-item>
+					<el-descriptions-item label="影响因子"><b class="hl">{{ data.seasonFactor }}</b></el-descriptions-item>
+					<el-descriptions-item label="到货月预估月销量"><b class="hl">{{ data.forecastMonthSales == null ? '-' : data.forecastMonthSales }}</b></el-descriptions-item>
+				</el-descriptions>
+				<el-alert :closable="false" type="info" style="margin-top:8px"
+					title="档位比 = 到货月档位 ÷ 当前月档位；预估月销量 = 基准月销量 × 档位比；影响因子 = 1 + (档位比 − 1) × 强度；建议补货量按「加权日均 × 影响因子」计算。" />
+			</template>
+
 			<el-divider content-position="left">各仓库存分布(口径分离，不重复相加)</el-divider>
 			<el-table :data="stockRows" border size="small">
 				<el-table-column prop="wh" label="仓库/阶段" />

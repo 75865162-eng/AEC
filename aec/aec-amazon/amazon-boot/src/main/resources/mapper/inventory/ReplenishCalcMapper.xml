@@ -46,7 +46,8 @@
             ifnull(dm.qty,0) domesticQty,
             ifnull(dml.lockedqty,0) domesticLockedQty,
             ifnull(po.onway,0) purchaseOnway,
-            ifnull(po.undelivered,0) purchaseUndelivered
+            ifnull(po.undelivered,0) purchaseUndelivered,
+            ma.workbook_detail workbookDetail
         FROM t_inventory_report t
         LEFT JOIN t_amazon_auth a ON a.id = t.amazonAuthId
         LEFT JOIN t_marketplace m ON m.marketplaceId = t.marketplaceid
@@ -121,6 +122,10 @@
 
     <select id="selectAllShopids" resultType="java.lang.String">
         SELECT DISTINCT shop_id FROM t_amazon_auth WHERE shop_id IS NOT NULL AND shop_id != ''
+    </select>
+
+    <select id="selectSeasonConfig" resultType="java.util.HashMap">
+        SELECT season_enabled, season_intensity FROM t_replenish_config WHERE shopid = #{shopid,jdbcType=CHAR}
     </select>
 
 </mapper>

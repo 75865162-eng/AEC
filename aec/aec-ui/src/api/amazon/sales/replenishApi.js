@@ -62,6 +62,14 @@ function planDetail(id) {
 function logs(bizType) {
     return request.get(BASE + "/logs", { params: { bizType } });
 }
+/** 补货全局配置(含淡旺季开关/强度) */
+function loadConfig() {
+    return request.get(BASE + "/config");
+}
+/** 保存淡旺季影响因子配置(全局开关+强度) */
+function saveSeasonConfig(data) {
+    return request.post(BASE + "/config/season", data);
+}
 /** 加载日销量公式(复用现有产品优化接口) */
 function loadSalesFormula() {
     return request.get("/amazon/api/v1/report/product/productInOpt/loadformula");
@@ -75,5 +83,5 @@ export default {
     list, summary, detail, calculate,
     rules, saveRule, deleteRule, ruleVersions,
     planAdd, planAdjust, linkPurchase, cancelPlan, planList, planDetail, logs,
-    loadSalesFormula, saveSalesFormula,
+    loadConfig, saveSeasonConfig, loadSalesFormula, saveSalesFormula,
 };

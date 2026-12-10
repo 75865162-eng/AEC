@@ -90,6 +90,17 @@
 			<el-table-column v-if="col('sales15')" prop="salesFifteen" label="15日销量" width="100" align="right" sortable="custom" />
 			<el-table-column v-if="col('sales30')" prop="salesMonth" label="30日销量" width="100" align="right" sortable="custom" />
 			<el-table-column v-if="col('avg')" prop="avgSales" label="加权日均" width="90" align="right" />
+			<el-table-column v-if="col('forecast')" prop="forecastMonthSales" label="预估月销量" width="110" align="right">
+				<template #header>
+					<span>预估月销量</span>
+					<el-tooltip content="到货月预估月销量=近30天销量×(到货月档位÷当前月档位)，受补货规则-影响因子开关控制" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
+				</template>
+				<template #default="scope">
+					<span :class="{ 'text-blue': scope.row.seasonFactor && scope.row.seasonFactor != 1 }">
+						{{ scope.row.forecastMonthSales == null ? '-' : scope.row.forecastMonthSales }}
+					</span>
+				</template>
+			</el-table-column>
 			<!-- C FBA库存 -->
 			<el-table-column v-if="col('fba')" label="FBA可用/预留" width="120" align="right">
 				<template #default="scope">{{ scope.row.fbaAvailable || 0 }} / {{ scope.row.fbaReserved || 0 }}</template>
@@ -219,6 +230,7 @@
 		{ prop: 'sales15', label: '15日销量', visible: true },
 		{ prop: 'sales30', label: '30日销量', visible: true },
 		{ prop: 'avg', label: '加权日均', visible: true },
+		{ prop: 'forecast', label: '预估月销量', visible: true },
 		{ prop: 'fba', label: 'FBA可用/预留', visible: true },
 		{ prop: 'fbaIn', label: 'FBA在途', visible: true },
 		{ prop: 'oversea', label: '海外仓', visible: true },
@@ -350,7 +362,7 @@
 	}
 
 	function exportCsv() {
-		const cols = ['market','shopName','msku','sku','asin','salesSeven','salesFifteen','salesMonth','avgSales','fbaAvailable','fbaReserved','overseaQty','domesticQty','coverDays','leadDays','finalQty','priority','stockoutStatus','stockoutDate','planStatus'];
+		const cols = ['market','shopName','msku','sku','asin','salesSeven','salesFifteen','salesMonth','avgSales','forecastMonthSales','seasonFactor','fbaAvailable','fbaReserved','overseaQty','domesticQty','coverDays','leadDays','finalQty','priority','stockoutStatus','stockoutDate','planStatus'];
 		const lines = [cols.join(',')];
 		state.tableData.forEach(r => lines.push(cols.map(c => {
 			let v = r[c]; if (v instanceof Object && v instanceof Date) v = formatDate(v);

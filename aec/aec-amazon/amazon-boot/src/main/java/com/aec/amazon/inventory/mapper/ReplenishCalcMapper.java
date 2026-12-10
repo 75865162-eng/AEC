@@ -29,4 +29,7 @@ public interface ReplenishCalcMapper {
 
     /** 取所有需计算的店铺ID(来自亚马逊授权表 distinct shop_id)，供定时任务遍历。 */
     List<String> selectAllShopids();
+
+    /** 取店铺淡旺季因子全局配置(season_enabled/season_intensity)。 */
+    Map<String, Object> selectSeasonConfig(@Param("shopid") String shopid);
 }

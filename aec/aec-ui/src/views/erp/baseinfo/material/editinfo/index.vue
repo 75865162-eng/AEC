@@ -115,7 +115,7 @@ import materialApi from '@/api/erp/material/materialApi.js';
 		let state =reactive({
 			activeName:"1",
 			forms:{
-				baseforms:{sku:'',name:'',imgfile:{},pkgimgfile:{},
+				baseforms:{sku:'',name:'',englishName:'',imgfile:{},pkgimgfile:{},
 				taglist:"",effectivedate:new Date(),issfg:"0",isDelete:false},
 				supplierforms:[],
 				specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0},
@@ -143,8 +143,8 @@ import materialApi from '@/api/erp/material/materialApi.js';
 					  setTimeout(()=>{
 						    if(checkVisiable("materialeditbaseinfo")){
 					  								state.forms={
-					  										baseforms:{sku:'',name:'',imgfile:{},pkgimgfile:{},
-															   taglist:"",effectivedate:new Date(),issfg:"0",isDelete:false},
+										baseforms:{sku:'',name:'',englishName:'',imgfile:{},pkgimgfile:{},
+												   taglist:"",effectivedate:new Date(),issfg:"0",isDelete:false},
 					  										supplierforms:[],
 					  										specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0},
 					  										consforms:[],

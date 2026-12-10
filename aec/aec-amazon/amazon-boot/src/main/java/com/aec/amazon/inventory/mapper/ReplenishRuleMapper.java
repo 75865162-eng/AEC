@@ -28,4 +28,12 @@ public interface ReplenishRuleMapper {
                     @Param("reason") String reason, @Param("operator") String operator);
 
     List<Map<String, Object>> listVersions(@Param("ruleId") Long ruleId);
+
+    /** 取店铺补货全局配置(含淡旺季开关/强度)；不存在返回 null。 */
+    Map<String, Object> selectConfig(@Param("shopid") String shopid);
+
+    /** 保存/更新店铺补货全局配置的淡旺季因子字段。 */
+    int saveSeasonConfig(@Param("shopid") String shopid,
+                         @Param("enabled") Boolean enabled,
+                         @Param("intensity") java.math.BigDecimal intensity);
 }

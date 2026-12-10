@@ -32,6 +32,7 @@
 			</div>
 		</el-descriptions-item>
 	    <el-descriptions-item label="产品名称"  :span="2">{{baseInfo.name}}</el-descriptions-item>
+	    <el-descriptions-item label="英文名"  :span="2">{{baseInfo.englishName || '-'}}</el-descriptions-item>
 	    <el-descriptions-item  label="SKU" :span="2">{{baseInfo.sku}}</el-descriptions-item>
 		<el-descriptions-item  v-if="type=='product'" label="产品类型" :span="2">
 			 <el-tag v-if="baseInfo.issfg=='0'" type="success" class="ml-2"  effect="plain">单独产品</el-tag>
