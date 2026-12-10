@@ -952,21 +952,61 @@
 		</if>
 		and (op.disable = 0 or op.disable is null) and (t.invalid = 0) and (t.isparent = 0)
 		and t.name is not null and t.name != ''
-		/* 排序白名单：仅允许已知列，防止SQL注入；缺省按7日销量降序 */
+		/* 排序白名单：仅允许已知列，防止SQL注入；缺省按7日销量降序。
+		   注意：MySQL 按别名排序时 NULL 恒排末尾，符合"缺失值沉底"预期 */
 		<choose>
+			<when test="param.sort == 'name'"> order by t.name </when>
+			<when test="param.sort == 'sku'"> order by t.sku </when>
+			<when test="param.sort == 'asin'"> order by t.asin </when>
+			<when test="param.sort == 'msku'"> order by op.msku </when>
+			<when test="param.sort == 'groupname'"> order by gro.name </when>
+			<when test="param.sort == 'marketplacename'"> order by m.name </when>
+			<when test="param.sort == 'brand'"> order by t.brand </when>
+			<when test="param.sort == 'opendate'"> order by t.openDate </when>
+			<when test="param.sort == 'price'"> order by t.price </when>
 			<when test="param.sort == 'sales7'"> order by sales7 </when>
 			<when test="param.sort == 'sales15'"> order by sales15 </when>
 			<when test="param.sort == 'sales30'"> order by sales30 </when>
 			<when test="param.sort == 'order7'"> order by order7 </when>
 			<when test="param.sort == 'order30'"> order by order30 </when>
+			<when test="param.sort == 'avgSalesDay'"> order by avgSalesDay </when>
 			<when test="param.sort == 'sessions'"> order by sessions </when>
 			<when test="param.sort == 'pv'"> order by pv </when>
+			<when test="param.sort == 'conversionRate'"> order by conversionRate </when>
+			<when test="param.sort == 'buybox'"> order by buybox </when>
+			<when test="param.sort == 'unitsOrdered'"> order by unitsOrdered </when>
+			<when test="param.sort == 'adImpressions'"> order by adImpressions </when>
+			<when test="param.sort == 'adClicks'"> order by adClicks </when>
+			<when test="param.sort == 'adCtr'"> order by adCtr </when>
+			<when test="param.sort == 'adSpend'"> order by adSpend </when>
+			<when test="param.sort == 'adCpc'"> order by adCpc </when>
+			<when test="param.sort == 'adSales'"> order by adSales </when>
+			<when test="param.sort == 'adAcos'"> order by adAcos </when>
 			<when test="param.sort == 'grossProfit'"> order by grossProfit </when>
 			<when test="param.sort == 'grossMargin'"> order by grossMargin </when>
 			<when test="param.sort == 'avgGrossProfit'"> order by avgGrossProfit </when>
-			<when test="param.sort == 'suggestedReplenish'"> order by suggestedReplenish </when>
+			<when test="param.sort == 'fbaFulfillable'"> order by fbaFulfillable </when>
 			<when test="param.sort == 'fbaAvailable'"> order by fbaAvailable </when>
+			<when test="param.sort == 'fbaInbound'"> order by fbaInbound </when>
+			<when test="param.sort == 'reservedTransfers'"> order by reservedTransfers </when>
+			<when test="param.sort == 'reservedProcessing'"> order by reservedProcessing </when>
+			<when test="param.sort == 'reservedCustomerOrders'"> order by reservedCustomerOrders </when>
+			<when test="param.sort == 'inboundWorking'"> order by inboundWorking </when>
+			<when test="param.sort == 'inboundShipped'"> order by inboundShipped </when>
+			<when test="param.sort == 'inboundReceiving'"> order by inboundReceiving </when>
+			<when test="param.sort == 'fbaUnsellable'"> order by fbaUnsellable </when>
+			<when test="param.sort == 'researching'"> order by researching </when>
 			<when test="param.sort == 'daysOfSupplyFba'"> order by daysOfSupplyFba </when>
+			<when test="param.sort == 'suggestedReplenish'"> order by suggestedReplenish </when>
+			<when test="param.sort == 'age0to90'"> order by age0to90 </when>
+			<when test="param.sort == 'age91to180'"> order by age91to180 </when>
+			<when test="param.sort == 'age181to270'"> order by age181to270 </when>
+			<when test="param.sort == 'age271to365'"> order by age271to365 </when>
+			<when test="param.sort == 'age365plus'"> order by age365plus </when>
+			<when test="param.sort == 'majorNegativeTopic'"> order by majorNegativeTopic </when>
+			<when test="param.sort == 'negativeMentions'"> order by negativeMentions </when>
+			<when test="param.sort == 'negativeStarImpact'"> order by negativeStarImpact </when>
+			<when test="param.sort == 'returnCount'"> order by returnCount </when>
 			<otherwise> order by sales7 </otherwise>
 		</choose>
 		<choose>
@@ -1015,10 +1055,11 @@
 			adv.adv_cpc7 adCpc,
 			adv.adv_sales7 adSales,
 			adv.adv_acos7 adAcos,
-			/* 利润：复用AEC商品维度生产口径 profit_week(单件毛利×7日销量,未扣广告)=毛利; margin_week=毛利率; 单件毛利=平均毛利润 */
-			ifnull(profit.profit_week,0) grossProfit,
-			ifnull(profit.margin_week,0) grossMargin,
-			case when sy.sales_seven is null or sy.sales_seven=0 then 0 else profit.profit_week/sy.sales_seven end avgGrossProfit,
+			/* 利润：复用AEC商品维度生产口径 profit_week(单件毛利×7日销量,未扣广告)=毛利; margin_week=毛利率; 单件毛利=平均毛利润。
+			   毛利未算出时保留 NULL（前端显示'-'），不 ifnull 成 0，避免把"无成本数据"伪装成"零毛利" */
+			profit.profit_week grossProfit,
+			profit.margin_week grossMargin,
+			case when sy.sales_seven is null or sy.sales_seven=0 or profit.profit_week is null then null else profit.profit_week/sy.sales_seven end avgGrossProfit,
 			/* 库存快照 */
 			ir.afn_fulfillable_quantity fbaFulfillable,
 			(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)+ifnull(irr.reserved_fc_processing,0)) fbaAvailable,

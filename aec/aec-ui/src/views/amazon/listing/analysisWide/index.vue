@@ -234,58 +234,58 @@ const FIELD_QUERY = 'advanalysiswide';
 // 列元数据事实源：group 用于列组快捷筛选，fmt 用于格式化，fixedLeft 固定左侧
 const COL_DEF = {
 	image:{title:'图片',width:'70',group:'base',fixedLeft:true},
-	name:{title:'商品名称',width:'200',group:'base',fixedLeft:true},
-	sku:{title:'SKU',width:'130',group:'base',fixedLeft:true},
-	asin:{title:'ASIN',width:'130',group:'base'},
-	msku:{title:'本地SKU',width:'130',group:'base'},
-	groupname:{title:'店铺',width:'120',group:'base'},
-	marketplacename:{title:'站点',width:'110',group:'base'},
-	brand:{title:'品牌',width:'110',group:'base'},
-	opendate:{title:'上架日期',width:'110',group:'base'},
-	price:{title:'售价',width:'100',group:'base',fmt:'money'},
+	name:{title:'商品名称',width:'200',group:'base',fixedLeft:true,sortable:true},
+	sku:{title:'SKU',width:'130',group:'base',fixedLeft:true,sortable:true},
+	asin:{title:'ASIN',width:'130',group:'base',sortable:true},
+	msku:{title:'本地SKU',width:'130',group:'base',sortable:true},
+	groupname:{title:'店铺',width:'120',group:'base',sortable:true},
+	marketplacename:{title:'站点',width:'110',group:'base',sortable:true},
+	brand:{title:'品牌',width:'110',group:'base',sortable:true},
+	opendate:{title:'上架日期',width:'110',group:'base',sortable:true},
+	price:{title:'售价',width:'100',group:'base',fmt:'money',sortable:true},
 	sales7:{title:'7日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
 	sales15:{title:'15日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
 	sales30:{title:'30日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
 	order7:{title:'7日订单量',width:'100',group:'sale',sortable:true,fmt:'int'},
 	order30:{title:'30日订单量',width:'100',group:'sale',sortable:true,fmt:'int'},
-	avgSalesDay:{title:'日均销量',width:'100',group:'sale',fmt:'num'},
+	avgSalesDay:{title:'日均销量',width:'100',group:'sale',sortable:true,fmt:'num'},
 	sessions:{title:'Sessions(7日)',width:'120',group:'sale',sortable:true,fmt:'int'},
 	pv:{title:'页面浏览量PV(7日)',width:'140',group:'sale',sortable:true,fmt:'int'},
-	conversionRate:{title:'转化率',width:'100',group:'sale',fmt:'pct'},
-	buybox:{title:'BuyBox占比',width:'110',group:'sale',fmt:'pct'},
-	unitsOrdered:{title:'订单商品数',width:'110',group:'sale',fmt:'int'},
-	adImpressions:{title:'广告曝光',width:'110',group:'ad',fmt:'int'},
-	adClicks:{title:'广告点击',width:'100',group:'ad',fmt:'int'},
-	adCtr:{title:'点击率',width:'100',group:'ad',fmt:'pct'},
-	adSpend:{title:'广告花费',width:'110',group:'ad',fmt:'money'},
-	adCpc:{title:'CPC',width:'90',group:'ad',fmt:'money'},
-	adSales:{title:'广告销售额',width:'120',group:'ad',fmt:'money'},
-	adAcos:{title:'ACoS',width:'100',group:'ad',fmt:'pct'},
+	conversionRate:{title:'转化率',width:'100',group:'sale',sortable:true,fmt:'pct'},
+	buybox:{title:'BuyBox占比',width:'110',group:'sale',sortable:true,fmt:'pct'},
+	unitsOrdered:{title:'订单商品数',width:'110',group:'sale',sortable:true,fmt:'int'},
+	adImpressions:{title:'广告曝光',width:'110',group:'ad',sortable:true,fmt:'int'},
+	adClicks:{title:'广告点击',width:'100',group:'ad',sortable:true,fmt:'int'},
+	adCtr:{title:'点击率',width:'100',group:'ad',sortable:true,fmt:'ratio'},
+	adSpend:{title:'广告花费',width:'110',group:'ad',sortable:true,fmt:'money'},
+	adCpc:{title:'CPC',width:'90',group:'ad',sortable:true,fmt:'money'},
+	adSales:{title:'广告销售额',width:'120',group:'ad',sortable:true,fmt:'money'},
+	adAcos:{title:'ACoS',width:'100',group:'ad',sortable:true,fmt:'ratio'},
 	grossProfit:{title:'毛利润',width:'110',group:'profit',sortable:true,fmt:'money'},
-	grossMargin:{title:'毛利率',width:'100',group:'profit',fmt:'pct'},
-	avgGrossProfit:{title:'平均毛利润',width:'120',group:'profit',fmt:'money'},
-	fbaFulfillable:{title:'FBA可售',width:'100',group:'stock'},
-	fbaAvailable:{title:'FBA可用',width:'100',group:'stock'},
-	fbaInbound:{title:'FBA在途',width:'100',group:'stock'},
-	reservedTransfers:{title:'预留转运',width:'100',group:'stock'},
-	reservedProcessing:{title:'预留处理中',width:'110',group:'stock'},
-	reservedCustomerOrders:{title:'预留订单',width:'100',group:'stock'},
-	inboundWorking:{title:'入库处理中',width:'110',group:'stock'},
-	inboundShipped:{title:'入库已发货',width:'110',group:'stock'},
-	inboundReceiving:{title:'入库正在接收',width:'120',group:'stock'},
-	fbaUnsellable:{title:'FBA不可售',width:'110',group:'stock'},
-	researching:{title:'调查中',width:'90',group:'stock'},
-	daysOfSupplyFba:{title:'FBA可售天数',width:'110',group:'stock',fmt:'num'},
+	grossMargin:{title:'毛利率',width:'100',group:'profit',sortable:true,fmt:'pct'},
+	avgGrossProfit:{title:'平均毛利润',width:'120',group:'profit',sortable:true,fmt:'money'},
+	fbaFulfillable:{title:'FBA可售',width:'100',group:'stock',sortable:true},
+	fbaAvailable:{title:'FBA可用',width:'100',group:'stock',sortable:true},
+	fbaInbound:{title:'FBA在途',width:'100',group:'stock',sortable:true},
+	reservedTransfers:{title:'预留转运',width:'100',group:'stock',sortable:true},
+	reservedProcessing:{title:'预留处理中',width:'110',group:'stock',sortable:true},
+	reservedCustomerOrders:{title:'预留订单',width:'100',group:'stock',sortable:true},
+	inboundWorking:{title:'入库处理中',width:'110',group:'stock',sortable:true},
+	inboundShipped:{title:'入库已发货',width:'110',group:'stock',sortable:true},
+	inboundReceiving:{title:'入库正在接收',width:'120',group:'stock',sortable:true},
+	fbaUnsellable:{title:'FBA不可售',width:'110',group:'stock',sortable:true},
+	researching:{title:'调查中',width:'90',group:'stock',sortable:true},
+	daysOfSupplyFba:{title:'FBA可售天数',width:'110',group:'stock',sortable:true,fmt:'num'},
 	suggestedReplenish:{title:'建议补货量',width:'110',group:'stock',sortable:true},
-	age0to90:{title:'0-90天',width:'100',group:'stock'},
-	age91to180:{title:'91-180天',width:'110',group:'stock'},
-	age181to270:{title:'181-270天',width:'115',group:'stock'},
-	age271to365:{title:'271-365天',width:'115',group:'stock'},
-	age365plus:{title:'365+天',width:'100',group:'stock'},
-	majorNegativeTopic:{title:'主要负面话题',width:'140',group:'score'},
-	negativeMentions:{title:'负面提及人数',width:'110',group:'score',fmt:'int'},
-	negativeStarImpact:{title:'负面星级影响',width:'110',group:'score',fmt:'num'},
-	returnCount:{title:'30日退货',width:'100',group:'score',fmt:'int'},
+	age0to90:{title:'0-90天',width:'100',group:'stock',sortable:true},
+	age91to180:{title:'91-180天',width:'110',group:'stock',sortable:true},
+	age181to270:{title:'181-270天',width:'115',group:'stock',sortable:true},
+	age271to365:{title:'271-365天',width:'115',group:'stock',sortable:true},
+	age365plus:{title:'365+天',width:'100',group:'stock',sortable:true},
+	majorNegativeTopic:{title:'主要负面话题',width:'140',group:'score',sortable:true},
+	negativeMentions:{title:'负面提及人数',width:'110',group:'score',sortable:true,fmt:'int'},
+	negativeStarImpact:{title:'负面星级影响',width:'110',group:'score',sortable:true,fmt:'num'},
+	returnCount:{title:'30日退货',width:'100',group:'score',sortable:true,fmt:'int'},
 };
 
 // 涉及公式计算的列 -> 表头问号悬停展示的口径说明(与后端SQL口径保持一致)
@@ -386,6 +386,7 @@ function fmtFor(type) {
 	if (type === 'num') return fmtNum;
 	if (type === 'int') return fmtInt;
 	if (type === 'pct') return fmtPct;
+	if (type === 'ratio') return fmtRatio;
 	return undefined;
 }
 
@@ -461,6 +462,11 @@ function fmtInt(row, col, val) {
 function fmtPct(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2) + '%';
+}
+// 小数比例字段（ACOS/CTR 源值如 0.0893=8.93%）：先 ×100 再格式化；不区分 0 与缺失由调用方数据决定
+function fmtRatio(row, col, val) {
+	const v = val ?? row[col.property];
+	return (v === null || v === undefined || v === '') ? '-' : (Number(v) * 100).toFixed(2) + '%';
 }
 
 // ===== 汇总行：数量列求和；率值列按"先汇总分子分母再相除"重算 =====
