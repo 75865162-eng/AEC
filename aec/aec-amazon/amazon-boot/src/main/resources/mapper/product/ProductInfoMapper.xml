@@ -1060,6 +1060,16 @@
 			profit.profit_week grossProfit,
 			profit.margin_week grossMargin,
 			case when sy.sales_seven is null or sy.sales_seven=0 or profit.profit_week is null then null else profit.profit_week/sy.sales_seven end avgGrossProfit,
+			/* [毛利诊断] 缺口可见：本地采购成本 + FBA费用报表 + 诊断结论 */
+			emat.price localCost,
+			case when ffe.sku is not null then true else false end fbaFeeReady,
+			case
+			  when profit.margin_week is not null then 'ok'
+			  when sy.sales_seven is null or sy.sales_seven=0 then 'missing_sale'
+			  when emat.price is null or emat.price=0 then 'missing_cost'
+			  when ffe.sku is null then 'missing_fba_fee'
+			  else 'other'
+			end profitDiagnosis,
 			/* 库存快照 */
 			ir.afn_fulfillable_quantity fbaFulfillable,
 			(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)+ifnull(irr.reserved_fc_processing,0)) fbaAvailable,
@@ -1114,6 +1124,9 @@
 		) pvsum on pvsum.amazonAuthid=t.amazonAuthId and pvsum.marketplaceid=t.marketplaceid and pvsum.sku=t.asin
 		left join t_product_in_adv adv on t.id=adv.pid
 		left join t_product_in_profit profit on t.id=profit.pid
+		/* [毛利诊断] 本地采购成本(ERP物料 price) 与 亚马逊FBA费用报表，用于前端展示毛利计算缺口 */
+		left join db_erp.t_erp_material emat on emat.sku=op.msku and emat.shopid=a.shop_id and emat.isdelete=false
+		left join t_fba_estimated_fees ffe on ffe.sku=t.sku and ffe.asin=t.asin and ffe.amazonauthid=t.amazonAuthId and ffe.marketplaceid=t.marketplaceid
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
 		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'

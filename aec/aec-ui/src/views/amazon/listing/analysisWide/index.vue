@@ -119,6 +119,42 @@
 							</div>
 						</template>
 					</el-table-column>
+						<!-- [毛利诊断] 毛利三列：值为空时显示可点击缺口标签，展开看缺什么+引导补录 -->
+					<el-table-column v-else-if="['grossProfit','grossMargin','avgGrossProfit'].includes(col.prop)"
+						:fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
+						:label="col.title" :width="col.width" :sortable="col.sortable">
+						<template #header>
+							<span class="col-header">
+								<span>{{ col.title }}</span>
+								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top">
+									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
+									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
+								</el-tooltip>
+							</span>
+						</template>
+						<template #default="{ row }">
+							<span v-if="row[col.prop] !== null && row[col.prop] !== undefined && row[col.prop] !== ''"
+								class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</span>
+							<el-popover v-else placement="top" :width="280" trigger="click">
+								<template #reference>
+									<span class="profit-gap-tag" :title="diagnosisText(row)">- <el-icon><QuestionFilled /></el-icon></span>
+								</template>
+								<div class="profit-diagnosis">
+									<div class="pd-title">毛利未算出 · {{ row.sku || row.msku || '' }}</div>
+									<div class="pd-reason">{{ diagnosisText(row) }}</div>
+									<div class="pd-detail">
+										采购成本：<b>{{ row.localCost != null ? row.localCost : '未填' }}</b><br/>
+										FBA费用报表：<b>{{ row.fbaFeeReady ? '已有' : '缺失' }}</b>
+									</div>
+									<div class="pd-hint" v-if="row.profitDiagnosis === 'missing_cost'">请到「ERP 产品管理」补录该 SKU 的采购成本与尺寸，再回来点此刷新。</div>
+									<div class="pd-actions">
+										<el-button size="small" @click="handleQuery">刷新</el-button>
+										<el-button size="small" type="primary" @click="gotoMaterial(row)">去补录成本</el-button>
+									</div>
+								</div>
+							</el-popover>
+						</template>
+					</el-table-column>
 					<el-table-column v-else :fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
 						:label="col.title" :width="col.width" :sortable="col.sortable" :formatter="col.fmt" show-overflow-tooltip>
 						<template #header>
@@ -149,6 +185,7 @@ export default { name: "产品分析宽表" };
 </script>
 <script setup>
 import { Search, EditPen, QuestionFilled } from '@element-plus/icons-vue';
+import { ElMessage } from 'element-plus';
 import { SettingTwo } from '@icon-park/vue-next';
 import Group from '@/components/header/group.vue';
 import Helper from '@/components/header/helper.vue';
@@ -445,6 +482,26 @@ function handleQuery() {
 	}).finally(() => { loading.value = false; });
 }
 
+// ===== 毛利缺口诊断 =====
+// 后端宽表已返回 profitDiagnosis / localCost / fbaFeeReady，前端据实展示缺口原因，不臆造数据
+const DIAGNOSIS_TEXT = {
+	ok: '已算出真实毛利',
+	missing_cost: '缺本地采购成本：ERP 物料未填采购价，无法计算毛利',
+	missing_fba_fee: '缺亚马逊 FBA 费用报表：无法取得 FBA 费与佣金',
+	missing_sale: '近 30 天无销量：不进入毛利计算',
+	other: '该站点毛利计算所需费用项暂不完整（成本/FBA费已有，可能缺对应站点费率配置）'
+};
+function diagnosisText(row) {
+	return DIAGNOSIS_TEXT[row.profitDiagnosis] || '毛利计算数据不足';
+}
+function gotoMaterial(row) {
+	const sku = row.msku || row.sku || '';
+	if (navigator.clipboard && sku) {
+		navigator.clipboard.writeText(sku).catch(() => {});
+	}
+	ElMessage.success('已复制本地SKU「' + sku + '」，请到「ERP 产品管理」按此SKU补录采购成本与尺寸');
+}
+
 // ===== 格式化 =====
 function fmtMoney(row, col, val) {
 	const v = val ?? row[col.property];
@@ -535,4 +592,13 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 .cmp-up { color: #d9001b; font-weight: 600; }
 .cmp-down { color: #16a34a; font-weight: 600; }
 .cmp-flat { color: var(--el-text-color-placeholder); }
+/* 毛利缺口诊断：值为空时显示可点击的问号标签 */
+.profit-gap-tag { color: var(--el-text-color-placeholder); cursor: pointer; display: inline-flex; align-items: center; gap: 2px; }
+.profit-gap-tag:hover { color: var(--el-color-primary); }
+.profit-diagnosis { font-size: 13px; line-height: 1.6; }
+.profit-diagnosis .pd-title { font-weight: 600; margin-bottom: 6px; }
+.profit-diagnosis .pd-reason { color: var(--el-color-warning); margin-bottom: 8px; }
+.profit-diagnosis .pd-detail { background: var(--el-fill-color-light); padding: 8px; border-radius: 4px; margin-bottom: 8px; }
+.profit-diagnosis .pd-hint { color: var(--el-text-color-secondary); font-size: 12px; margin-bottom: 8px; }
+.profit-diagnosis .pd-actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

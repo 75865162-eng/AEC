@@ -104,6 +104,14 @@ public class ProductAnalysisWideVo {
     BigDecimal grossMargin;
     @ApiModelProperty("平均毛利润(复用AEC 单件毛利 deatail.profit,即 profit_week/7日销量)")
     BigDecimal avgGrossProfit;
+    @ApiModelProperty("毛利诊断:" +
+            "ok=已算出真实毛利; missing_cost=缺本地采购成本; missing_fba_fee=缺亚马逊FBA费用报表(无法自动算FBA费/佣金); " +
+            "missing_sale=近30天无销量(不进入毛利计算); other=其他原因。前端据此展示缺口并引导补录。")
+    String profitDiagnosis;
+    @ApiModelProperty("本地采购成本(ERP物料 price,缺失为null)")
+    BigDecimal localCost;
+    @ApiModelProperty("是否有亚马逊FBA费用报表数据")
+    Boolean fbaFeeReady;
 
     // ===== 库存（最新快照）=====
     @ApiModelProperty("FBA可售(afn_fulfillable_quantity)")
