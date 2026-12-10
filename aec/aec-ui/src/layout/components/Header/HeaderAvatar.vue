@@ -61,16 +61,7 @@
 					 </el-menu-item>
 				     <el-menu-item index="1-3-1000" @click="bindVisible=true"><el-icon><people-plus    size="14"/></el-icon>添加账号</el-menu-item>
 				   </el-sub-menu>
-				   <el-menu-item index="1-9"  @click="handToPage">
-				  <el-icon class="font-extraSmall"><connect-address-one /></el-icon> 常用地址
-			   </el-menu-item>
-			   <el-menu-item index="1-10"  @click="handleHelpQQ">
-				  <el-icon class="font-extraSmall"><headset-one /></el-icon> 问题反馈
-			   </el-menu-item>
-			   <el-menu-item index="1-7"  @click="handDocument">
-				  <el-icon class="font-extraSmall"><help  /></el-icon> 帮助文档
-			   </el-menu-item>
-				  <el-menu-item index="1-8"   @click="changeTheme" >
+			  <el-menu-item index="1-8"   @click="changeTheme" >
 					  <div class="message pointer" v-if="lightSkin">
 					  <el-icon class="font-extraSmall">	<brightness theme="outline"   /></el-icon>白天模式
 					  </div>
@@ -80,7 +71,6 @@
 				  </el-menu-item>
 				   <el-menu-item index="1-6" v-if="isSSO()" @click="backOldsys"><el-icon class="font-extraSmall"><back /></el-icon> 返回旧系统</el-menu-item>
 			       <el-menu-item index="1-4" @click="logout"><el-icon class="font-extraSmall"><power /></el-icon> 退出</el-menu-item>
-				   <el-menu-item index="1-5" @click="clearCath"><el-icon class="font-extraSmall"><clear /></el-icon> 清缓存</el-menu-item>
 			     </el-sub-menu>
 			   </el-menu>
 			 
@@ -107,26 +97,18 @@
 	 		</span>
 	 	</template>
 	 </el-dialog>
-	 <el-dialog v-model="siteVisible" top="4vh" class="sitedialog"  :destroy-on-close='true' width="80%" >
-	 		 <iframe id="myIframe" src="https://site.aecob.com" width="100%"   frameborder="0" ></iframe>
-	 	 
-	 </el-dialog>
 </template>
 
 <script setup>
-import { menuApi } from "@/api/sys/admin/menuApi.js"
 import userApi from '@/api/sys/admin/userApi.js'
 import { toggleDarkWithAnimation } from "@/components/composables/index.js"
 import finStore from "@/hooks/store/useFinanceStore.js"
 import useUserStore from "@/hooks/store/useUserStore.js"
 import store from '@/store/index'
 import request from "@/utils/request.js"
-import { ArrowDown, Check, User, Back, Delete as Clear, Switch } from '@element-plus/icons-vue'
+import { ArrowDown, Check, User, Back, Switch } from '@element-plus/icons-vue'
 import {
 	Brightness,
-	ConnectAddressOne,
-	HeadsetOne,
-	Help,
 	Moon,
 	People,
 	PeoplePlus,
@@ -143,7 +125,6 @@ const router = useRouter()
 const route = useRoute()
 // 响应式数据
 const bindVisible = ref(false)
-const siteVisible = ref(false)
 const aiDrawerVisible = ref(false)
 const image = ref("")
 const name = ref("")
@@ -198,13 +179,6 @@ async function changeTenant(tenantId){
   emitter.emit("removeAllCache");
 }
 
-const handToPage = () => {
-	siteVisible.value = true
-	setTimeout(function() {
-		document.getElementById("myIframe")
-	}, 1000)
-}
-
 const openAIDrawer = () => {
 	aiDrawerVisible.value = true
 }
@@ -222,10 +196,6 @@ const backOldsys = () => {
 	window.location = 'https://erp.aecob.com/page.do'
 }
 
-const clearCath = () => {
-	menuApi.cleanUserCache()
-}
-
 const goTocenter = () => {
 	router.push({
 		path: "/usercenter",
@@ -234,14 +204,6 @@ const goTocenter = () => {
 			path: "/usercenter",
 		}
 	})
-}
-
-const handDocument = () => {
-	window.open("https://wiki.aecob.com/shelves/aec")
-}
-
-const handleHelpQQ = () => {
-	window.open('https://bbs.aecob.com', '_blank')
 }
 
 const submitBind = () => {
@@ -363,14 +325,10 @@ onMounted(() => {
 
 // 暴露给模板
 defineExpose({
-	handToPage,
 	changeTheme,
 	isSSO,
 	backOldsys,
-	clearCath,
 	goTocenter,
-	handDocument,
-	handleHelpQQ,
 	submitBind,
 	changeAccount,
 	logout,
@@ -381,11 +339,6 @@ defineExpose({
 </script>
 
 <style>
-	#myIframe {
-	  width: 100%;
-	  height: 81vh; /* 视口高度 */
-	  border: none; /* 移除边框 */
-	}
 	.arco-typography{
 		display:none;
 	}
@@ -402,9 +355,6 @@ defineExpose({
 	.phone>.i-icon>svg,
 	.message>.i-icon>svg {
 		vertical-align: middle;
-	}
-    .sitedialog .el-dialog__body{
-		padding:0px;
 	}
 	.avatar {
 		line-height:36px;
