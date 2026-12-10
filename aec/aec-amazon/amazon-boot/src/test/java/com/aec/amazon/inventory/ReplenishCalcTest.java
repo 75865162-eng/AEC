@@ -280,4 +280,50 @@ class ReplenishCalcTest {
         assertEquals(1, ((Number) d.get("pack_size")).intValue());
     }
 
+    // ===== 场景18/19：淡旺季影响因子（近30天为基准，到货月档位为目标）=====
+    private String workbookWithTiers(int currentMonthTier, int targetMonthTier) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int cm = cal.get(java.util.Calendar.MONTH) + 1;
+        cal.add(java.util.Calendar.DATE, 33); // 默认 leadDays=33
+        int tm = cal.get(java.util.Calendar.MONTH) + 1;
+        int[] w = new int[12];
+        java.util.Arrays.fill(w, 10);
+        w[cm - 1] = currentMonthTier;
+        w[tm - 1] = targetMonthTier;
+        StringBuilder sb = new StringBuilder("{\"improvement\":{\"peakSeasonWeights\":[");
+        for (int i = 0; i < 12; i++) { if (i > 0) sb.append(','); sb.append(w[i]); }
+        sb.append("]}}");
+        return sb.toString();
+    }
+
+    private Map<String, Object> seasonCfg(boolean enabled, double intensity) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("season_enabled", enabled);
+        m.put("season_intensity", intensity);
+        return m;
+    }
+
+    @Test @DisplayName("场景18 淡旺季-档位比与影响因子公式生效")
+    void s18_seasonFactorApplied() {
+        // 当前月档位100, 到货月档位50 => 档位比=0.5; 近30天290 => 预估145; 强度1 => 因子0.5
+        ReplenishCalcSourceVo s = src(0, 0, 290, 0);
+        s.setWorkbookDetail(workbookWithTiers(100, 50));
+        ReplenishResultVo r = service.calculateOne(s, defaultRules(), noFormula(), "1", seasonCfg(true, 1.0));
+        assertEquals(290, r.getBaseMonthSales().intValue(), "基准月销量=近30天销量");
+        assertEquals(100, r.getCurrentMonthTier().intValue());
+        assertEquals(50, r.getTargetMonthTier().intValue());
+        assertEquals(0.5, r.getSeasonFactor().doubleValue(), 0.0001, "影响因子=1+(0.5-1)*1=0.5");
+        assertEquals(145, r.getForecastMonthSales().intValue(), "预估月销量=290*0.5=145");
+    }
+
+    @Test @DisplayName("场景19 淡旺季-关闭开关时因子=1零影响")
+    void s19_seasonDisabledNoImpact() {
+        ReplenishCalcSourceVo s = src(30, 60, 290, 0);
+        s.setWorkbookDetail(workbookWithTiers(100, 50));
+        ReplenishResultVo off = service.calculateOne(s, defaultRules(), noFormula(), "1", seasonCfg(false, 1.0));
+        assertEquals(1.0, off.getSeasonFactor().doubleValue(), 0.0001, "关闭开关因子=1");
+        ReplenishResultVo base = service.calculateOne(s, defaultRules(), noFormula(), "1", null);
+        assertEquals(base.getFinalQty(), off.getFinalQty(), "关闭时补货量与无配置一致(零影响)");
+    }
+
 }
