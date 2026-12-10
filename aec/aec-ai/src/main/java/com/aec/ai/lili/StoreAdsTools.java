@@ -9,6 +9,7 @@ import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.aec.ai.lili.RuntimeTools.ExtraSkillTool;
+import com.aec.ai.report.AdsMetrics;
 
 /**
  * P1 广告只读工具：把多宝鱼 ads_* 语义映射到 AEC【真实落库的广告表】。
@@ -105,6 +106,32 @@ public final class StoreAdsTools {
             storeScopeSchema("status", Ports.jsonObject("type", "string"),
                 "limit", Ports.jsonObject("type", "integer")),
             (n, a) -> listRecommendations(a)));
+        // v3.0 数据链路打通：广告表现数据（曝光/点击/花费/归因销售订单 + 派生 CTR/CVR/ACOS/ROAS）。
+        out.add(tool("ads_get_keyword_performance",
+            "READ-ONLY keyword-level PERFORMANCE for a profile: impressions/clicks/cost from t_amz_adv_rpt2_sp_keywords joined to attributed sales/orders (7d) and current bid/state from t_amz_adv_keywords, aggregated over a date window. Derives CTR/CVR/ACOS/ROAS with null-safe rules (missing => null, never 0). Supports from/to (YYYY-MM-DD, default last 30 days), keyword_id, campaign_id, ad_group_id, limit<=200. This is the REAL synced report data, not live Ads API.",
+            storeScopeSchema(
+                "from", Ports.jsonObject("type", "string", "description", "YYYY-MM-DD, default 29 days before to"),
+                "to", Ports.jsonObject("type", "string", "description", "YYYY-MM-DD, default today"),
+                "keyword_id", Ports.jsonObject("type", "string"),
+                "campaign_id", Ports.jsonObject("type", "string"),
+                "ad_group_id", Ports.jsonObject("type", "string"),
+                "limit", Ports.jsonObject("type", "integer")),
+            (n, a) -> getKeywordPerformance(a)));
+        out.add(tool("ads_get_campaign_performance",
+            "READ-ONLY campaign-level PERFORMANCE for a profile: impressions/clicks/cost and attributed sales/orders (7d) aggregated from keyword reports by campaignId, joined to t_amz_adv_campaigns for name/dailyBudget/state/startDate/endDate. Date window via from/to. limit<=200. NOTE: AEC has NO SP campaign-level report table; campaign spend is summed from keyword rows (real data, may undercount non-keyword placements).",
+            storeScopeSchema(
+                "from", Ports.jsonObject("type", "string"),
+                "to", Ports.jsonObject("type", "string"),
+                "campaign_id", Ports.jsonObject("type", "string"),
+                "limit", Ports.jsonObject("type", "integer")),
+            (n, a) -> getCampaignPerformance(a)));
+        out.add(tool("ads_get_product_signals",
+            "READ-ONLY product-level sales-trend signals by ASIN/SKU: sales_today/seven/fifteen/month, cover_days, fba_available, arrive_date from AEC replenishment snapshot (t_replenish_result, AEC engine口径). product_info (openDate/price from t_amz_product_active) is included only when that table has rows; the table is currently empty so productInfo is null/NEEDS_DATA. Pass asin or sku filter, limit<=200.",
+            storeScopeSchema(
+                "asin", Ports.jsonObject("type", "string"),
+                "sku", Ports.jsonObject("type", "string"),
+                "limit", Ports.jsonObject("type", "integer")),
+            (n, a) -> getProductSignals(a)));
         // 实时竞价建议：经 ERP 只读转发调 AEC/amazon-adv 的 getKeywordSuggestBid（真实 Amazon 官方建议价）。
         out.add(tool("ads_get_bid_recommendations",
             "READ-ONLY bid advice derived from AEC's real synced ad reports (NOT Amazon Suggested Bids, no live "
@@ -222,6 +249,184 @@ public final class StoreAdsTools {
             "rows", rows.size(),
             "note", "返回卖家已配置的预算/竞价自动化规则，非 Amazon 生成的优化建议（AEC 无后者数据源）。",
             "data", rows);
+    }
+
+    // ---------------- v3.0 数据链路打通（全部真实表、参数化、按 profile scope、只读）----------------
+
+    /**
+     * ads_get_keyword_performance：关键词表现 + 归因 + 派生指标。
+     * 主表 t_amz_adv_rpt2_sp_keywords（有 profileid）按 profile + 日期过滤；
+     * LEFT JOIN 归因表（按 keywordId+bydate，7d 口径）与关键词表（bid/state/matchType）。
+     * 缺失指标保持 null，派生指标用 AdsMetrics（null-safe，零分母返回 null）。
+     */
+    public Object getKeywordPerformance(Map<String, Object> args) {
+        Map<String, Object> a = args == null ? new java.util.HashMap<>() : args;
+        Long profileId = parseLong(a.get("store_scope"));
+        if (profileId == null) return Ports.jsonObject("ok", false, "error", "invalid_store_scope");
+        String[] win = window(a);
+        int limit = clamp(a.get("limit"));
+        String kwId = str(a.get("keyword_id"));
+        String campId = str(a.get("campaign_id"));
+        String adgId = str(a.get("ad_group_id"));
+
+        StringBuilder sql = new StringBuilder();
+        sql.append("SELECT k.keywordId, k.bydate, k.campaignId, k.adGroupId, ")
+           .append("COALESCE(kw.keywordText, '') AS keywordText, ")
+           .append("COALESCE(kw.matchType, '') AS matchType, ")
+           .append("COALESCE(kw.state, '') AS state, ")
+           .append("kw.bid AS bid, ")
+           .append("k.impressions, k.clicks, k.cost, ")
+           .append("att.attributedSales7d, att.attributedConversions7d ")
+           .append("FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords k ")
+           .append("LEFT JOIN db_amazon_adv.t_amz_adv_rpt2_sp_keywords_attributed att ")
+           .append("ON att.keywordId = k.keywordId AND att.bydate = k.bydate ")
+           .append("LEFT JOIN db_amazon_adv.t_amz_adv_keywords kw ")
+           .append("ON kw.keywordId = k.keywordId AND kw.profileid = k.profileid ")
+           .append("WHERE k.profileid = ? AND k.bydate >= ? AND k.bydate <= ? ");
+        List<Object> params = new ArrayList<>();
+        params.add(profileId); params.add(win[0]); params.add(win[1]);
+        if (kwId != null) { sql.append("AND k.keywordId = ? "); params.add(kwId); }
+        if (campId != null) { sql.append("AND k.campaignId = ? "); params.add(campId); }
+        if (adgId != null) { sql.append("AND k.adGroupId = ? "); params.add(adgId); }
+        sql.append("ORDER BY k.bydate DESC LIMIT ").append(limit);
+
+        List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql.toString(), params.toArray()));
+        // 派生指标：按行计算，null-safe；同时给出窗口合计的派生指标。
+        Map<String, Object> sum = new LinkedHashMap<>();
+        long impr = 0, clk = 0, orders = 0;
+        double cost = 0, sales = 0;
+        boolean hasCost = false, hasSales = false, hasOrders = false;
+        for (Map<String, Object> r : rows) {
+            Long im = toLong(r.get("impressions")), cl = toLong(r.get("clicks")), od = toLong(r.get("attributedConversions7d"));
+            Double co = toDouble(r.get("cost")), sa = toDouble(r.get("attributedSales7d"));
+            if (im != null) impr += im;
+            if (cl != null) clk += cl;
+            if (co != null) { cost += co; hasCost = true; }
+            if (sa != null) { sales += sa; hasSales = true; }
+            if (od != null) { orders += od; hasOrders = true; }
+            r.put("metrics", deriveMetrics(cl, im, co, od, sa));
+        }
+        sum.put("impressions", impr);
+        sum.put("clicks", clk);
+        sum.put("cost", hasCost ? trimNum(cost) : null);
+        sum.put("attributedSales7d", hasSales ? trimNum(sales) : null);
+        sum.put("attributedConversions7d", hasOrders ? orders : null);
+        sum.put("metrics", deriveMetrics(
+            clk, impr, hasCost ? cost : null, hasOrders ? orders : null, hasSales ? sales : null));
+        return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
+            "tool", "ads_get_keyword_performance", "profileid", profileId,
+            "window", Ports.jsonObject("from", win[0], "to", win[1]),
+            "metrics_note", "CTR/CVR/ACOS/ROAS 由 AdsMetrics 计算（null-safe，零分母=null，非亚马逊官方口径）。归因窗口 7d。",
+            "rows", rows.size(), "data", rows, "totals", sum);
+    }
+
+    /** ads_get_campaign_performance：从关键词报表按 campaignId 聚合 + 活动结构表。 */
+    public Object getCampaignPerformance(Map<String, Object> args) {
+        Map<String, Object> a = args == null ? new java.util.HashMap<>() : args;
+        Long profileId = parseLong(a.get("store_scope"));
+        if (profileId == null) return Ports.jsonObject("ok", false, "error", "invalid_store_scope");
+        String[] win = window(a);
+        int limit = clamp(a.get("limit"));
+        String campId = str(a.get("campaign_id"));
+        StringBuilder sql = new StringBuilder();
+        sql.append("SELECT k.campaignId, ")
+           .append("SUM(k.impressions) AS impressions, SUM(k.clicks) AS clicks, SUM(k.cost) AS cost, ")
+           .append("SUM(att.attributedSales7d) AS attributedSales7d, ")
+           .append("SUM(att.attributedConversions7d) AS attributedConversions7d, ")
+           .append("COALESCE(MAX(c.name), '') AS campaignName, MAX(c.dailyBudget) AS dailyBudget, ")
+           .append("COALESCE(MAX(c.state), '') AS state, MAX(c.startDate) AS startDate, MAX(c.endDate) AS endDate ")
+           .append("FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords k ")
+           .append("LEFT JOIN db_amazon_adv.t_amz_adv_rpt2_sp_keywords_attributed att ")
+           .append("ON att.keywordId = k.keywordId AND att.bydate = k.bydate ")
+           .append("LEFT JOIN db_amazon_adv.t_amz_adv_campaigns c ")
+           .append("ON c.campaignId = k.campaignId AND c.profileid = k.profileid ")
+           .append("WHERE k.profileid = ? AND k.bydate >= ? AND k.bydate <= ? ");
+        List<Object> params = new ArrayList<>();
+        params.add(profileId); params.add(win[0]); params.add(win[1]);
+        if (campId != null) { sql.append("AND k.campaignId = ? "); params.add(campId); }
+        sql.append("GROUP BY k.campaignId ORDER BY cost DESC LIMIT ").append(limit);
+        List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql.toString(), params.toArray()));
+        for (Map<String, Object> r : rows) {
+            r.put("metrics", deriveMetrics(toLong(r.get("clicks")), toLong(r.get("impressions")),
+                toDouble(r.get("cost")), toLong(r.get("attributedConversions7d")), toDouble(r.get("attributedSales7d"))));
+        }
+        return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
+            "tool", "ads_get_campaign_performance", "profileid", profileId,
+            "window", Ports.jsonObject("from", win[0], "to", win[1]),
+            "note", "AEC 无 SP campaign 级报表表；花费/订单由关键词报表按 campaignId 求和（真实数据，可能不含非关键词投放位）。dailyBudget/name 来自 t_amz_adv_campaigns。",
+            "rows", rows.size(), "data", rows);
+    }
+
+    /** ads_get_product_signals：销量趋势 + 库存快照 + 产品信息（空表如实返回）。 */
+    public Object getProductSignals(Map<String, Object> args) {
+        Map<String, Object> a = args == null ? new java.util.HashMap<>() : args;
+        int limit = clamp(a.get("limit"));
+        String asin = str(a.get("asin"));
+        String sku = str(a.get("sku"));
+        StringBuilder sql = new StringBuilder();
+        sql.append("SELECT asin, sku, msku, sales_today, sales_seven, sales_fifteen, sales_month, ")
+           .append("cover_days, fba_available, stockout_date, arrive_date, stockout_status, data_enough ")
+           .append("FROM db_amazon.t_replenish_result WHERE groupid IS NOT NULL ");
+        List<Object> params = new ArrayList<>();
+        if (asin != null) { sql.append("AND asin = ? "); params.add(asin); }
+        if (sku != null) { sql.append("AND sku = ? "); params.add(sku); }
+        sql.append("ORDER BY sales_month DESC LIMIT ").append(limit);
+        List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql.toString(), params.toArray()));
+
+        // 产品信息表当前为空：仅当确有行才附带，否则如实标注 NEEDS_DATA。
+        Object productInfo = null;
+        String piNote = "t_amz_product_active 当前为空表，openDate/price 无真实数据 → NEEDS_DATA，不猜生命周期/售价。";
+        if (asin != null) {
+            List<Map<String, Object>> pi = normalize(jdbc.queryForList(
+                "SELECT asin, sku, openDate, price FROM db_amazon.t_amz_product_active WHERE asin = ? LIMIT 1", asin));
+            if (!pi.isEmpty()) { productInfo = pi.get(0); piNote = "来自 t_amz_product_active 真实行。"; }
+        }
+        return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon",
+            "tool", "ads_get_product_signals", "semantics_note", "AEC 补货引擎(t_replenish_result)销量/库存口径，非多宝鱼。",
+            "rows", rows.size(), "data", rows,
+            "productInfo", productInfo, "productInfoNote", piNote);
+    }
+
+    /** 派生指标：复用 AdsMetrics（null 输入→null、零分母→null、非亚马逊官方口径）。 */
+    private Map<String, Object> deriveMetrics(Long clicks, Long impr, Double cost, Long orders, Double sales) {
+        AdsMetrics.Input in = new AdsMetrics.Input();
+        in.clicks = clicks; in.impressions = impr; in.spend = cost; in.orders = orders; in.sales = sales;
+        AdsMetrics.Derived d = AdsMetrics.derive(in);
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : d.toMap().entrySet()) m.put(e.getKey(), e.getValue());
+        return m;
+    }
+
+    /** 日期窗口：默认近30天（to=今天, from=to-29），严格 YYYY-MM-DD。 */
+    private String[] window(Map<String, Object> a) {
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        java.time.LocalDate to = parseDate(str(a.get("to")), today);
+        java.time.LocalDate from = parseDate(str(a.get("from")), to.minusDays(29));
+        if (from.isAfter(to)) from = to.minusDays(29);
+        return new String[]{ from.toString(), to.toString() };
+    }
+
+    private java.time.LocalDate parseDate(String s, java.time.LocalDate fallback) {
+        if (s == null || s.isEmpty()) return fallback;
+        try {
+            java.time.LocalDate d = java.time.LocalDate.parse(s);
+            return d.toString().equals(s) ? d : fallback;
+        } catch (RuntimeException e) { return fallback; }
+    }
+
+    private Long toLong(Object v) {
+        if (v == null) return null;
+        try { return ((Number) v).longValue(); } catch (ClassCastException e) { return null; }
+    }
+
+    private Double toDouble(Object v) {
+        if (v == null) return null;
+        try { return ((Number) v).doubleValue(); } catch (ClassCastException e) { return null; }
+    }
+
+    private String trimNum(double v) {
+        if (v == Math.rint(v)) return String.valueOf((long) v);
+        return String.valueOf(v);
     }
 
     /** ads_get_bid_recommendations：按真实 keywordId 查归属后，实时读取 Amazon 官方建议竞价。 */

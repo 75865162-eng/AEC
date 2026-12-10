@@ -18,9 +18,9 @@ class StoreAdsToolsTest {
     private final StoreAdsTools tools = new StoreAdsTools(null);
 
     @Test
-    void registersAllNineAdsTools() {
+    void registersAllTwelveAdsTools() {
         List<RuntimeTools.ExtraSkillTool> list = tools.extraSkillTools();
-        assertEquals(9, list.size());
+        assertEquals(12, list.size());
         List<String> names = list.stream().map(x -> x.definition.name).toList();
         assertTrue(names.contains("ads_get_connection_status"));
         assertTrue(names.contains("ads_list_entities"));
@@ -31,6 +31,10 @@ class StoreAdsToolsTest {
         assertTrue(names.contains("ads_get_settings"));
         assertTrue(names.contains("ads_prepare_apply"));
         assertTrue(names.contains("ads_prepare_changes"));
+        // v3.0 数据链路打通新增 3 个表现数据工具
+        assertTrue(names.contains("ads_get_keyword_performance"));
+        assertTrue(names.contains("ads_get_campaign_performance"));
+        assertTrue(names.contains("ads_get_product_signals"));
         // 全部只读
         list.forEach(x -> assertTrue(x.definition.readOnly()));
     }
@@ -169,5 +173,35 @@ class StoreAdsToolsTest {
         assertEquals(false, r.get("ok"));
         assertEquals("entity_type_unsupported", r.get("error"));
         assertNotNull(r.get("supported"));
+    }
+
+    @Test
+    void newPerformanceToolsRequireStoreScope() throws Exception {
+        String[] perfTools = {"ads_get_keyword_performance", "ads_get_campaign_performance"};
+        for (String name : perfTools) {
+            for (RuntimeTools.ExtraSkillTool tool : tools.extraSkillTools()) {
+                if (tool.definition.name.equals(name)) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> r = (Map<String, Object>) tool.dispatch.execute(name, Map.of());
+                    assertEquals(false, r.get("ok"), name);
+                    assertEquals("invalid_store_scope", r.get("error"), name);
+                }
+            }
+        }
+    }
+
+    @Test
+    void deriveMetricsIsNullSafe() throws Exception {
+        java.lang.reflect.Method m = StoreAdsTools.class.getDeclaredMethod("deriveMetrics",
+            Long.class, Long.class, Double.class, Long.class, Double.class);
+        m.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> r = (Map<String, Object>) m.invoke(tools, null, null, null, null, null);
+        assertNotNull(r);
+        // 零分母/缺失输入 => null，绝不补 0
+        assertEquals(null, r.get("ctr"));
+        assertEquals(null, r.get("cvr"));
+        assertEquals(null, r.get("acos"));
+        assertEquals(null, r.get("roas"));
     }
 }
