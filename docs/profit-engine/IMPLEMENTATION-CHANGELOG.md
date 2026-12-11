@@ -124,3 +124,19 @@
   落库到现有 t_amz_transaction_report（不新建表），前端明细页 detail.vue 读该表，无需改动。
 - 新增触发接口 `GET /api/v1/fin/transactionReport/backfill?start&end&authId`（可选 authId）。
 - 未补零、未估算：只聚合真实存在的 ftype 金额。
+
+#### 方案1部署与验收（commit 085cc619，2026-12-11 12:56 部署成功）
+- 触发回填 `GET /api/v1/fin/transactionReport/backfill?start=2026-09-11&end=2026-12-11`：
+  读取逐笔 25255 行 → 聚合写入 1222 行到 t_amz_transaction_report（auth=2126376047930757122）。
+- 落库结果：1222 行，date_time 2026-11-28~12-11（受限于源表 t_amz_settlement_open 的拉取进度，
+  该表由现有 Finances 调度持续更新；回填本身幂等，重跑先删该区间旧行再写入）。
+- **金额守恒严格核对**：订单 112-2130635-6512265 / sku tripodcase4s，
+  源表逐笔 Principal 26.99 + Tax 2.35 + FBA -8.52 + Commission -4.05 + MFTax -2.35 = 14.42；
+  目标宽表 product_sales 26.99 / selling_fees -4.05 / fba_fees -8.52 / total 14.42。完全一致。
+- **Playwright 前台验收通过**：交易明细页(/amazon/payment/transaction)切到"交易明细表"tab，
+  getDetailPage 返回 code=200、total=1222、每页50行，表格正常显示真实逐笔数据与金额列。
+  截图 outputs/verify-transaction-detail.png，API 响应 outputs/verify-transaction-detail-api.json。
+- 已知限制：本次覆盖 11-28~12-11（源表进度），若要补满最近3个月需 t_amz_settlement_open 的历史拉取跟上；
+  回填逻辑对任意区间有效，源表数据到位后重跑 backfill 即可补齐。
+- 期间发现的独立问题（与本任务无关，未处理）：amazon.err.log 有 SQS 通知轮询 403 InvalidClientTokenId
+  （通知 API 的 AWS 凭证失效），属 notifications 模块，不阻塞交易明细。
