@@ -97,12 +97,12 @@ public class ProductAnalysisWideVo {
     @ApiModelProperty("广告ACoS")
     BigDecimal adAcos;
 
-    // ===== 利润（复用 t_product_in_profit 生产口径）=====
-    @ApiModelProperty("毛利润(复用AEC profit_week=单件毛利×7日销量,未扣广告费)")
+    // ===== 利润（统一引擎：结算真实财务利润 t_amz_settlement_summary_sku_month，最近结算月）=====
+    @ApiModelProperty("毛利润(结算真实财务利润=收入-费用-成本,已含广告/仓储/头程等)")
     BigDecimal grossProfit;
-    @ApiModelProperty("毛利率(复用AEC margin_week)")
+    @ApiModelProperty("毛利率(毛利润/销售收入×100%,收入为0显示--)")
     BigDecimal grossMargin;
-    @ApiModelProperty("平均毛利润(复用AEC 单件毛利 deatail.profit,即 profit_week/7日销量)")
+    @ApiModelProperty("平均毛利润(结算毛利/结算销量,单件口径)")
     BigDecimal avgGrossProfit;
 
     // ===== 库存（最新快照）=====

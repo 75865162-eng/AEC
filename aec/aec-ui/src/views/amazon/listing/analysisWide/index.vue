@@ -262,7 +262,7 @@ const COL_DEF = {
 	adSales:{title:'广告销售额',width:'120',group:'ad',sortable:true,fmt:'money'},
 	adAcos:{title:'ACoS',width:'100',group:'ad',sortable:true,fmt:'ratio'},
 	grossProfit:{title:'毛利润',width:'110',group:'profit',sortable:true,fmt:'money'},
-	grossMargin:{title:'毛利率',width:'100',group:'profit',sortable:true,fmt:'pct'},
+	grossMargin:{title:'毛利率',width:'100',group:'profit',sortable:true,fmt:'marginPct'},
 	avgGrossProfit:{title:'平均毛利润',width:'120',group:'profit',sortable:true,fmt:'money'},
 	fbaFulfillable:{title:'FBA可售',width:'100',group:'stock',sortable:true},
 	fbaAvailable:{title:'FBA可用',width:'100',group:'stock',sortable:true},
@@ -304,9 +304,9 @@ const FORMULA = {
 	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
 	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
 	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	grossProfit:'毛利润 = 单件毛利 × 7日销量（AEC商品维度口径，未扣广告费；单件毛利来自利润快照 profit_week）',
-	grossMargin:'毛利率 = 毛利润 ÷ 销售额 × 100%（利润快照 margin_week，未扣广告费）',
-	avgGrossProfit:'平均毛利润 = 毛利润 ÷ 7日销量（单件毛利）',
+	grossProfit:'毛利润(结算真实财务口径，取最近结算月) = 销售收入 − 平台交易费 − 退款 − 广告费 − 仓储服务费 − 采购成本 − 头程物流 − 自定义费用；无结算数据显示 -',
+	grossMargin:'毛利率 = 毛利润 ÷ 销售收入 × 100%（结算真实财务口径，与毛利润同源同币种）；销售收入为 0 显示 --',
+	avgGrossProfit:'平均毛利润 = 结算毛利 ÷ 结算销量（单件口径）；无结算数据显示 -',
 	fbaAvailable:'FBA可用 = FBA可售(afn_fulfillable_quantity) + 预留转运 + 预留处理中',
 	fbaInbound:'FBA在途 = 入库处理中 + 入库已发货 + 入库正在接收',
 	daysOfSupplyFba:'FBA可售天数 = FBA可用库存 ÷ 加权日均销量；加权日均 = 30日销量×0.2/30 + 7日销量×0.5/7 + 15日销量×0.3/15（EU站点取同SKU EU均值）',
@@ -387,6 +387,7 @@ function fmtFor(type) {
 	if (type === 'int') return fmtInt;
 	if (type === 'pct') return fmtPct;
 	if (type === 'ratio') return fmtRatio;
+	if (type === 'marginPct') return fmtMarginPct;
 	return undefined;
 }
 
@@ -468,6 +469,11 @@ function fmtRatio(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '-' : (Number(v) * 100).toFixed(2) + '%';
 }
+// 毛利率（结算口径）：无结算数据或销售收入为 0 时显示 '--'，符合唯一公式规范
+function fmtMarginPct(row, col, val) {
+	const v = val ?? row[col.property];
+	return (v === null || v === undefined || v === '') ? '--' : Number(v).toFixed(2) + '%';
+}
 
 // ===== 汇总行：数量列求和；率值列按"先汇总分子分母再相除"重算 =====
 const SUM_COLS = ['sales7','sales15','sales30','order7','order30','unitsOrdered','sessions','pv',
@@ -480,20 +486,19 @@ function getSummaries({ columns, data }) {
 	const sums = [];
 	const sum = {};
 	SUM_COLS.forEach(k => sum[k] = 0);
-	let salesWeightSum = 0, marginWeightedSum = 0;
+	let marginSum = 0, marginCount = 0;
 	data.forEach(r => {
 		SUM_COLS.forEach(k => { const v = Number(r[k]); if (!isNaN(v)) sum[k] += v; });
-		// 毛利率按销售额加权平均，与明细 margin_week 同源，避免口径不一致
-		const w = Number(r.salesAmount7 || 0);
-		const m = Number(r.grossMargin || 0);
-		if (!isNaN(w) && !isNaN(m) && w > 0) { salesWeightSum += w; marginWeightedSum += m * w; }
+		// 毛利率为结算月度口径，缺 principal 分母，不能再用 7日销售额加权；对有值行取算术平均
+		const m = r.grossMargin;
+		if (m !== null && m !== undefined && m !== '' && !isNaN(Number(m))) { marginSum += Number(m); marginCount++; }
 	});
 	columns.forEach((col, idx) => {
 		const p = col.property;
 		if (idx === 0) { sums[idx] = '合计'; return; }
 		if (SUM_COLS.includes(p)) { sums[idx] = fmtNumRaw(sum[p]); return; }
 		// 率值按"先汇总分子分母再相除"整体重算
-		if (p === 'grossMargin') { sums[idx] = salesWeightSum ? (marginWeightedSum / salesWeightSum).toFixed(2) + '%' : '-'; return; }
+		if (p === 'grossMargin') { sums[idx] = marginCount ? (marginSum / marginCount).toFixed(2) + '%' : '--'; return; }
 		if (p === 'adAcos') { sums[idx] = sum.adSales ? (sum.adSpend / sum.adSales * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCtr') { sums[idx] = sum.adImpressions ? (sum.adClicks / sum.adImpressions * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCpc') { sums[idx] = sum.adClicks ? (sum.adSpend / sum.adClicks).toFixed(2) : '-'; return; }

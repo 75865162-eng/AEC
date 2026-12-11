@@ -371,7 +371,9 @@ final AmzOrderRemovesMapper amzOrderRemovesMapper;
         	BigDecimal profit = new BigDecimal(compiledExp.execute(env).toString());
             one.setProfit(profit);
         }catch(Exception e) {
-        	one.setProfit(new BigDecimal(0));
+        	// 表达式缺科目/计算异常时不补零：留 NULL 标记缺数据，前端显示 '-'，禁止伪装成零利润
+        	one.setProfit(null);
+        	System.err.println("[结算利润计算异常] sku=" + item.getSku() + ", market=" + item.getMarketplaceName() + ", posted=" + item.getPostedDate());
         	e.printStackTrace();
         }
 

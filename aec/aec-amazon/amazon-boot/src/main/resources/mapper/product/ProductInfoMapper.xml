@@ -1055,11 +1055,15 @@
 			adv.adv_cpc7 adCpc,
 			adv.adv_sales7 adSales,
 			adv.adv_acos7 adAcos,
-			/* 利润：复用AEC商品维度生产口径 profit_week(单件毛利×7日销量,未扣广告)=毛利; margin_week=毛利率; 单件毛利=平均毛利润。
-			   毛利未算出时保留 NULL（前端显示'-'），不 ifnull 成 0，避免把"无成本数据"伪装成"零毛利" */
-			profit.profit_week grossProfit,
-			profit.margin_week grossMargin,
-			case when sy.sales_seven is null or sy.sales_seven=0 or profit.profit_week is null then null else profit.profit_week/sy.sales_seven end avgGrossProfit,
+			/* 利润：统一引擎=结算真实财务利润(t_amz_settlement_summary_sku_month,已由表达式按唯一标准公式算好 profit)。
+			   毛利/毛利率/单件毛利均取该SKU最近结算月，与结算表 principal 同币种同口径。
+			   公式: 毛利=结算profit; 毛利率=profit/principal*100; 单件毛利=profit/sales。
+			   缺结算数据/收入为0/销量为0 一律 NULL(前端显示 '-'/'--')，禁止补零伪装。 */
+			settle.profit grossProfit,
+			case when settle.principal is null or settle.principal=0 or settle.profit is null then null
+			     else settle.profit/settle.principal*100 end grossMargin,
+			case when settle.sales is null or settle.sales=0 or settle.profit is null then null
+			     else settle.profit/settle.sales end avgGrossProfit,
 			/* 库存快照 */
 			ir.afn_fulfillable_quantity fbaFulfillable,
 			(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)+ifnull(irr.reserved_fc_processing,0)) fbaAvailable,
@@ -1113,7 +1117,20 @@
 			group by amazonAuthid,marketplaceid,sku
 		) pvsum on pvsum.amazonAuthid=t.amazonAuthId and pvsum.marketplaceid=t.marketplaceid and pvsum.sku=t.asin
 		left join t_product_in_adv adv on t.id=adv.pid
-		left join t_product_in_profit profit on t.id=profit.pid
+		/* 统一利润引擎：结算真实财务利润，取该SKU最近结算月，按 sku+站点名+店铺 关联。
+		   结算表 profit 已由表达式引擎按唯一标准公式算好；缺数据则 NULL，不补零。 */
+		left join (
+			select amazonAuthId, marketplace_name, sku, profit, principal, sales
+			from (
+				select s.amazonAuthId, s.marketplace_name, s.sku,
+				       sum(s.profit) profit, sum(s.principal) principal, sum(s.sales) sales,
+				       row_number() over (partition by s.amazonAuthId, s.marketplace_name, s.sku
+				                          order by max(s.posted_date) desc) rn
+				from t_amz_settlement_summary_sku_month s
+				where s.sku not like '*'
+				group by s.amazonAuthId, s.marketplace_name, s.sku, s.posted_date
+			) settle_ranked where rn = 1
+		) settle on settle.sku = t.sku and settle.marketplace_name = m.point_name and settle.amazonAuthId = t.amazonAuthId
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
 		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'

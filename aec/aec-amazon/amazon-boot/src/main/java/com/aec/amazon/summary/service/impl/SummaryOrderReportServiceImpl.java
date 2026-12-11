@@ -1184,8 +1184,9 @@ public class SummaryOrderReportServiceImpl implements ISummaryOrderReportService
 		}
 		String margin = deatail.getMargin();
 		if (margin == null) {
-			sys.setProfitWeek(new BigDecimal("0"));
-			sys.setMarginWeek(new BigDecimal("0"));
+			// 缺数据不补零：单件毛利率缺失时毛利/毛利率均留 NULL，前端显示 '-'
+			sys.setProfitWeek(null);
+			sys.setMarginWeek(null);
 			return;
 		}
 		sys.setShipmentfee(deatail.getShipment());
@@ -1216,8 +1217,9 @@ public class SummaryOrderReportServiceImpl implements ISummaryOrderReportService
 				sys.setProfitWeek(deatail.getProfit().multiply(new BigDecimal(map.get("sales7").toString())).setScale(6,RoundingMode.HALF_EVEN));
 				sys.setMarginWeek(new BigDecimal(margin));
 			} else {
-				sys.setProfitWeek(new BigDecimal("0"));
-				sys.setMarginWeek(new BigDecimal(margin));
+				// 7日销量缺失：毛利不可算，毛利/毛利率均留 NULL，禁止写 0 伪装成"零毛利"（前端显示 '-'）
+				sys.setProfitWeek(null);
+				sys.setMarginWeek(null);
 			}
 		}
 		if(fbaFee!=null) {

@@ -147,6 +147,10 @@ public class ProfitServiceImpl implements IProfitService{
 					//判断是否有阶段佣金收费，并且估算的佣金大于minimum，才会用预估的售价重新计算佣金
 					if(referralFee.floatValue()>minimum.floatValue() && resultfee.getPercent2()!=null && resultfee.getPercent2().floatValue()>0){
 						referralFee = this.calculateReferralFee(typeId, sellingPrice, costDetail.getCountry());
+						if (referralFee == null) {
+							// 佣金费率缺失：整条利润结果标记为缺数据，不兜底、不补零
+							return null;
+						}
 						costDetail.setReferralFee(referralFee);
 						if("UK".equals(country)){
 							FBA = getAmazonFeeButRef(costDetail);
@@ -969,6 +973,10 @@ public class ProfitServiceImpl implements IProfitService{
 		costDetail.setShipment(shipment);
 		// 根据售价计算 Amazon Referral Fee
 		BigDecimal referralFee = this.calculateReferralFee(typeid, price, country);
+		if (referralFee == null) {
+			// 佣金费率缺失：整条利润结果标记为缺数据，不兜底、不补零
+			return null;
+		}
 		costDetail.setReferralFee(referralFee);
 		
 		IProfitService profitServiceX = null;
@@ -1390,10 +1398,14 @@ public class ProfitServiceImpl implements IProfitService{
 		BigDecimal price = costDetail.getSellingPrice();
 		ReferralFee ref = referralFeeService.getById(typeId);
 		if (price != null && price.doubleValue()>0) {
-			// 根据售价计算 Amazon Referral Fee
-			BigDecimal referralFee = this.calculateReferralFee(typeId, price, costDetail.getCountry());
-			//印度国家需要重新计算fixed closing fee,fbaTaxFee
-			if ("IN".equals(costDetail.getCountry())) {
+		// 根据售价计算 Amazon Referral Fee
+		BigDecimal referralFee = this.calculateReferralFee(typeId, price, costDetail.getCountry());
+		if (referralFee == null) {
+			// 佣金费率缺失：整条利润结果标记为缺数据，不兜底、不补零（前端显示 '-'）
+			return null;
+		}
+		//印度国家需要重新计算fixed closing fee,fbaTaxFee
+		if ("IN".equals(costDetail.getCountry())) {
 				if(referralrate!=null){
 					referralFee = price.multiply(referralrate.divide(new BigDecimal("100"),4,RoundingMode.HALF_UP));
 				}
@@ -1597,9 +1609,9 @@ public class ProfitServiceImpl implements IProfitService{
 		BigDecimal referralFee = new BigDecimal("0.0");
 		ReferralFee resultfee = referralFeeService.getReferralFeeByTypeCountry(typeId, country);// 根据国家和id或parent_id查询计算标准
 		if (resultfee == null) {
-			// [毛利兜底] 费率表无匹配品类时按亚马逊标准佣金 15% 计算，避免佣金记 0 导致毛利虚高/算不出；
-			// 有匹配时仍走下面的真实阶梯费率，故为"缺则15%"兜底而非强制覆盖。
-			return sellingPrice == null ? referralFee : sellingPrice.multiply(new BigDecimal("0.15"));
+			// 费率表无匹配品类：不再使用 15% 硬编码兜底。缺数据即返回 null，
+			// 由调用方标记为"佣金费率缺失"、整条利润结果返回 null（前端显示 '-'），禁止补零/补假设值。
+			return null;
 		}
 		BigDecimal min = resultfee.getLoweast();
 		if(country.equals("US")&&typeId==11) {
