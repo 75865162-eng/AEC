@@ -54,6 +54,110 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         return baseMapper.selectTags(sku, dimension, limit);
     }
 
+    // ===== 人工标签维护（标签选择闭环）=====
+
+    /** 合法标签代码白名单：与 A/B/C/D/F 五维引擎输出严格一致，防臆造 */
+    private static final Map<String, java.util.Set<String>> VALID_TAGS = new HashMap<>();
+    static {
+        VALID_TAGS.put("A", new java.util.HashSet<>(java.util.Arrays.asList(
+                "A_NEW", "A_GROWTH", "A_MATURE", "A_DECLINE", "NEEDS_DATA")));
+        VALID_TAGS.put("B", new java.util.HashSet<>(java.util.Arrays.asList(
+                "B_OUT_OF_STOCK", "B_LOW", "B_HEALTHY", "B_OVERSTOCK", "NEEDS_DATA")));
+        VALID_TAGS.put("C", new java.util.HashSet<>(java.util.Arrays.asList(
+                "C_NEW_PROTECT", "C_NEW_ACCELERATE", "C_NEW_TEST", "C_DECLINE_REVIEW",
+                "C_CONTROL", "C_DEFEND", "C_CLEAR", "C_BALANCE", "NEEDS_DATA")));
+        VALID_TAGS.put("D", new java.util.HashSet<>(java.util.Arrays.asList(
+                "D_PEAK", "D_NORMAL", "D_LOW", "NEEDS_DATA")));
+        VALID_TAGS.put("F", new java.util.HashSet<>(java.util.Arrays.asList(
+                "F_GROWTH", "F_PROFIT", "F_CLEARANCE", "F_HOLD", "NEEDS_DATA")));
+    }
+
+    @Override
+    public Map<String, Object> saveManualTag(ProductStrategyTag tag, Long operator) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        if (tag == null || str(tag.getSku()).isEmpty()) {
+            r.put("ok", false); r.put("reason", "SKU 不能为空"); return r;
+        }
+        String dim = str(tag.getDimension()).toUpperCase();
+        String code = str(tag.getTagCode()).toUpperCase();
+        java.util.Set<String> valid = VALID_TAGS.get(dim);
+        if (valid == null) { r.put("ok", false); r.put("reason", "维度仅支持 A/B/C/D/F"); return r; }
+        if (!valid.contains(code)) { r.put("ok", false); r.put("reason", "标签代码非法: " + code); return r; }
+
+        tag.setDimension(dim);
+        tag.setTagCode(code);
+        tag.setSource("MANUAL");
+        tag.setLocked(true);
+        tag.setOperator(operator);
+        tag.setCalcTime(new Date());
+        tag.setRuleVersion("MANUAL-" + InventoryHealthEngine.CALC_VERSION);
+        if (str(tag.getReason()).isEmpty()) tag.setReason("人工选择标签");
+
+        // 旧值（同 sku+market+dim）用于变化历史；market 为空按空串匹配
+        String market = tag.getMarketplaceid() == null ? "" : tag.getMarketplaceid();
+        String oldCode = null;
+        for (ProductStrategyTag t : baseMapper.selectTags(tag.getSku(), dim, 500)) {
+            String tm = t.getMarketplaceid() == null ? "" : t.getMarketplaceid();
+            if (market.equals(tm)) { oldCode = t.getTagCode(); break; }
+        }
+
+        baseMapper.upsertManualTag(tag);
+        if (oldCode != null && !oldCode.equals(code)) {
+            baseMapper.insertHistory(tag.getSellerAccountId(), tag.getSku(), tag.getMarketplaceid(),
+                    dim, oldCode, code, tag.getReason(), "MANUAL", operator);
+        }
+        r.put("ok", true);
+        r.put("sku", tag.getSku());
+        r.put("dimension", dim);
+        r.put("tagCode", code);
+        r.put("locked", true);
+        r.put("changed", oldCode != null && !oldCode.equals(code));
+        r.put("oldCode", oldCode);
+        return r;
+    }
+
+    @Override
+    public List<Map<String, Object>> queryProfiles(String sku, Integer limit) {
+        List<Map<String, Object>> all = baseMapper.selectAllProfiles();
+        if (sku != null && !sku.isEmpty()) {
+            all.removeIf(p -> !sku.equals(str(p.get("sku"))));
+        }
+        if (limit != null && limit > 0 && all.size() > limit) return new ArrayList<>(all.subList(0, limit));
+        return all;
+    }
+
+    @Override
+    public Map<String, Object> saveProfile(Map<String, Object> profile) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        if (profile == null || str(profile.get("sku")).isEmpty()) {
+            r.put("ok", false); r.put("reason", "SKU 不能为空"); return r;
+        }
+        String goal = profile.get("goal") == null ? null : str(profile.get("goal"));
+        if (goal != null && !goal.isEmpty()) {
+            java.util.Set<String> goals = new java.util.HashSet<>(java.util.Arrays.asList(
+                    "F_GROWTH", "F_PROFIT", "F_CLEARANCE", "F_HOLD"));
+            if (!goals.contains(goal)) { r.put("ok", false); r.put("reason", "经营目标非法: " + goal); return r; }
+        }
+        java.math.BigDecimal minProfit = null;
+        if (profile.get("minProfit") != null && !str(profile.get("minProfit")).isEmpty()) {
+            try { minProfit = new java.math.BigDecimal(str(profile.get("minProfit"))); }
+            catch (Exception e) { r.put("ok", false); r.put("reason", "最低利润格式非法"); return r; }
+        }
+        java.sql.Date deadline = null;
+        if (profile.get("deadline") != null && !str(profile.get("deadline")).isEmpty()) {
+            try { deadline = java.sql.Date.valueOf(str(profile.get("deadline"))); }
+            catch (Exception e) { r.put("ok", false); r.put("reason", "截止日格式非法(YYYY-MM-DD)"); return r; }
+        }
+        int rows = baseMapper.upsertProfile(
+                str(profile.get("sku")), (String) profile.get("asin"), (String) profile.get("marketplaceid"),
+                (String) profile.get("owner"), goal, (Boolean) profile.get("locked"), minProfit, deadline,
+                (String) profile.get("notes"));
+        r.put("ok", rows > 0);
+        r.put("sku", profile.get("sku"));
+        r.put("goal", goal);
+        return r;
+    }
+
     @Override
     public Map<String, Object> recalculate(boolean dryRun) {
         long t0 = System.currentTimeMillis();

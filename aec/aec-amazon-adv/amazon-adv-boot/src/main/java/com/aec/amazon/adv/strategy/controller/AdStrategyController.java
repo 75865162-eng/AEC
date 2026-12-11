@@ -47,7 +47,7 @@ public class AdStrategyController {
         return Result.success(out);
     }
 
-    @ApiOperation("从真实广告漏斗数据加载并决策（标签需前端/编排补齐）")
+    @ApiOperation("从真实广告漏斗数据加载并决策（已串接P1真实标签/库存/预测）")
     @GetMapping("/decide/funnel")
     public Result<Map<String, Object>> decideFromFunnel(
             @RequestParam(required = false, defaultValue = "50") int limit) {
@@ -63,7 +63,7 @@ public class AdStrategyController {
         result.put("total", decisions.size());
         result.put("stateCount", stateCount);
         result.put("decisions", decisions);
-        result.put("note", "标签字段由P1补齐后重算可提升决策精度；本接口不写亚马逊");
+        result.put("note", "已串接P1真实标签(A/B/C/D/F)+库存健康+需求预测；缺标签如实BLOCKED不臆造；本接口不写亚马逊");
         return Result.success(result);
     }
 }

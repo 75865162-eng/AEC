@@ -84,6 +84,28 @@
 			updated_at=CURRENT_TIMESTAMP
 	</insert>
 
+	<!-- 人工标签写入：最高优先级，覆盖式（含原 locked 行），强制 source=MANUAL/locked=1 -->
+	<insert id="upsertManualTag" parameterType="com.aec.amazon.strategy.pojo.entity.ProductStrategyTag">
+		INSERT INTO product_strategy_tags (
+			seller_account_id, sku, asin, marketplaceid, dimension, tag_code,
+			source, locked, effective_from, effective_to, reason, rule_version, calc_time, operator
+		) VALUES (
+			#{t.sellerAccountId}, #{t.sku}, #{t.asin}, #{t.marketplaceid}, #{t.dimension}, #{t.tagCode},
+			'MANUAL', 1, #{t.effectiveFrom}, #{t.effectiveTo}, #{t.reason}, #{t.ruleVersion}, #{t.calcTime}, #{t.operator}
+		)
+		ON DUPLICATE KEY UPDATE
+			tag_code = VALUES(tag_code),
+			source = 'MANUAL',
+			locked = 1,
+			effective_from = VALUES(effective_from),
+			effective_to = VALUES(effective_to),
+			reason = VALUES(reason),
+			rule_version = VALUES(rule_version),
+			calc_time = VALUES(calc_time),
+			operator = VALUES(operator),
+			updated_at = CURRENT_TIMESTAMP
+	</insert>
+
 	<!-- 标签变化历史：只增 -->
 	<insert id="insertHistory">
 		INSERT INTO product_strategy_history (

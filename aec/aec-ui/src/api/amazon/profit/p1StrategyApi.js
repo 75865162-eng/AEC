@@ -12,4 +12,17 @@ function recalculate(dryRun) {
 	return request.post('/amazon/api/v1/strategy/recalculate', null, { params: { dryRun } });
 }
 
-export default { queryHealth, queryTags, recalculate };
+// 人工标签选择：落库并锁定，防重算覆盖
+function saveTag(data, operator) {
+	return request.post('/amazon/api/v1/strategy/tag/save', data, { params: { operator } });
+}
+
+// 经营主档：经营目标/负责人/最低利润/截止日（C/F维来源）
+function queryProfiles(params) {
+	return request.get('/amazon/api/v1/strategy/profiles', { params });
+}
+function saveProfile(data) {
+	return request.post('/amazon/api/v1/strategy/profile/save', data);
+}
+
+export default { queryHealth, queryTags, recalculate, saveTag, queryProfiles, saveProfile };

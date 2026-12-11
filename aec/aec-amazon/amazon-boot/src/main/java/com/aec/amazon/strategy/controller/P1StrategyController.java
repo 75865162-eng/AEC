@@ -46,6 +46,27 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.queryTags(sku, dimension, limit));
     }
 
+    @ApiOperation("人工保存经营标签（A/B/C/D/F，落库并锁定防重算覆盖，写变化历史）")
+    @PostMapping("/tag/save")
+    public Result<Map<String, Object>> saveTag(@RequestBody ProductStrategyTag tag,
+            @RequestParam(required = false) Long operator) {
+        return Result.success(p1StrategyService.saveManualTag(tag, operator));
+    }
+
+    @ApiOperation("查询经营主档（经营目标/负责人/最低利润）")
+    @GetMapping("/profiles")
+    public Result<List<Map<String, Object>>> profiles(
+            @RequestParam(required = false) String sku,
+            @RequestParam(required = false, defaultValue = "500") Integer limit) {
+        return Result.success(p1StrategyService.queryProfiles(sku, limit));
+    }
+
+    @ApiOperation("保存经营主档（幂等，只更新非NULL字段）")
+    @PostMapping("/profile/save")
+    public Result<Map<String, Object>> saveProfile(@RequestBody Map<String, Object> profile) {
+        return Result.success(p1StrategyService.saveProfile(profile));
+    }
+
     @ApiOperation("从补货结果重算库存健康+标签（默认dryRun只算不写）")
     @PostMapping("/recalculate")
     public Result<Map<String, Object>> recalculate(

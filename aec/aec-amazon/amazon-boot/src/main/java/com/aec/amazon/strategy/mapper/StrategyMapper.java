@@ -34,6 +34,9 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
     // ===== 写：标签幂等（人工锁定行不覆盖，由 SQL 条件保证）=====
     int upsertTag(@Param("t") ProductStrategyTag t);
 
+    // ===== 写：人工标签（最高优先级，覆盖式，强制 MANUAL+locked=1）=====
+    int upsertManualTag(@Param("t") ProductStrategyTag t);
+
     // ===== 写：标签历史（只增）=====
     int insertHistory(@Param("sellerAccountId") Long sellerAccountId,
                       @Param("sku") String sku,
