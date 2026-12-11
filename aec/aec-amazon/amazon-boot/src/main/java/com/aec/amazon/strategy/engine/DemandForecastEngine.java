@@ -183,14 +183,14 @@ public class DemandForecastEngine {
         f.setReason("NEEDS_DATA: " + reason);
     }
 
-    /** F维经营目标标签代码 */
+    /** F维经营目标标签代码（兼容 GROWTH 与 F_GROWTH 两种主档写法，保证映射闭环） */
     public String goalTagCode(String goal) {
-        if (goal == null) return "NEEDS_DATA";
+        if (goal == null || goal.isEmpty()) return "NEEDS_DATA";
         switch (goal) {
-            case "GROWTH": return "F_GROWTH";
-            case "PROFIT": return "F_PROFIT";
-            case "CLEARANCE": return "F_CLEARANCE";
-            case "HOLD": return "F_HOLD";
+            case "GROWTH": case "F_GROWTH": return "F_GROWTH";
+            case "PROFIT": case "F_PROFIT": return "F_PROFIT";
+            case "CLEARANCE": case "F_CLEARANCE": return "F_CLEARANCE";
+            case "HOLD": case "F_HOLD": return "F_HOLD";
             default: return "NEEDS_DATA";
         }
     }

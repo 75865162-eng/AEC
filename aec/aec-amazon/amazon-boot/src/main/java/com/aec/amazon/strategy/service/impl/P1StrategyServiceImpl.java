@@ -235,8 +235,8 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
 
                 // ---- C 维经营策略 / F 维经营目标标签（来自主档，缺省 NEEDS_DATA）----
                 Map<String, Object> prof = profileMap.get(tagKey(sku, str(row.get("marketplaceid"))));
-                String goal = prof == null ? null : str(prof.get("goal"));
-                String owner = prof == null ? null : str(prof.get("owner"));
+                String goal = prof == null ? "" : str(prof.get("goal"));
+                String owner = prof == null ? "" : str(prof.get("owner"));
                 // C维：由生命周期+库存健康组合推导的经营策略（组合式，非写死几十种）
                 String cCode = strategyTagCode(aCode, st);
                 writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "C",
