@@ -199,11 +199,14 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
         out.put("found", true);
         out.put("sku", sku);
 
+        // 精确匹配 sku+market；market 为空则按 sku 匹配任意站点，优先取有有效 natural 的行
         Map<String, Object> fc = null;
+        boolean exact = marketplaceid != null && !marketplaceid.isEmpty();
         for (Map<String, Object> f : mapper.selectForecastSource()) {
-            if (key(sku, marketplaceid == null ? "" : marketplaceid).equals(key(str(f.get("sku")), str(f.get("marketplaceid"))))) {
-                fc = f; break;
-            }
+            if (!sku.equals(str(f.get("sku")))) continue;
+            if (exact && !marketplaceid.equals(str(f.get("marketplaceid")))) continue;
+            fc = f;
+            if (toDec(f.get("naturalForecast")) != null) break; // 取到有效值即停
         }
         BigDecimal natural = fc == null ? null : toDec(fc.get("naturalForecast"));
         BigDecimal ad = fc == null ? BigDecimal.ZERO : toDec(fc.get("adIncremental"));
