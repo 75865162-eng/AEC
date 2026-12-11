@@ -96,6 +96,11 @@ public class FieldMappingServiceImpl implements IFieldMappingService {
         DICT.put("广告位", BatchConstants.F_PLACEMENT);
         DICT.put("percentage", BatchConstants.F_PERCENTAGE);
         DICT.put("百分比", BatchConstants.F_PERCENTAGE);
+        // 备注/原因：模板「备注」列 -> 前端「原因」列展示（落库 exec_msg）
+        DICT.put("备注", BatchConstants.F_REMARK);
+        DICT.put("原因", BatchConstants.F_REMARK);
+        DICT.put("remark", BatchConstants.F_REMARK);
+        DICT.put("reason", BatchConstants.F_REMARK);
     }
 
     @Override

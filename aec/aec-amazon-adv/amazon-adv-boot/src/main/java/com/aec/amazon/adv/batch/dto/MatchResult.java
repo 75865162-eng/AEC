@@ -10,6 +10,11 @@ public class MatchResult {
     private String adgroupId;
     private String keywordId;
     private String campaignName;
+    /** 匹配到的真实对象当前值，用于回填「当前状态/当前竞价/当前预算/当前默认竞价」 */
+    private String stateBefore;
+    private String bidBefore;
+    private String budgetBefore;
+    private String defaultbidBefore;
 
     public static MatchResult ok(String objectId) {
         MatchResult r = new MatchResult();
@@ -37,4 +42,12 @@ public class MatchResult {
     public void setKeywordId(String keywordId) { this.keywordId = keywordId; }
     public String getCampaignName() { return campaignName; }
     public void setCampaignName(String campaignName) { this.campaignName = campaignName; }
+    public String getStateBefore() { return stateBefore; }
+    public void setStateBefore(String stateBefore) { this.stateBefore = stateBefore; }
+    public String getBidBefore() { return bidBefore; }
+    public void setBidBefore(String bidBefore) { this.bidBefore = bidBefore; }
+    public String getBudgetBefore() { return budgetBefore; }
+    public void setBudgetBefore(String budgetBefore) { this.budgetBefore = budgetBefore; }
+    public String getDefaultbidBefore() { return defaultbidBefore; }
+    public void setDefaultbidBefore(String defaultbidBefore) { this.defaultbidBefore = defaultbidBefore; }
 }

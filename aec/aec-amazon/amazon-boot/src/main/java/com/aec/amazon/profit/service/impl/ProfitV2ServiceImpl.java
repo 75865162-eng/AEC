@@ -1,0 +1,223 @@
+package com.aec.amazon.profit.service.impl;
+
+import com.aec.amazon.finances.pojo.entity.AmzSettlementSummarySkuMonth;
+import com.aec.amazon.finances.service.IAmzSettlementSummarySkuMonthService;
+import com.aec.amazon.profit.engine.ProfitEngineResult;
+import com.aec.amazon.profit.engine.UniformProfitEngine;
+import com.aec.amazon.profit.mapper.ProfitResultV2Mapper;
+import com.aec.amazon.profit.pojo.entity.ProfitResultV2;
+import com.aec.amazon.profit.service.IProfitV2Service;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import jakarta.annotation.Resource;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.SimpleDateFormat;
+import java.util.*;
+
+/**
+ * 统一利润引擎 v2 服务实现（P0）。
+ *
+ * <p>重算流程：读源表 t_amz_settlement_summary_sku_month 原始字段 → 映射为 ProfitEngineResult
+ * （费用取绝对值、缺失保持 null、收入侧按原始符号）→ 调用唯一引擎 {@link UniformProfitEngine}
+ * 计算毛利润/毛利率/完整率 → 幂等写入 t_profit_result_v2。</p>
+ *
+ * <p>引擎是唯一口径：本类不自己实现公式，只做"源字段→引擎输入→引擎输出→实体"的搬运与映射。</p>
+ */
+@Service("profitV2Service")
+@RequiredArgsConstructor
+public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, ProfitResultV2> implements IProfitV2Service {
+
+    @Resource
+    private UniformProfitEngine uniformProfitEngine;
+
+    @Resource
+    private IAmzSettlementSummarySkuMonthService settlementService;
+
+    private static final BigDecimal ZERO = BigDecimal.ZERO;
+
+    @Override
+    public List<ProfitResultV2> query(String sku, String marketplace, String periodStart, String periodEnd, Integer limit) {
+        LambdaQueryWrapper<ProfitResultV2> qw = new LambdaQueryWrapper<>();
+        qw.eq(sku != null && !sku.isEmpty(), ProfitResultV2::getSku, sku);
+        qw.eq(marketplace != null && !marketplace.isEmpty(), ProfitResultV2::getMarketplace, marketplace);
+        qw.ge(periodStart != null && !periodStart.isEmpty(), ProfitResultV2::getPeriod, periodStart);
+        qw.le(periodEnd != null && !periodEnd.isEmpty(), ProfitResultV2::getPeriod, periodEnd);
+        qw.orderByDesc(ProfitResultV2::getPeriod);
+        if (limit != null && limit > 0) {
+            qw.last("LIMIT " + limit);
+        }
+        return this.list(qw);
+    }
+
+    @Override
+    public Map<String, Object> recalculate(boolean dryRun, String calcVersion) {
+        long t0 = System.currentTimeMillis();
+        String version = (calcVersion == null || calcVersion.isEmpty())
+                ? UniformProfitEngine.CALC_VERSION + "-recalc" : calcVersion;
+
+        List<AmzSettlementSummarySkuMonth> src = settlementService.list();
+        int scanned = src.size();
+        int written = 0;
+        int dashMargin = 0;
+        int incomplete = 0;
+
+        SimpleDateFormat ymd = new SimpleDateFormat("yyyy-MM-dd");
+
+        for (AmzSettlementSummarySkuMonth s : src) {
+            if (s.getSku() == null || s.getSku().isEmpty()) {
+                continue;
+            }
+
+            // ---- 1) 源字段 -> 引擎输入（唯一口径映射）----
+            ProfitEngineResult r = new ProfitEngineResult();
+            r.setScopeType("SKU");
+            r.setSku(s.getSku());
+            r.setAsin(s.getAsin());
+            r.setParentAsin(s.getParentasin());
+            r.setGroupId(parseLong(s.getGroupid()));
+            r.setMarketplace(s.getMarketplaceName());
+            r.setCurrency(s.getCurrency());
+            r.setPeriod(s.getPostedDate() == null ? null : ymd.format(s.getPostedDate()));
+
+            // 收入项（原始符号，含负数调整），null 按 0（收入侧已确认完整）
+            r.setSalesIncome(nz(s.getPrincipal()));
+            r.setSalesAdjust(sum(s.getShipping(), s.getPromotion(), s.getShareCouponRedemptionFee()));
+            r.setOtherIncome(sum(s.getShareReimbursementFee(), s.getRptReimbursementsFee()));
+
+            // 扣减项：取绝对值作为正数金额；未采集(null 或源表全 0)保持 null，交引擎标注缺失
+            r.setPlatformFee(absOrNull(s.getCommission()));
+            r.setRefundFee(absOrNull(s.getRefund()));
+            r.setAdFee(adFee(s));                       // 分摊口径优先，报告口径兜底，皆无 -> null
+            r.setStorageFee(storageFee(s));             // fbafee + 仓储（仓储源表全 0）
+            r.setPurchaseCost(nonZeroOrNull(s.getLocalFifoCost())); // FIFO 源表全 0 -> null
+            r.setInboundCost(null);                     // 源表无独立头程字段 -> null（缺失不补零）
+            r.setCustomFee(nonZeroOrNull(s.getFinSumFee()));        // fin_sum 源表全 0 -> null
+
+            r.setRawDataVersion("src=t_amz_settlement_summary_sku_month");
+            r.setCostVersion("fifo=v0(no-history-in-source)");
+            r.setCalcScope("A4.recalculate");
+
+            // ---- 2) 调用唯一引擎（毛利润+毛利率同源，缺失不补零）----
+            uniformProfitEngine.calculate(r);
+
+            // ---- 3) 引擎输出 -> 实体 ----
+            ProfitResultV2 v2 = toEntity(r, s, version);
+            if (v2.getGrossMargin() == null) {
+                dashMargin++;
+            }
+            if (v2.getDataCompleteness() == null
+                    || v2.getDataCompleteness().compareTo(new BigDecimal("100")) < 0) {
+                incomplete++;
+            }
+
+            // ---- 4) 幂等写入（dryRun 跳过）----
+            if (!dryRun) {
+                baseMapper.upsert(v2);
+                written++;
+            }
+        }
+
+        Map<String, Object> stat = new LinkedHashMap<>();
+        stat.put("dryRun", dryRun);
+        stat.put("calcVersion", version);
+        stat.put("scanned", scanned);
+        stat.put("written", written);
+        stat.put("dashMargin", dashMargin);
+        stat.put("incomplete", incomplete);
+        stat.put("elapsedMs", System.currentTimeMillis() - t0);
+        return stat;
+    }
+
+    // ==================== 映射辅助 ====================
+
+    private ProfitResultV2 toEntity(ProfitEngineResult r, AmzSettlementSummarySkuMonth s, String version) {
+        ProfitResultV2 v = new ProfitResultV2();
+        v.setScopeType(r.getScopeType());
+        v.setSku(r.getSku());
+        v.setAsin(r.getAsin());
+        v.setParentasin(r.getParentAsin());
+        v.setGroupid(r.getGroupId());
+        v.setMarketplace(r.getMarketplace());
+        v.setCurrency(r.getCurrency());
+        v.setPeriod(s.getPostedDate());
+        v.setSalesIncome(r.getSalesIncome());
+        v.setSalesAdjust(r.getSalesAdjust());
+        v.setOtherIncome(r.getOtherIncome());
+        v.setPlatformFee(r.getPlatformFee());
+        v.setRefundFee(r.getRefundFee());
+        v.setAdFee(r.getAdFee());
+        v.setStorageFee(r.getStorageFee());
+        v.setPurchaseCost(r.getPurchaseCost());
+        v.setInboundCost(r.getInboundCost());
+        v.setCustomFee(r.getCustomFee());
+        v.setGrossProfit(r.getGrossProfit());
+        v.setGrossMargin(r.getGrossMargin());
+        v.setDataCompleteness(r.getDataCompleteness());
+        v.setMissingItems(String.join(";", r.getMissingItems()));
+        v.setCalcVersion(version);
+        v.setRawDataVersion(r.getRawDataVersion());
+        v.setCostVersion(r.getCostVersion());
+        v.setCalcScope(r.getCalcScope());
+        v.setCalcTime(new Date());
+        return v;
+    }
+
+    /** 分摊广告费优先；为 0/空时用报告口径；两者皆无 -> null */
+    private BigDecimal adFee(AmzSettlementSummarySkuMonth s) {
+        BigDecimal share = nonZeroOrNull(s.getShareAdvSpendFee());
+        if (share != null) return share.abs();
+        BigDecimal rpt = nonZeroOrNull(s.getRptAdvSpendFee());
+        return rpt == null ? null : rpt.abs();
+    }
+
+    /** 仓储及服务费：fbafee + share/rpt storage，合计为 0/空 -> null */
+    private BigDecimal storageFee(AmzSettlementSummarySkuMonth s) {
+        BigDecimal total = ZERO;
+        boolean any = false;
+        for (BigDecimal b : new BigDecimal[]{s.getFbafee(), s.getShareStorageFee(),
+                s.getShareLongStorageFee(), s.getRptStorageFee()}) {
+            if (b != null && b.compareTo(ZERO) != 0) {
+                total = total.add(b.abs());
+                any = true;
+            }
+        }
+        return any ? total : null;
+    }
+
+    /** null 或 0 -> null（缺失不补零）；否则原值 */
+    private BigDecimal nonZeroOrNull(BigDecimal v) {
+        return (v == null || v.compareTo(ZERO) == 0) ? null : v;
+    }
+
+    /** null -> ZERO（收入侧/已确认落库字段） */
+    private BigDecimal nz(BigDecimal v) {
+        return v == null ? ZERO : v;
+    }
+
+    /** 多值求和，null 项按 0 */
+    private BigDecimal sum(BigDecimal... vals) {
+        BigDecimal t = ZERO;
+        for (BigDecimal v : vals) {
+            if (v != null) t = t.add(v);
+        }
+        return t;
+    }
+
+    /** null 或 0 -> null；否则取绝对值（费用扣减统一正数） */
+    private BigDecimal absOrNull(BigDecimal v) {
+        return (v == null || v.compareTo(ZERO) == 0) ? null : v.abs();
+    }
+
+    private Long parseLong(String s) {
+        if (s == null || s.isEmpty()) return null;
+        try {
+            return Long.parseLong(s.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+}

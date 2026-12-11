@@ -88,8 +88,12 @@ public class AdEntityMatchingServiceImpl implements IAdEntityMatchingService {
                 list.size() == 1 && list.get(0).getCampaignid() != null ? list.get(0).getCampaignid().toString() : null,
                 "广告活动", id);
         if (r.isMatched()) {
+            AmzAdvCampaigns camp = list.get(0);
             r.setCampaignId(r.getObjectId());
-            r.setCampaignName(list.get(0).getName());
+            r.setCampaignName(camp.getName());
+            // 回填真实当前值（表格未填「当前状态/当前预算」时供预览展示）
+            r.setStateBefore(camp.getState());
+            if (camp.getDailybudget() != null) r.setBudgetBefore(camp.getDailybudget().toString());
         }
         return r;
     }
@@ -120,9 +124,13 @@ public class AdEntityMatchingServiceImpl implements IAdEntityMatchingService {
                 list.size() == 1 && list.get(0).getAdgroupid() != null ? list.get(0).getAdgroupid().toString() : null,
                 "广告组", id);
         if (r.isMatched()) {
+            AmzAdvAdgroups ag = list.get(0);
             r.setAdgroupId(r.getObjectId());
-            if (list.get(0).getCampaignid() != null) r.setCampaignId(list.get(0).getCampaignid().toString());
-            r.setMsg(list.get(0).getName()); // 借msg回传广告组名，供预览展示
+            if (ag.getCampaignid() != null) r.setCampaignId(ag.getCampaignid().toString());
+            r.setMsg(ag.getName()); // 借msg回传广告组名，供预览展示
+            // 回填真实当前值
+            r.setStateBefore(ag.getState());
+            if (ag.getDefaultbid() != null) r.setDefaultbidBefore(ag.getDefaultbid().toString());
         }
         return r;
     }
@@ -155,9 +163,13 @@ public class AdEntityMatchingServiceImpl implements IAdEntityMatchingService {
                 list.size() == 1 && list.get(0).getKeywordid() != null ? list.get(0).getKeywordid().toString() : null,
                 "关键词", id);
         if (r.isMatched()) {
+            AmzAdvKeywords kw = list.get(0);
             r.setKeywordId(r.getObjectId());
-            if (list.get(0).getAdgroupid() != null) r.setAdgroupId(list.get(0).getAdgroupid().toString());
-            if (list.get(0).getCampaignid() != null) r.setCampaignId(list.get(0).getCampaignid().toString());
+            if (kw.getAdgroupid() != null) r.setAdgroupId(kw.getAdgroupid().toString());
+            if (kw.getCampaignid() != null) r.setCampaignId(kw.getCampaignid().toString());
+            // 回填真实当前值——核心：表格没填「当前竞价/当前状态」也能在预览显示
+            r.setStateBefore(kw.getState());
+            if (kw.getBid() != null) r.setBidBefore(kw.getBid().toString());
         }
         return r;
     }

@@ -58,11 +58,21 @@ public class AdChangePreviewServiceImpl implements IAdChangePreviewService {
             it.setTargetId(row.get(BatchConstants.F_TARGET_ID));
             String op = row.get(BatchConstants.F_OPERATION);
             it.setOperation(op == null ? "UPDATE" : op.trim().toUpperCase());
-            // 当前值
-            it.setStateBefore(row.get(BatchConstants.F_STATE + "_before"));
-            it.setBidBefore(row.decimal(BatchConstants.F_BID + "_before"));
-            it.setBudgetBefore(row.decimal(BatchConstants.F_BUDGET + "_before"));
-            it.setDefaultbidBefore(row.decimal(BatchConstants.F_DEFAULTBID + "_before"));
+            // 当前值：表格显式列优先；表格未填时用匹配到的真实对象当前值回填
+            it.setStateBefore(firstNotBlank(row.get(BatchConstants.F_STATE + "_before"),
+                    d.getMatch() != null ? d.getMatch().getStateBefore() : null));
+            it.setBidBefore(row.decimal(BatchConstants.F_BID + "_before") != null
+                    ? row.decimal(BatchConstants.F_BID + "_before")
+                    : toDecimal(d.getMatch() != null ? d.getMatch().getBidBefore() : null));
+            it.setBudgetBefore(row.decimal(BatchConstants.F_BUDGET + "_before") != null
+                    ? row.decimal(BatchConstants.F_BUDGET + "_before")
+                    : toDecimal(d.getMatch() != null ? d.getMatch().getBudgetBefore() : null));
+            it.setDefaultbidBefore(row.decimal(BatchConstants.F_DEFAULTBID + "_before") != null
+                    ? row.decimal(BatchConstants.F_DEFAULTBID + "_before")
+                    : toDecimal(d.getMatch() != null ? d.getMatch().getDefaultbidBefore() : null));
+            // 备注/原因：表格「备注」列 -> 前端「原因」列(绑 exec_msg)展示
+            String remark = row.get(BatchConstants.F_REMARK);
+            if (remark != null && !remark.trim().isEmpty()) it.setExecMsg(remark);
             // 匹配结果（固化ID）
             if (d.getMatch() != null) {
                 it.setMatchStatus(d.getMatch().getStatus());
@@ -209,5 +219,18 @@ public class AdChangePreviewServiceImpl implements IAdChangePreviewService {
 
     private boolean notBlank(Object o) {
         return o != null && !o.toString().trim().isEmpty();
+    }
+
+    /** 返回第一个非空字符串，均空返回 null */
+    private String firstNotBlank(String a, String b) {
+        if (a != null && !a.trim().isEmpty()) return a;
+        if (b != null && !b.trim().isEmpty()) return b;
+        return null;
+    }
+
+    /** 字符串转 BigDecimal，非法/空返回 null */
+    private BigDecimal toDecimal(String v) {
+        if (v == null || v.trim().isEmpty()) return null;
+        try { return new BigDecimal(v.trim()); } catch (NumberFormatException e) { return null; }
     }
 }
