@@ -21,6 +21,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.aec.amazon.auth.pojo.entity.AmazonAuthority;
 import com.aec.amazon.auth.service.IAmazonAuthorityService;
 import com.aec.amazon.finances.mapper.TransactionReportMapper;
+import com.aec.amazon.finances.service.ITransactionFinancialBackfillService;
 import com.aec.common.result.Result;
 
 import io.swagger.annotations.Api;
@@ -44,6 +46,18 @@ public class TransactionReportController {
 
 	@Resource
 	IAmazonAuthorityService amazonAuthorityService;
+
+	@Resource
+	ITransactionFinancialBackfillService transactionFinancialBackfillService;
+
+	/**
+	 * 交易明细回填：从 Finances API 已落库的逐笔事件(t_amz_settlement_open)聚合到交易报告宽表(t_amz_transaction_report)。
+	 * 用于替代已弃用的 GET_DATE_RANGE_FINANCIAL_TRANSACTION_DATA 报表。
+	 */
+	@GetMapping("/backfill")
+	public Result<?> backfill(String start, String end, String authId) {
+		return Result.success(transactionFinancialBackfillService.backfill(start, end, authId));
+	}
 
 	@PostMapping("/getFeeSummaryByType")
 	public Result<?> getFeeSummaryByType(@RequestBody Map<String, Object> params) {

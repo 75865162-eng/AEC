@@ -84,3 +84,43 @@
   保留 getReportsAsync 兼容已存在报表。`recordReportRequest` 按 (sellerid,reportId,reportType) 查重，幂等无重复登记。
 - 注意：SP-API 对 transaction 报表有 90 天窗口限制，起始日须在近 90 天内（2026-09-11 被拒 "more than 90 days old"，改 2026-09-15 成功）。
 - 需二次部署后重新触发，验证 t_report_requestrecord 出现该类型记录、明细表开始落库。
+
+### GAP-04 深层根因确证（诊断版 161b4a2d，2026-12-11）
+- 部署诊断版（在 `ApiCallbackReportCreate.onFailure/onSuccess` 打印 Amazon 原始响应）后重新触发拉取，
+  捕获到 createReport 的真实失败：
+  ```
+  [CreateReport] onFailure statusCode=400, sellerid=A15ERE5CU8QFV0,
+    reportSvc=ReportAmzTransactionServiceImpl,
+    body={"errors":[{"code":"InvalidInput",
+          "message":"Request for report type 1202 is not allowed at this time","details":""}]}
+  ```
+- **确证根因**：`GET_DATE_RANGE_FINANCIAL_TRANSACTION_DATA`（SP-API 内部 report type ID **1202**）
+  是 MWS 时代遗留报表类型，SP-API Reports API **从未开放 createReport**（仅允许 getReports 查询历史已生成报表）。
+  即使补上 `super.requestReport`，Amazon 也会对 createReport 一律返回 400 InvalidInput。
+  这解释了 `getReportsAsync` 返回 200 但 `Found 0 reports`、三张明细表恒为 0 的现象。
+- **结论**：GAP-04 无法通过修复现有代码路径解决，属于 Amazon 数据源层面的弃用。
+  注：上一节"补 super.requestReport 即可"的判断仅在"该类型可创建"假设下成立，现已被 400 响应证伪。
+  该 super 改动仍保留（暴露根因 + 对其他可创建报表类型无害）。
+- **可行的官方替代路径（待用户拍板）**：
+  1. **Finances API `listFinancialEvents`**（项目已有 `OrdersFinancialServiceImpl` 调用，
+     `t_orders_financial` 当前 0 行）——逐笔交易事件，字段与 Transaction Report 最接近，
+     是 Amazon 官方推荐的 Transaction Report 替代；需扩展为按日期区间批量拉取并落库到明细表。
+  2. **V2 结算报表 `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2`**（项目已在用，
+     `t_amz_settlement_summary_sku_month` 279 行健康、覆盖近3个月）——聚合结算行，
+     利润计算已基于它；但字段是结算聚合口径，与逐笔交易明细不完全等价。
+  3. **维持现状**：利润页面数据完整（结算口径），交易明细页继续为空，记录为已知限制。
+- 未擅自切换数据源（跨模块数据源变更需用户确认）。等用户拍板后再实施。
+
+### 方案1实施（用户 2026-12-11 拍板选 1：Finances API 逐笔明细）
+- 关键再发现：项目**已有**成熟链路 `AmazonSettlementOpenServiceImpl.listFinancialEventsByGroupId`
+  通过 Finances API(listFinancialEventsByGroupId) 把逐笔交易事件落到 `t_amz_settlement_open`，
+  生产实测 **25350 行真实逐笔数据**（Shipment 23546 / Refund 1280 / ServiceFee 95 等），
+  覆盖 2026-11-28~12-11 且持续更新，ftype 含 Principal/Commission/FBAPerUnitFulfillmentFee/Tax 等标准科目。
+  即"重新拉一遍"没有必要——真实逐笔数据早已存在，只是前端交易明细页读的是空表 t_amz_transaction_report。
+- **实施（最小改动，前端零改动）**：新增 `TransactionFinancialBackfillServiceImpl`，
+  从 t_amz_settlement_open 按(auth+日期区间)读取逐笔事件，按(站点+订单+SKU+日期+结算ID+事件类型)聚合，
+  ftype→宽表列映射（Principal→product_sales、Commission→selling_fees、FBAPerUnitFulfillmentFee→fba_fees 等），
+  未知合法 ftype 计入 other 保证金额守恒，解析噪声(baseValue:Charge 等)跳过；幂等：回填前按 auth+日期删旧行再写入。
+  落库到现有 t_amz_transaction_report（不新建表），前端明细页 detail.vue 读该表，无需改动。
+- 新增触发接口 `GET /api/v1/fin/transactionReport/backfill?start&end&authId`（可选 authId）。
+- 未补零、未估算：只聚合真实存在的 ftype 金额。
