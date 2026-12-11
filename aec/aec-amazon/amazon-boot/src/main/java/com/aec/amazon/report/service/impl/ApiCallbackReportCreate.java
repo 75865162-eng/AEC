@@ -44,7 +44,7 @@ public class ApiCallbackReportCreate  implements ApiCallback<CreateReportRespons
 		// 打印 createReport 失败详情，便于定位报表申请失败根因（限流/权限/参数）
 		System.out.println("[CreateReport] onFailure statusCode=" + arg1
 			+ ", sellerid=" + (amazonAuthority!=null?amazonAuthority.getSellerid():"null")
-			+ ", reportType=" + (reportService!=null?reportService.myReportType():"null")
+			+ ", reportSvc=" + (reportService!=null?reportService.getClass().getSimpleName():"null")
 			+ ", msg=" + (arg0!=null?arg0.getMessage():"null")
 			+ ", body=" + (arg0!=null?arg0.getResponseBody():"null"));
 		amazonAuthority.setApiRateLimit(arg2,arg0);
@@ -56,7 +56,7 @@ public class ApiCallbackReportCreate  implements ApiCallback<CreateReportRespons
 		String token="";
 		amazonAuthority.setApiRateLimit( arg2,token);
 		System.out.println("[CreateReport] onSuccess sellerid=" + (amazonAuthority!=null?amazonAuthority.getSellerid():"null")
-			+ ", reportType=" + (reportService!=null?reportService.myReportType():"null")
+			+ ", reportSvc=" + (reportService!=null?reportService.getClass().getSimpleName():"null")
 			+ ", reportId=" + (result!=null?result.getReportId():"null"));
 		if(amazonAuthority!=null&&result!=null) {
 			if(result!=null) {
