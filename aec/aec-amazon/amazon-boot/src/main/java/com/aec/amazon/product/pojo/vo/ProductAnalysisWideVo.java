@@ -104,6 +104,14 @@ public class ProductAnalysisWideVo {
     BigDecimal grossMargin;
     @ApiModelProperty("平均毛利润(结算毛利/结算销量,单件口径)")
     BigDecimal avgGrossProfit;
+    @ApiModelProperty("毛利诊断(对齐结算真实财务口径): " +
+            "ok=该SKU有结算真实毛利; missing_settlement=无结算数据(拉不到则显示'-',禁止补零估算)。" +
+            "localCost/fbaFeeReady 为选品成本/FBA报表参考信息,不再作为诊断结论依据。")
+    String profitDiagnosis;
+    @ApiModelProperty("本地采购成本(ERP物料 price,缺失为null)")
+    BigDecimal localCost;
+    @ApiModelProperty("是否有亚马逊FBA费用报表数据")
+    Boolean fbaFeeReady;
 
     // ===== 库存（最新快照）=====
     @ApiModelProperty("FBA可售(afn_fulfillable_quantity)")

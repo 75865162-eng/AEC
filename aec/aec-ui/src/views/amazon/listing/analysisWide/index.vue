@@ -24,9 +24,9 @@
 			<Helper name="产品分析" />
 		</div>
 
-		<!-- 时间段 + 对比（参考竞品：顶部日期范围 + 右上角对比选择器） -->
+		<!-- 时间段 + 对比 + 列组：合并为单行，整体两行布局 -->
 		<div class="period-bar el-white-bg">
-			<el-select v-model="periodPreset" @change="onPeriodPreset" style="width:110px">
+			<el-select v-model="periodPreset" @change="onPeriodPreset" style="width:100px">
 				<el-option label="近7天" value="7" />
 				<el-option label="近15天" value="15" />
 				<el-option label="近30天" value="30" />
@@ -35,7 +35,7 @@
 			<el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
 				range-separator="~" start-placeholder="开始日期" end-placeholder="结束日期"
 				:disabled-date="d => d.getTime() > Date.now()" :clearable="false" @change="onDateChange"
-				style="width:250px" />
+				style="width:215px" />
 			<el-popover v-model:visible="comparePop" placement="bottom-start" :width="250" trigger="click">
 				<template #reference>
 					<el-button class="ic-btn">
@@ -55,7 +55,6 @@
 							range-separator="~" start-placeholder="对比开始" end-placeholder="对比结束"
 							:disabled-date="d => d.getTime() > Date.now()" style="width:100%" />
 					</div>
-					<div v-if="cmpDraft === 'yoy'" class="cmp-hint">生产库无去年同期数据，同比值将显示 `-`</div>
 					<div class="compare-actions">
 						<el-button size="small" @click="comparePop = false">取消</el-button>
 						<el-button size="small" type="primary" @click="applyCompare">确定</el-button>
@@ -65,11 +64,8 @@
 			<el-tag v-if="compareMode !== 'none'" size="small" closable @close="clearCompare"
 				class="cmp-tag">{{ compareLabel }}</el-tag>
 			<el-button class="ic-btn" title="重置" @click="resetPeriod">重置</el-button>
-		</div>
-
-		<!-- 列组快捷定位 -->
-		<div class="group-nav el-white-bg">
-			<el-radio-group v-model="colGroup" size="small">
+			<span class="bar-sep"></span>
+			<el-radio-group v-model="colGroup" size="small" class="group-switch">
 				<el-radio-button label="all">全部列</el-radio-button>
 				<el-radio-button label="base">基础信息</el-radio-button>
 				<el-radio-button label="sale">销售流量</el-radio-button>
@@ -81,7 +77,6 @@
 				<setting-two theme="outline" size="16" :strokeWidth="3" />
 				<span>自定义列</span>
 			</el-button>
-			<span class="tip">共 {{ tableData.total }} 条 · 销售类随所选区间真实聚合（t_orders_summary），广告/利润/库存为最新快照；负面话题来自亚马逊官方Customer Feedback，仅7站点，话题级数据非商品星级</span>
 		</div>
 
 		<div class="table-wrap el-white-bg">
@@ -113,10 +108,47 @@
 						</template>
 						<template #default="{ row }">
 							<div class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</div>
-							<div v-if="compareMode !== 'none'" class="cell-cmp">
+							<!-- 仅当该行该列存在真实对比变化率时才展示；无数据不渲染，绝不编造 -->
+							<div v-if="hasCmp(row, col.prop)" class="cell-cmp">
 								<span class="cmp-label">{{ compareLabel }}</span>
 								<span :class="cmpClass(row, col.prop)">{{ cmpText(row, col.prop) }}</span>
 							</div>
+						</template>
+					</el-table-column>
+						<!-- [毛利诊断] 毛利三列：值为空时显示可点击缺口标签，展开看缺什么+引导补录 -->
+					<el-table-column v-else-if="['grossProfit','grossMargin','avgGrossProfit'].includes(col.prop)"
+						:fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
+						:label="col.title" :width="col.width" :sortable="col.sortable">
+						<template #header>
+							<span class="col-header">
+								<span>{{ col.title }}</span>
+								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top">
+									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
+									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
+								</el-tooltip>
+							</span>
+						</template>
+						<template #default="{ row }">
+							<span v-if="row[col.prop] !== null && row[col.prop] !== undefined && row[col.prop] !== ''"
+								class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</span>
+							<el-popover v-else placement="top" :width="280" trigger="click">
+								<template #reference>
+									<span class="profit-gap-tag" :title="diagnosisText(row)">- <el-icon><QuestionFilled /></el-icon></span>
+								</template>
+								<div class="profit-diagnosis">
+									<div class="pd-title">毛利未算出 · {{ row.sku || row.msku || '' }}</div>
+									<div class="pd-reason">{{ diagnosisText(row) }}</div>
+									<div class="pd-detail">
+										采购成本：<b>{{ row.localCost != null ? row.localCost : '未填' }}</b><br/>
+										FBA费用报表：<b>{{ row.fbaFeeReady ? '已有' : '缺失' }}</b>
+									</div>
+									<div class="pd-hint" v-if="row.profitDiagnosis === 'missing_settlement'">毛利取结算真实财务数据，未结算到的 SKU 不补零、不估算（可在结算报表拉取后刷新）。</div>
+									<div class="pd-actions">
+										<el-button size="small" @click="handleQuery">刷新</el-button>
+										<el-button size="small" v-if="row.profitDiagnosis !== 'missing_settlement'" type="primary" @click="gotoMaterial(row)">去补录成本</el-button>
+									</div>
+								</div>
+							</el-popover>
 						</template>
 					</el-table-column>
 					<el-table-column v-else :fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
@@ -149,6 +181,7 @@ export default { name: "产品分析宽表" };
 </script>
 <script setup>
 import { Search, EditPen, QuestionFilled } from '@element-plus/icons-vue';
+import { ElMessage } from 'element-plus';
 import { SettingTwo } from '@icon-park/vue-next';
 import Group from '@/components/header/group.vue';
 import Helper from '@/components/header/helper.vue';
@@ -215,11 +248,15 @@ function dynamicLabel(col) {
 	}
 	return col.title;
 }
-// 对比值文案与颜色(中国习惯：涨红跌绿)；无数据显示 '-'
-function cmpText(row, prop) {
+// 是否存在真实对比变化率：后端仅在对比期有数据且非0时给出 delta；无数据一律不展示
+function hasCmp(row, prop) {
+	if (compareMode.value === 'none' || !cmpFields[prop]) return false;
 	const delta = row[cmpFields[prop]];
-	if (delta === null || delta === undefined || delta === '') return '-';
-	const v = Number(delta);
+	return delta !== null && delta !== undefined && delta !== '' && !isNaN(Number(delta));
+}
+// 对比值文案与颜色(中国习惯：涨红跌绿)；仅在 hasCmp 为真时调用，展示真实变化率
+function cmpText(row, prop) {
+	const v = Number(row[cmpFields[prop]]);
 	return (v > 0 ? '+' : '') + v.toFixed(2) + '%';
 }
 function cmpClass(row, prop) {
@@ -446,6 +483,27 @@ function handleQuery() {
 	}).finally(() => { loading.value = false; });
 }
 
+// ===== 毛利缺口诊断 =====
+// 后端宽表已返回 profitDiagnosis / localCost / fbaFeeReady，前端据实展示缺口原因，不臆造数据
+const DIAGNOSIS_TEXT = {
+	ok: '已算出结算真实财务毛利',
+	missing_settlement: '该 SKU 暂无结算财务数据（结算报表仅覆盖部分站点，且存在结算延迟）；按规范不补零、不估算，故显示 -',
+	missing_cost: '缺本地采购成本：ERP 物料未填采购价，无法计算毛利',
+	missing_fba_fee: '缺亚马逊 FBA 费用报表：无法取得 FBA 费与佣金',
+	missing_sale: '近 30 天无销量：不进入毛利计算',
+	other: '该站点毛利计算所需费用项暂不完整（成本/FBA费已有，可能缺对应站点费率配置）'
+};
+function diagnosisText(row) {
+	return DIAGNOSIS_TEXT[row.profitDiagnosis] || '毛利计算数据不足';
+}
+function gotoMaterial(row) {
+	const sku = row.msku || row.sku || '';
+	if (navigator.clipboard && sku) {
+		navigator.clipboard.writeText(sku).catch(() => {});
+	}
+	ElMessage.success('已复制本地SKU「' + sku + '」，请到「ERP 产品管理」按此SKU补录采购成本与尺寸');
+}
+
 // ===== 格式化 =====
 function fmtMoney(row, col, val) {
 	const v = val ?? row[col.property];
@@ -513,12 +571,11 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 <style scoped="scoped">
 .main-sty { padding: 0; }
 .gird-line-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
-.period-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; margin-top: 8px; flex-wrap: wrap; }
-.period-bar .ic-btn { display: inline-flex; align-items: center; gap: 4px; }
-.period-bar .cmp-tag { margin-left: 4px; }
-.group-nav { display: flex; align-items: center; gap: 16px; padding: 8px 16px; margin-top: 4px; }
-.group-nav .tip { color: var(--el-text-color-secondary); font-size: 12px; margin-left: auto; }
-.group-nav .ic-btn { display: inline-flex; align-items: center; gap: 4px; }
+.period-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; margin-top: 8px; flex-wrap: nowrap; }
+.period-bar .ic-btn { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.period-bar .cmp-tag { margin-left: 0; }
+.period-bar .bar-sep { width: 1px; height: 20px; background: var(--el-border-color); margin: 0 4px; flex-shrink: 0; }
+.period-bar .group-switch { flex-shrink: 0; }
 .table-wrap { margin-top: 8px; padding: 8px 12px; }
 .pagination-wrap { display: flex; justify-content: flex-end; padding: 12px 0; }
 /* 对比弹窗 */
@@ -540,4 +597,13 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 .cmp-up { color: #d9001b; font-weight: 600; }
 .cmp-down { color: #16a34a; font-weight: 600; }
 .cmp-flat { color: var(--el-text-color-placeholder); }
+/* 毛利缺口诊断：值为空时显示可点击的问号标签 */
+.profit-gap-tag { color: var(--el-text-color-placeholder); cursor: pointer; display: inline-flex; align-items: center; gap: 2px; }
+.profit-gap-tag:hover { color: var(--el-color-primary); }
+.profit-diagnosis { font-size: 13px; line-height: 1.6; }
+.profit-diagnosis .pd-title { font-weight: 600; margin-bottom: 6px; }
+.profit-diagnosis .pd-reason { color: var(--el-color-warning); margin-bottom: 8px; }
+.profit-diagnosis .pd-detail { background: var(--el-fill-color-light); padding: 8px; border-radius: 4px; margin-bottom: 8px; }
+.profit-diagnosis .pd-hint { color: var(--el-text-color-secondary); font-size: 12px; margin-bottom: 8px; }
+.profit-diagnosis .pd-actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

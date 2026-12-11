@@ -1064,6 +1064,14 @@
 			     else settle.profit/settle.principal*100 end grossMargin,
 			case when settle.sales is null or settle.sales=0 or settle.profit is null then null
 			     else settle.profit/settle.sales end avgGrossProfit,
+			/* [毛利诊断] 对齐结算口径：有结算真实毛利=ok；无结算数据=missing_settlement。
+			   localCost/fbaFeeReady 作为参考信息保留(选品成本/FBA报表是否就绪)，不再作为诊断结论依据。 */
+			emat.price localCost,
+			case when ffe.sku is not null then true else false end fbaFeeReady,
+			case
+			  when settle.profit is not null then 'ok'
+			  else 'missing_settlement'
+			end profitDiagnosis,
 			/* 库存快照 */
 			ir.afn_fulfillable_quantity fbaFulfillable,
 			(ifnull(ir.afn_fulfillable_quantity,0)+ifnull(irr.reserved_fc_transfers,0)+ifnull(irr.reserved_fc_processing,0)) fbaAvailable,
@@ -1131,6 +1139,9 @@
 				group by s.amazonAuthId, s.marketplace_name, s.sku, s.posted_date
 			) settle_ranked where rn = 1
 		) settle on settle.sku = t.sku and settle.marketplace_name = m.point_name and settle.amazonAuthId = t.amazonAuthId
+		/* [毛利诊断] 本地采购成本(ERP物料 price) 与 亚马逊FBA费用报表，作为参考信息展示(不作诊断结论依据) */
+		left join db_erp.t_erp_material emat on emat.sku=op.msku and emat.shopid=a.shop_id and emat.isdelete=false
+		left join t_fba_estimated_fees ffe on ffe.sku=t.sku and ffe.asin=t.asin and ffe.amazonauthid=t.amazonAuthId and ffe.marketplaceid=t.marketplaceid
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
 		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'
