@@ -51,16 +51,6 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         long t0 = System.currentTimeMillis();
         List<Map<String, Object>> src = baseMapper.selectReplenishSource();
 
-        // 商品上架时间索引：sku -> openDate
-        Map<String, Date> openDateMap = new HashMap<>();
-        for (Map<String, Object> p : baseMapper.selectProductOpenDates()) {
-            Object sku = p.get("sku");
-            Object od = p.get("openDate");
-            if (sku != null && od instanceof Date) {
-                openDateMap.put(sku.toString(), (Date) od);
-            }
-        }
-
         Map<String, Integer> statusCount = new LinkedHashMap<>();
         int scanned = 0, written = 0, needsData = 0, overstock = 0;
 
@@ -100,13 +90,8 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
                 writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "B",
                         engine.healthTagCode(st), "SYSTEM", "库存健康分档:" + st + "/" + h.getCalcVersion(), false);
 
-                // ---- A 维生命周期标签 ----
-                Integer openDays = null;
-                Date od = openDateMap.get(sku);
-                if (od != null) {
-                    LocalDate openLd = od.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
-                    openDays = (int) ChronoUnit.DAYS.between(openLd, LocalDate.now());
-                }
+                // ---- A 维生命周期标签（openDays 由 SQL LEFT JOIN 直接算出）----
+                Integer openDays = toInt(row.get("openDays"));
                 String aCode = engine.lifecycleTagCode(openDays, h.getSalesMonth());
                 writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "A",
                         aCode, "SYSTEM", "上架天数:" + openDays + "/月销:" + h.getSalesMonth(), false);
@@ -160,6 +145,9 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     private java.util.Date toSqlDate(Object o) {
         if (o instanceof java.util.Date) return new java.util.Date(((java.util.Date) o).getTime());
         if (o instanceof LocalDate) return java.sql.Date.valueOf((LocalDate) o);
+        if (o instanceof CharSequence) {
+            try { return java.sql.Timestamp.valueOf(o.toString().trim()); } catch (Exception ignore) {}
+        }
         return null;
     }
 }

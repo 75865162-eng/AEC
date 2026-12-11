@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS `product_inventory_health` (
   `created_at`      DATETIME     DEFAULT CURRENT_TIMESTAMP,
   `updated_at`      DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_tenant_sku_market` (`seller_account_id`, `sku`, `marketplaceid`),
+  UNIQUE KEY `uk_sku_market` (`sku`, `marketplaceid`),
   KEY `idx_status` (`health_status`),
   KEY `idx_risk` (`risk_level`),
   KEY `idx_stockout` (`stockout_date`)
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS `product_strategy_tags` (
   `created_at`      DATETIME     DEFAULT CURRENT_TIMESTAMP,
   `updated_at`      DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_tenant_sku_dim` (`seller_account_id`, `sku`, `marketplaceid`, `dimension`),
+  UNIQUE KEY `uk_sku_market_dim` (`sku`, `marketplaceid`, `dimension`),
   KEY `idx_source` (`source`),
   KEY `idx_code` (`dimension`, `tag_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='P1商品经营标签-组合式五维三来源';

@@ -2,26 +2,34 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
 <mapper namespace="com.aec.amazon.strategy.mapper.StrategyMapper">
 
-	<!-- 读补货结果：仅取库存健康引擎所需列，复用真实计算结果 -->
+	<!-- 读补货结果：仅取库存健康引擎所需列；LEFT JOIN 商品主档算上架天数(openDays)，同一sku取最早openDate -->
 	<select id="selectReplenishSource" resultType="java.util.HashMap">
-		SELECT sku, asin, marketplaceid, shopid, groupid,
-		       sales_month      AS salesMonth,
-		       fba_available    AS fbaAvailable,
-		       (COALESCE(fba_inbound_shipped,0) + COALESCE(fba_inbound_received,0)) AS inboundConfirmed,
-		       cover_days       AS coverDays,
-		       stockout_date    AS stockoutDate,
-		       arrive_date      AS arriveDate,
-		       stockout_status  AS sourceStatus,
-		       data_enough      AS dataEnough
-		FROM t_replenish_result
-		WHERE sku IS NOT NULL AND sku &lt;&gt; ''
+		SELECT r.sku, r.asin, r.marketplaceid, r.shopid, r.groupid,
+		       r.sales_month      AS salesMonth,
+		       r.fba_available    AS fbaAvailable,
+		       (COALESCE(r.fba_inbound_shipped,0) + COALESCE(r.fba_inbound_received,0)) AS inboundConfirmed,
+		       r.cover_days       AS coverDays,
+		       r.stockout_date    AS stockoutDate,
+		       r.arrive_date      AS arriveDate,
+		       r.stockout_status  AS sourceStatus,
+		       r.data_enough      AS dataEnough,
+		       DATEDIFF(CURDATE(), p.first_open) AS openDays
+		FROM t_replenish_result r
+		LEFT JOIN (
+			SELECT sku, MIN(openDate) AS first_open
+			FROM t_product_info
+			WHERE sku IS NOT NULL AND sku &lt;&gt; '' AND openDate IS NOT NULL
+			GROUP BY sku
+		) p ON r.sku = p.sku
+		WHERE r.sku IS NOT NULL AND r.sku &lt;&gt; ''
 	</select>
 
-	<!-- 读商品上架时间：生命周期判断（sku 关联） -->
+	<!-- 读商品上架时间：生命周期判断。同sku多行取最早(openDate MIN)，过滤NULL，避免覆盖丢值 -->
 	<select id="selectProductOpenDates" resultType="java.util.HashMap">
-		SELECT sku, openDate AS openDate
+		SELECT sku, MIN(openDate) AS opendate
 		FROM t_product_info
-		WHERE sku IS NOT NULL AND sku &lt;&gt; ''
+		WHERE sku IS NOT NULL AND sku &lt;&gt; '' AND openDate IS NOT NULL
+		GROUP BY sku
 	</select>
 
 	<!-- 库存健康幂等写入 -->
