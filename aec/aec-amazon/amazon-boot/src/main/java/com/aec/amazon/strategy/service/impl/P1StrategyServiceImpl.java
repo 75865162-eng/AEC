@@ -1,9 +1,13 @@
 package com.aec.amazon.strategy.service.impl;
 
 import com.aec.amazon.strategy.engine.InventoryHealthEngine;
+import com.aec.amazon.strategy.engine.SeasonalityWeightEngine;
+import com.aec.amazon.strategy.engine.DemandForecastEngine;
 import com.aec.amazon.strategy.mapper.StrategyMapper;
 import com.aec.amazon.strategy.pojo.entity.ProductInventoryHealth;
 import com.aec.amazon.strategy.pojo.entity.ProductStrategyTag;
+import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
+import com.aec.amazon.strategy.pojo.entity.ProductDemandForecast;
 import com.aec.amazon.strategy.service.IP1StrategyService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -29,6 +33,10 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
 
     @Resource
     private InventoryHealthEngine engine;
+    @Resource
+    private SeasonalityWeightEngine seasonEngine;
+    @Resource
+    private DemandForecastEngine forecastEngine;
 
     @Override
     public List<ProductInventoryHealth> queryHealth(String sku, String status, Integer riskLevel, Integer limit) {
@@ -50,6 +58,21 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     public Map<String, Object> recalculate(boolean dryRun) {
         long t0 = System.currentTimeMillis();
         List<Map<String, Object>> src = baseMapper.selectReplenishSource();
+
+        // 经营主档索引（C/F维标签来源）：sku+market -> goal/owner
+        Map<String, Map<String, Object>> profileMap = new HashMap<>();
+        for (Map<String, Object> p : baseMapper.selectAllProfiles()) {
+            profileMap.put(tagKey(str(p.get("sku")), str(p.get("marketplaceid"))), p);
+        }
+        // 季节权重索引（D维标签来源）：sku+market -> weights
+        Map<String, ProductSeasonalityWeights> weightMap = new HashMap<>();
+        Map<String, ProductSeasonalityWeights> parentMap = new HashMap<>();
+        for (ProductSeasonalityWeights w : baseMapper.selectAllWeights()) {
+            String k = tagKey(str(w.getSku()), str(w.getMarketplaceid()));
+            weightMap.put(k, w);
+            if (Boolean.TRUE.equals(w.getIsParent())) parentMap.put(str(w.getSku()), w);
+        }
+        int currentMonth = java.time.LocalDate.now().getMonthValue();
 
         Map<String, Integer> statusCount = new LinkedHashMap<>();
         int scanned = 0, written = 0, needsData = 0, overstock = 0;
@@ -95,6 +118,29 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
                 String aCode = engine.lifecycleTagCode(openDays, h.getSalesMonth());
                 writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "A",
                         aCode, "SYSTEM", "上架天数:" + openDays + "/月销:" + h.getSalesMonth(), false);
+
+                // ---- D 维季节阶段标签（有配置权重才算，否则 NEEDS_DATA）----
+                ProductSeasonalityWeights sw = weightMap.get(tagKey(sku, str(row.get("marketplaceid"))));
+                if (sw == null) {
+                    ProductSeasonalityWeights parent = parentMap.get(str(row.get("asin")));
+                    sw = parent;
+                }
+                String phase = seasonEngine.phaseOf(sw, currentMonth);
+                writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "D",
+                        seasonEngine.seasonTagCode(phase), "SYSTEM", "季节阶段:" + phase, false);
+
+                // ---- C 维经营策略 / F 维经营目标标签（来自主档，缺省 NEEDS_DATA）----
+                Map<String, Object> prof = profileMap.get(tagKey(sku, str(row.get("marketplaceid"))));
+                String goal = prof == null ? null : str(prof.get("goal"));
+                String owner = prof == null ? null : str(prof.get("owner"));
+                // C维：由生命周期+库存健康组合推导的经营策略（组合式，非写死几十种）
+                String cCode = strategyTagCode(aCode, st);
+                writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "C",
+                        cCode, "SYSTEM", "组合:" + aCode + "+" + st, false);
+                // F维：经营目标（主档配置，未配置 NEEDS_DATA）
+                writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "F",
+                        forecastEngine.goalTagCode(goal), "SYSTEM",
+                        goal.isEmpty() ? "主档未配置经营目标" : "主档目标:" + goal + "/负责人:" + owner, false);
                 written++;
             }
         }
@@ -109,6 +155,26 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         stat.put("statusCount", statusCount);
         stat.put("elapsedMs", System.currentTimeMillis() - t0);
         return stat;
+    }
+
+    /** C维经营策略：A生命周期 × B库存健康 组合推导（组合式，不写死几十种） */
+    private String strategyTagCode(String aCode, String healthStatus) {
+        if ("A_NEW".equals(aCode)) {
+            if (InventoryHealthEngine.S_OUT.equals(healthStatus)) return "C_NEW_PROTECT";
+            if (InventoryHealthEngine.S_HIGH.equals(healthStatus)) return "C_NEW_ACCELERATE";
+            return "C_NEW_TEST";
+        }
+        if ("A_DECLINE".equals(aCode)) return "C_DECLINE_REVIEW";
+        // 成熟/成长期：按库存状态
+        if (InventoryHealthEngine.S_OUT.equals(healthStatus)) return "C_CONTROL";
+        if (InventoryHealthEngine.S_LOW.equals(healthStatus)) return "C_DEFEND";
+        if (InventoryHealthEngine.S_HIGH.equals(healthStatus)) return "C_CLEAR";
+        return "C_BALANCE";
+    }
+
+    /** 标签/索引复合键：sku + '|' + market */
+    private String tagKey(String sku, String market) {
+        return sku + "|" + (market == null ? "" : market);
     }
 
     private void writeTag(Long sellerAccountId, String sku, String asin, String marketplaceid,
@@ -126,6 +192,139 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         t.setRuleVersion(InventoryHealthEngine.CALC_VERSION);
         t.setCalcTime(new Date());
         baseMapper.upsertTag(t);
+    }
+
+    // ===== 需求预测 =====
+    @Override
+    public List<ProductDemandForecast> queryForecasts(String sku, String confidence, Integer limit) {
+        return baseMapper.selectForecasts(sku, confidence, limit);
+    }
+
+    @Override
+    public Map<String, Object> recalculateForecast(String mode, int targetMonth, boolean dryRun) {
+        long t0 = System.currentTimeMillis();
+        if (targetMonth < 1 || targetMonth > 12) targetMonth = java.time.LocalDate.now().getMonthValue();
+        String useMode = (mode == null || mode.isEmpty()) ? DemandForecastEngine.MODE_BASE_MONTH : mode;
+
+        List<Map<String, Object>> src = baseMapper.selectForecastSource();
+        // 断货信号索引（低基数保护）：sku+market -> dataEnough/status
+        Map<String, Map<String, Object>> signalMap = new HashMap<>();
+        for (Map<String, Object> s : baseMapper.selectStockoutSignals()) {
+            signalMap.put(tagKey(str(s.get("sku")), str(s.get("marketplaceid"))), s);
+        }
+        // 权重索引
+        Map<String, ProductSeasonalityWeights> weightMap = new HashMap<>();
+        Map<String, ProductSeasonalityWeights> parentMap = new HashMap<>();
+        for (ProductSeasonalityWeights w : baseMapper.selectAllWeights()) {
+            weightMap.put(tagKey(str(w.getSku()), str(w.getMarketplaceid())), w);
+            if (Boolean.TRUE.equals(w.getIsParent())) parentMap.put(str(w.getSku()), w);
+        }
+
+        int scanned = 0, written = 0, lowBase = 0, needsData = 0;
+        Map<String, Integer> confCount = new LinkedHashMap<>();
+
+        for (Map<String, Object> row : src) {
+            String sku = str(row.get("sku"));
+            if (sku.isEmpty()) continue;
+            scanned++;
+
+            ProductDemandForecast f = new ProductDemandForecast();
+            f.setSku(sku);
+            f.setAsin(str(row.get("asin")));
+            f.setMarketplaceid(str(row.get("marketplaceid")));
+            f.setSalesToday(toInt(row.get("salesToday")));
+            f.setSalesSeven(toInt(row.get("salesSeven")));
+            f.setSalesFifteen(toInt(row.get("salesFifteen")));
+            f.setSalesMonth(toInt(row.get("salesMonth")));
+            f.setMode(useMode);
+
+            // 季节权重（子级优先，父级继承）
+            ProductSeasonalityWeights sw = weightMap.get(tagKey(sku, str(row.get("marketplaceid"))));
+            if (sw == null) sw = parentMap.get(str(row.get("asin")));
+            // 基准月权重 = 目标月权重模式一默认相同(中性基准)；这里以当前月权重为基准
+            int currentMonth = java.time.LocalDate.now().getMonthValue();
+            Integer curW = seasonEngine.weightOf(sw, currentMonth);
+            f.setBaseWeight(curW == null ? null : java.math.BigDecimal.valueOf(curW));
+
+            // 生命周期低基数（openDays<=30 新品）
+            Integer openDays = toInt(row.get("openDays"));
+            boolean lifecycleLow = openDays != null && openDays <= 30;
+            // 断货导致低基数：data_enough=0 或异常状态
+            Map<String, Object> sig = signalMap.get(tagKey(sku, str(row.get("marketplaceid"))));
+            boolean stockoutLow = false;
+            if (sig != null) {
+                Object de = sig.get("dataEnough");
+                stockoutLow = (de instanceof Number && ((Number) de).intValue() == 0)
+                        || "无法预测".equals(str(sig.get("sourceStatus")));
+            }
+
+            // 广告增量预测：本轮不臆造广告增量（t_amz广告归因不重复计入），默认 0
+            // 后续 P2 决策引擎可回传真实的 adIncremental
+            forecastEngine.evaluate(f, sw, targetMonth, lifecycleLow, stockoutLow, null);
+
+            String conf = f.getConfidence();
+            confCount.merge(conf, 1, Integer::sum);
+            if (Boolean.TRUE.equals(f.getLowBaseRisk())) lowBase++;
+            if ("NEEDS_DATA".equals(f.getReason()) || f.getForecast30() == null) needsData++;
+
+            if (!dryRun) {
+                baseMapper.upsertForecast(f);
+                // D维标签已在 recalculate(库存健康) 生成；需求预测不重复写，只更新预测表
+                written++;
+            }
+        }
+
+        Map<String, Object> stat = new LinkedHashMap<>();
+        stat.put("dryRun", dryRun);
+        stat.put("mode", useMode);
+        stat.put("targetMonth", targetMonth);
+        stat.put("formulaVersion", DemandForecastEngine.CALC_VERSION);
+        stat.put("scanned", scanned);
+        stat.put("written", written);
+        stat.put("lowBaseRisk", lowBase);
+        stat.put("needsData", needsData);
+        stat.put("confidenceCount", confCount);
+        stat.put("elapsedMs", System.currentTimeMillis() - t0);
+        return stat;
+    }
+
+    // ===== 季节权重 =====
+    @Override
+    public List<ProductSeasonalityWeights> queryWeights() {
+        return baseMapper.selectAllWeights();
+    }
+
+    @Override
+    public ProductSeasonalityWeights getWeight(String sku, String marketplaceid) {
+        return baseMapper.selectWeight(sku, marketplaceid);
+    }
+
+    @Override
+    public Map<String, Object> saveWeight(ProductSeasonalityWeights w) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        if (w == null || w.getSku() == null || w.getSku().isEmpty()) {
+            r.put("ok", false); r.put("reason", "SKU 不能为空");
+            return r;
+        }
+        // 校验权重范围（10~100，NULL 允许=NEEDS_DATA）
+        Integer[] all = {w.getW1(),w.getW2(),w.getW3(),w.getW4(),w.getW5(),w.getW6(),
+                         w.getW7(),w.getW8(),w.getW9(),w.getW10(),w.getW11(),w.getW12()};
+        for (Integer v : all) {
+            if (!seasonEngine.validWeight(v)) {
+                r.put("ok", false); r.put("reason", "权重必须在 10~100 之间");
+                return r;
+            }
+        }
+        w.setVersion(SeasonalityWeightEngine.CALC_VERSION);
+        w.setCalcTime(new java.util.Date());
+        // 置信度：配置月份数 >= 12 为 HIGH，>=6 为 MEDIUM，否则 LOW
+        int cnt = 0; for (Integer v : all) if (v != null) cnt++;
+        w.setConfidence(cnt >= 12 ? "HIGH" : cnt >= 6 ? "MEDIUM" : "LOW");
+        int rows = baseMapper.upsertWeight(w);
+        r.put("ok", rows > 0);
+        r.put("configuredMonths", cnt);
+        r.put("version", w.getVersion());
+        return r;
     }
 
     // ===== 类型转换辅助 =====

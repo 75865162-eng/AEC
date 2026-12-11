@@ -93,4 +93,114 @@
 		)
 	</insert>
 
+	<!-- ============ 需求预测 ============ -->
+	<!-- 读多窗口销量：复用补货结果真实销量窗口，NULL 保持 NULL 不补零 -->
+	<select id="selectForecastSource" resultType="java.util.HashMap">
+		SELECT r.sku, r.asin, r.marketplaceid, r.shopid, r.groupid,
+		       r.sales_today    AS salesToday,
+		       r.sales_seven    AS salesSeven,
+		       r.sales_fifteen  AS salesFifteen,
+		       r.sales_month    AS salesMonth,
+		       DATEDIFF(CURDATE(), p.first_open) AS openDays
+		FROM t_replenish_result r
+		LEFT JOIN (
+			SELECT sku, MIN(openDate) AS first_open
+			FROM t_product_info
+			WHERE sku IS NOT NULL AND sku &lt;&gt; '' AND openDate IS NOT NULL
+			GROUP BY sku
+		) p ON r.sku = p.sku
+		WHERE r.sku IS NOT NULL AND r.sku &lt;&gt; ''
+	</select>
+
+	<!-- 断货信号：低基数保护（数据不足/stockout_status 异常 → 人为低基数） -->
+	<select id="selectStockoutSignals" resultType="java.util.HashMap">
+		SELECT sku, marketplaceid, stockout_status AS sourceStatus, data_enough AS dataEnough
+		FROM t_replenish_result
+		WHERE sku IS NOT NULL AND sku &lt;&gt; ''
+	</select>
+
+	<!-- 季节权重读 -->
+	<select id="selectAllWeights" resultType="com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights">
+		SELECT * FROM product_seasonality_weights
+	</select>
+	<select id="selectWeight" resultType="com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights">
+		SELECT * FROM product_seasonality_weights
+		WHERE sku = #{sku} AND (marketplaceid = #{marketplaceid} OR (marketplaceid IS NULL AND #{marketplaceid} IS NULL))
+		LIMIT 1
+	</select>
+	<insert id="upsertWeight" parameterType="com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights">
+		INSERT INTO product_seasonality_weights (
+			seller_account_id, sku, asin, marketplaceid,
+			w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,
+			inherit_from, is_parent, source, version, confidence, reason, calc_time
+		) VALUES (
+			#{w.sellerAccountId}, #{w.sku}, #{w.asin}, #{w.marketplaceid},
+			#{w.w1},#{w.w2},#{w.w3},#{w.w4},#{w.w5},#{w.w6},#{w.w7},#{w.w8},#{w.w9},#{w.w10},#{w.w11},#{w.w12},
+			#{w.inheritFrom}, #{w.isParent}, #{w.source}, #{w.version}, #{w.confidence}, #{w.reason}, #{w.calcTime}
+		)
+		ON DUPLICATE KEY UPDATE
+			asin=VALUES(asin),
+			w1=VALUES(w1),w2=VALUES(w2),w3=VALUES(w3),w4=VALUES(w4),w5=VALUES(w5),w6=VALUES(w6),
+			w7=VALUES(w7),w8=VALUES(w8),w9=VALUES(w9),w10=VALUES(w10),w11=VALUES(w11),w12=VALUES(w12),
+			inherit_from=IF(VALUES(inherit_from) IS NOT NULL, VALUES(inherit_from), inherit_from),
+			source=VALUES(source), version=VALUES(version), confidence=VALUES(confidence),
+			reason=VALUES(reason), calc_time=VALUES(calc_time), updated_at=CURRENT_TIMESTAMP
+	</insert>
+
+	<!-- 需求预测查 -->
+	<select id="selectForecasts" resultType="com.aec.amazon.strategy.pojo.entity.ProductDemandForecast">
+		SELECT * FROM product_demand_forecasts
+		WHERE 1=1
+		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
+		<if test="confidence != null and confidence != ''"> AND confidence = #{confidence} </if>
+		ORDER BY FIELD(confidence,'LOW','MEDIUM','HIGH'), sku
+		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
+	</select>
+	<insert id="upsertForecast" parameterType="com.aec.amazon.strategy.pojo.entity.ProductDemandForecast">
+		INSERT INTO product_demand_forecasts (
+			seller_account_id, sku, asin, marketplaceid,
+			sales_today, sales_seven, sales_fifteen, sales_month,
+			forecast_30, forecast_60, forecast_90, natural_forecast, ad_incremental,
+			mode, confidence, low_base_risk, trend, base_weight, target_weight,
+			formula_version, data_enough, reason, calc_time
+		) VALUES (
+			#{f.sellerAccountId}, #{f.sku}, #{f.asin}, #{f.marketplaceid},
+			#{f.salesToday}, #{f.salesSeven}, #{f.salesFifteen}, #{f.salesMonth},
+			#{f.forecast30}, #{f.forecast60}, #{f.forecast90}, #{f.naturalForecast}, #{f.adIncremental},
+			#{f.mode}, #{f.confidence}, #{f.lowBaseRisk}, #{f.trend}, #{f.baseWeight}, #{f.targetWeight},
+			#{f.formulaVersion}, #{f.dataEnough}, #{f.reason}, #{f.calcTime}
+		)
+		ON DUPLICATE KEY UPDATE
+			asin=VALUES(asin),
+			sales_today=VALUES(sales_today), sales_seven=VALUES(sales_seven),
+			sales_fifteen=VALUES(sales_fifteen), sales_month=VALUES(sales_month),
+			forecast_30=VALUES(forecast_30), forecast_60=VALUES(forecast_60), forecast_90=VALUES(forecast_90),
+			natural_forecast=VALUES(natural_forecast), ad_incremental=VALUES(ad_incremental),
+			mode=VALUES(mode), confidence=VALUES(confidence), low_base_risk=VALUES(low_base_risk),
+			trend=VALUES(trend), base_weight=VALUES(base_weight), target_weight=VALUES(target_weight),
+			formula_version=VALUES(formula_version), data_enough=VALUES(data_enough),
+			reason=VALUES(reason), calc_time=VALUES(calc_time), updated_at=CURRENT_TIMESTAMP
+	</insert>
+
+	<!-- 经营主档：读 + 幂等写 -->
+	<select id="selectAllProfiles" resultType="java.util.HashMap">
+		SELECT sku, asin, marketplaceid, owner, goal, locked, goal_min_profit AS minProfit,
+		       goal_deadline AS deadline, notes
+		FROM product_strategy_profile
+	</select>
+	<insert id="upsertProfile">
+		INSERT INTO product_strategy_profile (
+			sku, asin, marketplaceid, owner, goal, locked, goal_min_profit, goal_deadline, notes
+		) VALUES (
+			#{sku}, #{asin}, #{marketplaceid}, #{owner}, #{goal}, #{locked}, #{minProfit}, #{deadline}, #{notes}
+		)
+		ON DUPLICATE KEY UPDATE
+			owner=IF(#{owner} IS NOT NULL, #{owner}, owner),
+			goal=IF(#{goal} IS NOT NULL, #{goal}, goal),
+			locked=IF(#{locked} IS NOT NULL, #{locked}, locked),
+			goal_min_profit=IF(#{minProfit} IS NOT NULL, #{minProfit}, goal_min_profit),
+			goal_deadline=IF(#{deadline} IS NOT NULL, #{deadline}, goal_deadline),
+			notes=IF(#{notes} IS NOT NULL, #{notes}, notes), updated_at=CURRENT_TIMESTAMP
+	</insert>
+
 </mapper>

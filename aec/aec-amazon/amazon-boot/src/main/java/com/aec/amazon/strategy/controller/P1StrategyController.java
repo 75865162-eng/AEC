@@ -2,6 +2,8 @@ package com.aec.amazon.strategy.controller;
 
 import com.aec.amazon.strategy.pojo.entity.ProductInventoryHealth;
 import com.aec.amazon.strategy.pojo.entity.ProductStrategyTag;
+import com.aec.amazon.strategy.pojo.entity.ProductDemandForecast;
+import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
 import com.aec.amazon.strategy.service.IP1StrategyService;
 import com.aec.common.result.Result;
 import io.swagger.annotations.Api;
@@ -49,5 +51,42 @@ public class P1StrategyController {
     public Result<Map<String, Object>> recalculate(
             @RequestParam(required = false, defaultValue = "true") boolean dryRun) {
         return Result.success(p1StrategyService.recalculate(dryRun));
+    }
+
+    @ApiOperation("查询需求预测")
+    @GetMapping("/forecasts")
+    public Result<List<ProductDemandForecast>> forecasts(
+            @RequestParam(required = false) String sku,
+            @RequestParam(required = false) String confidence,
+            @RequestParam(required = false, defaultValue = "200") Integer limit) {
+        return Result.success(p1StrategyService.queryForecasts(sku, confidence, limit));
+    }
+
+    @ApiOperation("重算需求预测（默认dryRun只算不写）")
+    @PostMapping("/forecast/recalculate")
+    public Result<Map<String, Object>> recalcForecast(
+            @RequestParam(required = false, defaultValue = "BASE_MONTH") String mode,
+            @RequestParam(required = false, defaultValue = "0") int targetMonth,
+            @RequestParam(required = false, defaultValue = "true") boolean dryRun) {
+        return Result.success(p1StrategyService.recalculateForecast(mode, targetMonth, dryRun));
+    }
+
+    @ApiOperation("查询季节权重")
+    @GetMapping("/weights")
+    public Result<List<ProductSeasonalityWeights>> weights() {
+        return Result.success(p1StrategyService.queryWeights());
+    }
+
+    @ApiOperation("查询单个商品季节权重")
+    @GetMapping("/weight")
+    public Result<ProductSeasonalityWeights> weight(@RequestParam String sku,
+            @RequestParam(required = false) String marketplaceid) {
+        return Result.success(p1StrategyService.getWeight(sku, marketplaceid));
+    }
+
+    @ApiOperation("保存季节权重（10~100，变更留版本不自动动作）")
+    @PostMapping("/weight/save")
+    public Result<Map<String, Object>> saveWeight(@RequestBody ProductSeasonalityWeights w) {
+        return Result.success(p1StrategyService.saveWeight(w));
     }
 }

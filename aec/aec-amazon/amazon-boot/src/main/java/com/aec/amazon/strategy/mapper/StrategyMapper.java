@@ -2,6 +2,8 @@ package com.aec.amazon.strategy.mapper;
 
 import com.aec.amazon.strategy.pojo.entity.ProductInventoryHealth;
 import com.aec.amazon.strategy.pojo.entity.ProductStrategyTag;
+import com.aec.amazon.strategy.pojo.entity.ProductDemandForecast;
+import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -42,4 +44,29 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
                       @Param("reason") String reason,
                       @Param("source") String source,
                       @Param("operator") Long operator);
+
+    // ===== 需求预测：读补货销量窗口（多窗口）=====
+    List<Map<String, Object>> selectForecastSource();
+
+    // ===== 需求预测：读断货信号(低基数保护) =====
+    List<Map<String, Object>> selectStockoutSignals();
+
+    // ===== 季节权重：读全部 + 幂等写 =====
+    List<ProductSeasonalityWeights> selectAllWeights();
+    ProductSeasonalityWeights selectWeight(@Param("sku") String sku, @Param("marketplaceid") String marketplaceid);
+    int upsertWeight(@Param("w") ProductSeasonalityWeights w);
+
+    // ===== 需求预测：查询 + 幂等写 =====
+    List<ProductDemandForecast> selectForecasts(@Param("sku") String sku,
+                                                @Param("confidence") String confidence,
+                                                @Param("limit") Integer limit);
+    int upsertForecast(@Param("f") ProductDemandForecast f);
+
+    // ===== 经营主档：读全部 + 幂等写（C/F维标签 + P2 goal 输入）=====
+    List<Map<String, Object>> selectAllProfiles();
+    int upsertProfile(@Param("sku") String sku, @Param("asin") String asin,
+                      @Param("marketplaceid") String marketplaceid, @Param("owner") String owner,
+                      @Param("goal") String goal, @Param("locked") Boolean locked,
+                      @Param("minProfit") java.math.BigDecimal minProfit,
+                      @Param("deadline") java.sql.Date deadline, @Param("notes") String notes);
 }

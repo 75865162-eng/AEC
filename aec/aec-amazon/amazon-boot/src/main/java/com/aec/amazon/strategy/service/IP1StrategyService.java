@@ -2,6 +2,8 @@ package com.aec.amazon.strategy.service;
 
 import com.aec.amazon.strategy.pojo.entity.ProductInventoryHealth;
 import com.aec.amazon.strategy.pojo.entity.ProductStrategyTag;
+import com.aec.amazon.strategy.pojo.entity.ProductDemandForecast;
+import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
 import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;
@@ -17,8 +19,25 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
     List<ProductStrategyTag> queryTags(String sku, String dimension, Integer limit);
 
     /**
-     * 从补货结果重算库存健康 + 自动生成 A/B 维标签。
-     * @param dryRun true=只算不写
+     * 从补货结果重算库存健康 + 标签（A/B/C/D/F 维）。
+     * @param dryRun true 只算不写
      */
     Map<String, Object> recalculate(boolean dryRun);
+
+    // ===== 需求预测 =====
+    /** 查询需求预测 */
+    List<ProductDemandForecast> queryForecasts(String sku, String confidence, Integer limit);
+
+    /**
+     * 从补货销量窗口重算需求预测（两模式+置信度+低基数保护）。
+     * @param mode BASE_MONTH / YEAR_NORMALIZED
+     * @param targetMonth 目标月 1~12
+     * @param dryRun true 只算不写
+     */
+    Map<String, Object> recalculateForecast(String mode, int targetMonth, boolean dryRun);
+
+    // ===== 季节权重 =====
+    List<ProductSeasonalityWeights> queryWeights();
+    ProductSeasonalityWeights getWeight(String sku, String marketplaceid);
+    Map<String, Object> saveWeight(ProductSeasonalityWeights w);
 }

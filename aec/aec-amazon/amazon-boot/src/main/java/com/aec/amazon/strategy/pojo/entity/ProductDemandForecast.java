@@ -1,0 +1,59 @@
+package com.aec.amazon.strategy.pojo.entity;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import io.swagger.annotations.ApiModel;
+import lombok.Data;
+
+import java.io.Serializable;
+import java.math.BigDecimal;
+import java.util.Date;
+
+/**
+ * P1 需求预测（多窗口 + 两模式 + 置信度三级 + 低基数保护）。
+ * 缺失输出 NEEDS_DATA，窗口预测留 NULL，不补零。
+ * 总需求 = 自然需求预测 + 广告增量预测，绝不把历史广告归因计入总需求重复计算。
+ */
+@Data
+@TableName("product_demand_forecasts")
+@ApiModel(value = "ProductDemandForecast", description = "商品需求预测")
+public class ProductDemandForecast implements Serializable {
+    private static final long serialVersionUID = 1L;
+
+    @TableId(type = IdType.AUTO)
+    private Long id;
+    private Long sellerAccountId;
+    private String sku;
+    private String asin;
+    private String marketplaceid;
+
+    // 多窗口输入
+    private Integer salesToday;
+    private Integer salesSeven;
+    private Integer salesFifteen;
+    private Integer salesMonth;
+
+    // 预测输出
+    private BigDecimal forecast30;
+    private BigDecimal forecast60;
+    private BigDecimal forecast90;
+
+    // 自然/广告增量分离
+    private BigDecimal naturalForecast;
+    private BigDecimal adIncremental;
+
+    // 模式与置信度
+    private String mode;             // BASE_MONTH / YEAR_NORMALIZED
+    private String confidence;       // HIGH/MEDIUM/LOW
+    private Boolean lowBaseRisk;     // 低基数风险：须人工确认
+    private String trend;            // UP/FLAT/DOWN
+    private BigDecimal baseWeight;
+    private BigDecimal targetWeight;
+    private String formulaVersion;
+    private Boolean dataEnough;
+    private String reason;
+    private Date calcTime;
+    private Date createdAt;
+    private Date updatedAt;
+}
