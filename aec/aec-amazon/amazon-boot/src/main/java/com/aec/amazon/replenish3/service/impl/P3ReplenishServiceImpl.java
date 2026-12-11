@@ -70,7 +70,7 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
         Map<String, Map<String, Object>> parentWeightMap = new HashMap<>();
         for (Map<String, Object> w : mapper.selectWeights()) {
             weightMap.put(key(str(w.get("sku")), str(w.get("marketplaceid"))), w);
-            if (w.get("isParent") != null && ((Number) w.get("isParent")).intValue() == 1) {
+            if (isTrue(w.get("isParent"))) {
                 parentWeightMap.put(str(w.get("asin")), w);
             }
         }
@@ -98,7 +98,7 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             BigDecimal natural = fc == null ? null : toDec(fc.get("naturalForecast"));
             BigDecimal adInc = fc == null ? null : toDec(fc.get("adIncremental"));
             String confidence = fc == null ? "LOW" : str(fc.get("confidence"));
-            boolean lowBase = fc != null && fc.get("lowBaseRisk") != null && ((Number) fc.get("lowBaseRisk")).intValue() == 1;
+            boolean lowBase = fc != null && isTrue(fc.get("lowBaseRisk"));
 
             // 季节权重（子级优先，父级继承）→ 阶段判定 lambda
             Map<String, Object> w = weightMap.get(key(sku, market));
@@ -238,6 +238,13 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
     private Long parseLong(Object o) { try { return o == null ? null : Long.parseLong(o.toString().trim()); } catch (Exception e) { return null; } }
     private Integer toInt(Object o) { try { return o == null ? null : ((Number) o).intValue(); } catch (Exception e) { return null; } }
     private int nzInt(Object o) { Integer v = toInt(o); return v == null ? 0 : v; }
+    /** MySQL tinyint(1)/bit(1) 可能被映射为 Boolean/Number/String，统一判定真假 */
+    private boolean isTrue(Object o) {
+        if (o == null) return false;
+        if (o instanceof Boolean) return (Boolean) o;
+        if (o instanceof Number) return ((Number) o).intValue() != 0;
+        return "1".equals(o.toString().trim()) || "true".equalsIgnoreCase(o.toString().trim());
+    }
     private BigDecimal toDec(Object o) {
         if (o == null) return null;
         try { return new BigDecimal(o.toString()); } catch (Exception e) { return null; }
