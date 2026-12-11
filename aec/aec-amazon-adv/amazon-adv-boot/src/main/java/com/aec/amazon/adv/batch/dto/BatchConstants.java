@@ -86,6 +86,8 @@ public final class BatchConstants {
     public static final String F_DEFAULTBID   = "defaultbid";
     public static final String F_PLACEMENT    = "placement";
     public static final String F_PERCENTAGE   = "percentage";
+    /** 备注/原因：表格「备注」列归一化后的标准字段，落库到 exec_msg 供前端「原因」列展示 */
+    public static final String F_REMARK       = "remark";
 
     public static boolean allowedField(String entityType, String field) {
         if (field == null) return false;

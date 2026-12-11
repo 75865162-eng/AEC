@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.aec.amazon.profit.mapper.ProfitResultV2Mapper">
+
+	<!-- 幂等写入统一利润结果 v2；业务唯一键 uk_scope_period_ver -->
+	<insert id="upsert" parameterType="com.aec.amazon.profit.pojo.entity.ProfitResultV2">
+		INSERT INTO t_profit_result_v2 (
+			scope_type, sku, asin, parentasin, shop_id, seller_account_id, groupid, marketplace,
+			period, currency,
+			sales_income, sales_adjust, other_income,
+			platform_fee, refund_fee, ad_fee, storage_fee, purchase_cost, inbound_cost, custom_fee,
+			gross_profit, gross_margin,
+			data_completeness, missing_items, calc_version, raw_data_version, cost_version,
+			calc_time, calc_scope, recalc_reason
+		) VALUES (
+			#{r.scopeType}, #{r.sku}, #{r.asin}, #{r.parentasin}, #{r.shopId}, #{r.sellerAccountId}, #{r.groupid}, #{r.marketplace},
+			#{r.period}, #{r.currency},
+			#{r.salesIncome}, #{r.salesAdjust}, #{r.otherIncome},
+			#{r.platformFee}, #{r.refundFee}, #{r.adFee}, #{r.storageFee}, #{r.purchaseCost}, #{r.inboundCost}, #{r.customFee},
+			#{r.grossProfit}, #{r.grossMargin},
+			#{r.dataCompleteness}, #{r.missingItems}, #{r.calcVersion}, #{r.rawDataVersion}, #{r.costVersion},
+			#{r.calcTime}, #{r.calcScope}, #{r.recalcReason}
+		)
+		ON DUPLICATE KEY UPDATE
+			sales_income      = VALUES(sales_income),
+			sales_adjust      = VALUES(sales_adjust),
+			other_income      = VALUES(other_income),
+			platform_fee      = VALUES(platform_fee),
+			refund_fee        = VALUES(refund_fee),
+			ad_fee            = VALUES(ad_fee),
+			storage_fee       = VALUES(storage_fee),
+			purchase_cost     = VALUES(purchase_cost),
+			inbound_cost      = VALUES(inbound_cost),
+			custom_fee        = VALUES(custom_fee),
+			gross_profit      = VALUES(gross_profit),
+			gross_margin      = VALUES(gross_margin),
+			data_completeness = VALUES(data_completeness),
+			missing_items     = VALUES(missing_items),
+			raw_data_version  = VALUES(raw_data_version),
+			cost_version      = VALUES(cost_version),
+			calc_time         = VALUES(calc_time),
+			calc_scope        = VALUES(calc_scope),
+			recalc_reason     = VALUES(recalc_reason),
+			updated_at        = CURRENT_TIMESTAMP
+	</insert>
+
+</mapper>

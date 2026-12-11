@@ -87,8 +87,10 @@ public class AdChangeVerificationServiceImpl implements IAdChangeVerificationSer
         if (!BatchConstants.EXEC_SUCCESS.equals(item.getExecStatus())) {
             return BatchConstants.VERIFY_FAILED;
         }
+        // 账户来源：优先用明细行自身账户，任务级账户仅兜底（与执行引擎保持一致）
         AdvBatchTask task = taskMapper.selectByPrimaryKey(item.getTaskId());
-        BigInteger profileId = task == null ? null : task.getProfileid();
+        BigInteger taskProfileId = task == null ? null : task.getProfileid();
+        BigInteger profileId = item.getProfileid() != null ? item.getProfileid() : taskProfileId;
         if (profileId == null) return BatchConstants.VERIFY_UNKNOWN;
 
         String readBack;
