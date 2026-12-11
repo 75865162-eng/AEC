@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aec.amazon.replenish3.mapper.P3ReplenishMapper">
+
+    <!-- 补货源：各仓库存口径 + 到货批次日期 + lead_detail + 断货日（真实 t_replenish_result） -->
+    <select id="selectReplenishSource" resultType="java.util.HashMap">
+        SELECT r.sku, r.asin, r.marketplaceid, r.shopid, r.groupid,
+               r.sales_month AS salesMonth,
+               r.avg_sales AS avgSales,
+               r.fba_available AS fbaAvailable,
+               COALESCE(r.fba_inbound_working,0) AS fbaInboundWorking,
+               COALESCE(r.fba_inbound_shipped,0) AS fbaInboundShipped,
+               COALESCE(r.fba_inbound_received,0) AS fbaInboundReceived,
+               COALESCE(r.purchase_onway,0) AS purchaseOnway,
+               r.inventory_position AS inventoryPosition,
+               r.cover_days AS coverDays,
+               r.lead_days AS leadDays,
+               r.lead_detail AS leadDetail,
+               r.stockout_date AS stockoutDate,
+               r.arrive_date AS arriveDate,
+               r.suggest_qty AS suggestQty,
+               r.data_enough AS dataEnough
+        FROM t_replenish_result r
+        WHERE r.sku IS NOT NULL AND r.sku &lt;&gt; ''
+    </select>
+
+    <!-- 到货批次：FBA 各阶段 + 在途，按 arrive_date 作为预计到货日（晚于需求日不提前抵扣） -->
+    <select id="selectArrivals" resultType="java.util.HashMap">
+        SELECT sku, marketplaceid, arrive_date AS arriveDate,
+               (COALESCE(fba_inbound_working,0) + COALESCE(fba_inbound_shipped,0)
+                + COALESCE(fba_inbound_received,0) + COALESCE(purchase_onway,0)) AS qty
+        FROM t_replenish_result
+        WHERE arrive_date IS NOT NULL AND sku IS NOT NULL AND sku &lt;&gt; ''
+    </select>
+
+    <!-- P1 需求预测源：自然需求 + 广告增量分离 + 置信度 -->
+    <select id="selectForecastSource" resultType="java.util.HashMap">
+        SELECT sku, marketplaceid, forecast_30 AS forecast30, forecast_60 AS forecast60,
+               forecast_90 AS forecast90, natural_forecast AS naturalForecast,
+               ad_incremental AS adIncremental, confidence, low_base_risk AS lowBaseRisk,
+               data_enough AS dataEnough, formula_version AS formulaVersion
+        FROM product_demand_forecasts
+        WHERE sku IS NOT NULL AND sku &lt;&gt; ''
+    </select>
+
+    <!-- 季节权重12月 -->
+    <select id="selectWeights" resultType="java.util.HashMap">
+        SELECT sku, marketplaceid, asin,
+               w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,
+               inherit_from AS inheritFrom, is_parent AS isParent, confidence
+        FROM product_seasonality_weights
+    </select>
+
+    <!-- 查询三场景结果 -->
+    <select id="selectScenarios" resultType="com.aec.amazon.replenish3.pojo.entity.ProductReplenishScenario">
+        SELECT * FROM product_replenish_scenarios
+        <where>
+            <if test="sku != null and sku != ''"> AND sku = #{sku} </if>
+            <if test="scenario != null and scenario != ''"> AND scenario = #{scenario} </if>
+            <if test="alertType != null and alertType != ''"> AND alert_type = #{alertType} </if>
+        </where>
+        ORDER BY
+          CASE alert_type WHEN 'STOCKOUT' THEN 0 WHEN 'OVERSTOCK' THEN 1 ELSE 2 END,
+          first_stockout_day ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 幂等写：唯一键 uk_sku_market_scenario（不含可空 seller_account_id） -->
+    <insert id="upsertScenario">
+        INSERT INTO product_replenish_scenarios
+          (seller_account_id, shopid, groupid, sku, asin, marketplaceid, scenario,
+           natural_forecast30, ad_incremental30, forecast30, forecast60, forecast90,
+           confidence, low_base_risk,
+           simulation_days, first_stockout_day, first_stockout_date, gap_qty,
+           min_projected_qty, daily_sales, simulation_json,
+           suggest_qty, target_stock, latest_ship_date, total_lead_days, lead_detail,
+           season_phase, target_month, target_weight, alert_type, data_enough, reason,
+           formula_version, calc_time)
+        VALUES
+          (#{s.sellerAccountId}, #{s.shopid}, #{s.groupid}, #{s.sku}, #{s.asin}, #{s.marketplaceid}, #{s.scenario},
+           #{s.naturalForecast30}, #{s.adIncremental30}, #{s.forecast30}, #{s.forecast60}, #{s.forecast90},
+           #{s.confidence}, #{s.lowBaseRisk},
+           #{s.simulationDays}, #{s.firstStockoutDay}, #{s.firstStockoutDate}, #{s.gapQty},
+           #{s.minProjectedQty}, #{s.dailySales}, #{s.simulationJson},
+           #{s.suggestQty}, #{s.targetStock}, #{s.latestShipDate}, #{s.totalLeadDays}, #{s.leadDetail},
+           #{s.seasonPhase}, #{s.targetMonth}, #{s.targetWeight}, #{s.alertType}, #{s.dataEnough}, #{s.reason},
+           #{s.formulaVersion}, #{s.calcTime})
+        ON DUPLICATE KEY UPDATE
+           seller_account_id = VALUES(seller_account_id), shopid = VALUES(shopid), groupid = VALUES(groupid),
+           asin = VALUES(asin), natural_forecast30 = VALUES(natural_forecast30),
+           ad_incremental30 = VALUES(ad_incremental30), forecast30 = VALUES(forecast30),
+           forecast60 = VALUES(forecast60), forecast90 = VALUES(forecast90),
+           confidence = VALUES(confidence), low_base_risk = VALUES(low_base_risk),
+           simulation_days = VALUES(simulation_days), first_stockout_day = VALUES(first_stockout_day),
+           first_stockout_date = VALUES(first_stockout_date), gap_qty = VALUES(gap_qty),
+           min_projected_qty = VALUES(min_projected_qty), daily_sales = VALUES(daily_sales),
+           simulation_json = VALUES(simulation_json), suggest_qty = VALUES(suggest_qty),
+           target_stock = VALUES(target_stock), latest_ship_date = VALUES(latest_ship_date),
+           total_lead_days = VALUES(total_lead_days), lead_detail = VALUES(lead_detail),
+           season_phase = VALUES(season_phase), target_month = VALUES(target_month),
+           target_weight = VALUES(target_weight), alert_type = VALUES(alert_type),
+           data_enough = VALUES(data_enough), reason = VALUES(reason),
+           formula_version = VALUES(formula_version), calc_time = VALUES(calc_time),
+           updated_at = NOW()
+    </insert>
+
+    <!-- 统计三态/预警分布 -->
+    <select id="countByAlert" resultType="java.util.HashMap">
+        SELECT alert_type AS alertType, COUNT(*) AS cnt FROM product_replenish_scenarios GROUP BY alert_type
+    </select>
+</mapper>

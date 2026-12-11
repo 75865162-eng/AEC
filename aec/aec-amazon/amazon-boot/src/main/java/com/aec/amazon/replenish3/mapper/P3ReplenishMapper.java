@@ -1,0 +1,40 @@
+package com.aec.amazon.replenish3.mapper;
+
+import com.aec.amazon.replenish3.pojo.entity.ProductReplenishScenario;
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * P3 智能补货 Mapper：读补货结果/预测/权重真实源，幂等写三场景结果。
+ */
+@Mapper
+public interface P3ReplenishMapper extends BaseMapper<ProductReplenishScenario> {
+
+    /** 读补货源：库存各仓口径 + 到货批次日期 + lead_detail + 断货日（真实数据） */
+    List<Map<String, Object>> selectReplenishSource();
+
+    /** 读各仓库存明细用于逐日模拟到货批次（sku+market -> 到货日/数量） */
+    List<Map<String, Object>> selectArrivals();
+
+    /** 读 P1 需求预测（自然/广告增量/置信度/低基数） */
+    List<Map<String, Object>> selectForecastSource();
+
+    /** 读季节权重（用于旺季阶段判定） */
+    List<Map<String, Object>> selectWeights();
+
+    /** 查询三场景结果 */
+    List<ProductReplenishScenario> selectScenarios(@Param("sku") String sku,
+                                                   @Param("scenario") String scenario,
+                                                   @Param("alertType") String alertType,
+                                                   @Param("limit") Integer limit);
+
+    /** 幂等写三场景结果：唯一键 uk_sku_market_scenario */
+    int upsertScenario(@Param("s") ProductReplenishScenario s);
+
+    /** 预警分布统计 */
+    List<Map<String, Object>> countByAlert();
+}
