@@ -150,28 +150,29 @@ public class P4AgentServiceImpl implements IP4AgentService {
     }
 
     // ===== 数据装配 =====
+    /** 按 sku|market 合并行字段：已存在的字段不覆盖（保留 SQL 排序的第一条真实值） */
+    private void mergeRows(Map<String, Map<String, Object>> idx, List<Map<String, Object>> rows) {
+        for (Map<String, Object> row : rows) {
+            String k = key(str(row.get("sku")), str(row.get("marketplaceid")));
+            if (k.equals("|")) continue;
+            Map<String, Object> exist = idx.computeIfAbsent(k, x -> new LinkedHashMap<>());
+            for (Map.Entry<String, Object> e : row.entrySet()) exist.putIfAbsent(e.getKey(), e.getValue());
+        }
+    }
+
     /** 读多张真实源表，按 sku|market 建索引 */
     private Map<String, Map<String, Object>> buildIndex(int limit) {
         Map<String, Map<String, Object>> idx = new HashMap<>();
-        // 标签：一个 sku|market|dimension 多行，聚合成 tag.A / tag.B / tag.C ...
+        // 统一 merge：每个源按 sku|market 合并字段，字段已存在则不覆盖（SQL 已按最新排序，取第一条真实值）
+        mergeRows(idx, mapper.selectProfitSource());   // P0 利润
+        mergeRows(idx, mapper.selectHealthSource());   // P1 库存健康
+        mergeRows(idx, mapper.selectForecastSource()); // P1 需求预测
+        // 标签：一个 sku|market|dimension 多行，聚合成 tag_A / tag_B / tag_C ...（同维度取第一条）
         for (Map<String, Object> t : mapper.selectTags()) {
             String k = key(str(t.get("sku")), str(t.get("marketplaceid")));
-            idx.computeIfAbsent(k, x -> new LinkedHashMap<>());
-            String dim = str(t.get("dimension"));
-            idx.get(k).put("tag_" + dim, str(t.get("tagCode")));
-            if (isTrue(t.get("locked"))) idx.get(k).put("tagLocked", Boolean.TRUE);
-        }
-        for (Map<String, Object> h : mapper.selectHealthSource()) {
-            String k = key(str(h.get("sku")), str(h.get("marketplaceid")));
-            idx.computeIfAbsent(k, x -> new LinkedHashMap<>()).putAll(h);
-        }
-        for (Map<String, Object> f : mapper.selectForecastSource()) {
-            String k = key(str(f.get("sku")), str(f.get("marketplaceid")));
-            idx.computeIfAbsent(k, x -> new LinkedHashMap<>()).putAll(f);
-        }
-        for (Map<String, Object> pf : mapper.selectProfitSource()) {
-            String k = key(str(pf.get("sku")), str(pf.get("marketplaceid")));
-            idx.computeIfAbsent(k, x -> new LinkedHashMap<>()).putAll(pf);
+            Map<String, Object> row = idx.computeIfAbsent(k, x -> new LinkedHashMap<>());
+            row.putIfAbsent("tag_" + str(t.get("dimension")), str(t.get("tagCode")));
+            if (isTrue(t.get("locked"))) row.put("tagLocked", Boolean.TRUE);
         }
         return idx;
     }

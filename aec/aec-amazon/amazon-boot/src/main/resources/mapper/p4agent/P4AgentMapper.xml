@@ -39,17 +39,20 @@
         WHERE adv_spend7 IS NOT NULL
     </select>
 
-    <!-- 利润 v2：按 sku+market 取一条真实结果 -->
+    <!-- 利润 v2：按 sku+站点 取真实结果。
+         profit.marketplace 存站点文本(point_name,如 Amazon.com)，JOIN t_marketplace 转成站点代码(ATVPDKIKX0DER)，
+         与补货/标签/预测表的 marketplaceid 对齐。用权威映射表，不臆造。 -->
     <select id="selectProfitSource" resultType="java.util.LinkedHashMap">
-        SELECT sku, marketplace AS marketplaceid,
-               gross_margin AS grossMargin,
-               gross_profit AS grossProfit,
-               sales_income AS salesIncome,
-               data_completeness AS profitCompleteness,
-               calc_version AS profitCalcVersion
-        FROM t_profit_result_v2
-        WHERE sku IS NOT NULL
-        ORDER BY sku, marketplace, calc_time DESC
+        SELECT pf.sku, m.marketplaceId AS marketplaceid,
+               pf.gross_margin AS grossMargin,
+               pf.gross_profit AS grossProfit,
+               pf.sales_income AS salesIncome,
+               pf.data_completeness AS profitCompleteness,
+               pf.calc_version AS profitCalcVersion
+        FROM t_profit_result_v2 pf
+        LEFT JOIN t_marketplace m ON pf.marketplace = m.point_name
+        WHERE pf.sku IS NOT NULL
+        ORDER BY pf.sku, m.marketplaceId, pf.calc_time DESC
         LIMIT 5000
     </select>
 
