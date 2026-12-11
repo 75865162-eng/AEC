@@ -51,9 +51,11 @@ public class StrategyDataService {
         }
     }
 
-    /** 懒获取一个可用 JdbcTemplate（按名称依次尝试，全程容错，取不到返回 null） */
+    /** 懒获取一个可用 JdbcTemplate（按名称依次尝试，全程容错，取不到返回 null）
+     *  t_product_in_adv 在 db_amazon 业务库，必须使用 bizJdbcTemplate（只读业务库数据源），
+     *  不能用连 db_amazon_adv 的默认 jdbcTemplate，否则查询报"表不存在"被吞成空列表。 */
     private JdbcTemplate pickJdbcTemplate() {
-        String[] candidates = {"jdbcTemplate", "aiJdbcTemplate", "bizJdbcTemplate", "primaryJdbcTemplate"};
+        String[] candidates = {"bizJdbcTemplate", "jdbcTemplate", "aiJdbcTemplate", "primaryJdbcTemplate"};
         for (String name : candidates) {
             try {
                 Object bean = SpringUtil.getObjBean(name);
