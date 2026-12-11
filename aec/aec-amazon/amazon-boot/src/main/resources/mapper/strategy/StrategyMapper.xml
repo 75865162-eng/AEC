@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd" >
+<mapper namespace="com.aec.amazon.strategy.mapper.StrategyMapper">
+
+	<!-- 读补货结果：仅取库存健康引擎所需列，复用真实计算结果 -->
+	<select id="selectReplenishSource" resultType="java.util.HashMap">
+		SELECT sku, asin, marketplaceid, shopid, groupid,
+		       sales_month      AS salesMonth,
+		       fba_available    AS fbaAvailable,
+		       (COALESCE(fba_inbound_shipped,0) + COALESCE(fba_inbound_received,0)) AS inboundConfirmed,
+		       cover_days       AS coverDays,
+		       stockout_date    AS stockoutDate,
+		       arrive_date      AS arriveDate,
+		       stockout_status  AS sourceStatus,
+		       data_enough      AS dataEnough
+		FROM t_replenish_result
+		WHERE sku IS NOT NULL AND sku &lt;&gt; ''
+	</select>
+
+	<!-- 读商品上架时间：生命周期判断（sku 关联） -->
+	<select id="selectProductOpenDates" resultType="java.util.HashMap">
+		SELECT sku, openDate AS openDate
+		FROM t_product_info
+		WHERE sku IS NOT NULL AND sku &lt;&gt; ''
+	</select>
+
+	<!-- 库存健康幂等写入 -->
+	<insert id="upsertHealth" parameterType="com.aec.amazon.strategy.pojo.entity.ProductInventoryHealth">
+		INSERT INTO product_inventory_health (
+			seller_account_id, shopid, groupid, sku, asin, marketplaceid,
+			fba_available, inbound_confirmed, sales_month, cover_days, cover_months, supply_months,
+			health_status, risk_level, overstock_flag, stockout_date, arrive_date, gap_days,
+			data_enough, source_cover_days, source_status, calc_version, calc_time
+		) VALUES (
+			#{h.sellerAccountId}, #{h.shopid}, #{h.groupid}, #{h.sku}, #{h.asin}, #{h.marketplaceid},
+			#{h.fbaAvailable}, #{h.inboundConfirmed}, #{h.salesMonth}, #{h.coverDays}, #{h.coverMonths}, #{h.supplyMonths},
+			#{h.healthStatus}, #{h.riskLevel}, #{h.overstockFlag}, #{h.stockoutDate}, #{h.arriveDate}, #{h.gapDays},
+			#{h.dataEnough}, #{h.sourceCoverDays}, #{h.sourceStatus}, #{h.calcVersion}, #{h.calcTime}
+		)
+		ON DUPLICATE KEY UPDATE
+			fba_available=VALUES(fba_available), inbound_confirmed=VALUES(inbound_confirmed),
+			sales_month=VALUES(sales_month), cover_days=VALUES(cover_days),
+			cover_months=VALUES(cover_months), supply_months=VALUES(supply_months),
+			health_status=VALUES(health_status), risk_level=VALUES(risk_level),
+			overstock_flag=VALUES(overstock_flag), stockout_date=VALUES(stockout_date),
+			arrive_date=VALUES(arrive_date), gap_days=VALUES(gap_days),
+			data_enough=VALUES(data_enough), source_status=VALUES(source_status),
+			calc_version=VALUES(calc_version), calc_time=VALUES(calc_time), updated_at=CURRENT_TIMESTAMP
+	</insert>
+
+	<!-- 读经营标签 -->
+	<select id="selectTags" resultType="com.aec.amazon.strategy.pojo.entity.ProductStrategyTag">
+		SELECT * FROM product_strategy_tags
+		WHERE 1=1
+		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
+		<if test="dimension != null and dimension != ''"> AND dimension = #{dimension} </if>
+		ORDER BY dimension, sku
+		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
+	</select>
+
+	<!-- 标签幂等写入：人工锁定(locked=1)的行不覆盖，保护人工决策 -->
+	<insert id="upsertTag" parameterType="com.aec.amazon.strategy.pojo.entity.ProductStrategyTag">
+		INSERT INTO product_strategy_tags (
+			seller_account_id, sku, asin, marketplaceid, dimension, tag_code,
+			source, locked, effective_from, effective_to, reason, rule_version, calc_time, operator
+		) VALUES (
+			#{t.sellerAccountId}, #{t.sku}, #{t.asin}, #{t.marketplaceid}, #{t.dimension}, #{t.tagCode},
+			#{t.source}, #{t.locked}, #{t.effectiveFrom}, #{t.effectiveTo}, #{t.reason}, #{t.ruleVersion}, #{t.calcTime}, #{t.operator}
+		)
+		ON DUPLICATE KEY UPDATE
+			tag_code = IF(locked=1, tag_code, VALUES(tag_code)),
+			source   = IF(locked=1, source, VALUES(source)),
+			reason   = IF(locked=1, reason, VALUES(reason)),
+			rule_version = IF(locked=1, rule_version, VALUES(rule_version)),
+			calc_time= IF(locked=1, calc_time, VALUES(calc_time)),
+			updated_at=CURRENT_TIMESTAMP
+	</insert>
+
+	<!-- 标签变化历史：只增 -->
+	<insert id="insertHistory">
+		INSERT INTO product_strategy_history (
+			seller_account_id, sku, marketplaceid, dimension, old_code, new_code, change_reason, source, operator, change_time
+		) VALUES (
+			#{sellerAccountId}, #{sku}, #{marketplaceid}, #{dimension}, #{oldCode}, #{newCode}, #{reason}, #{source}, #{operator}, NOW()
+		)
+	</insert>
+
+</mapper>
