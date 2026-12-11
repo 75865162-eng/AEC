@@ -45,6 +45,11 @@ public class ReportAmzTransactionServiceImpl extends ReportServiceImpl {
 
 	@Override
 	public void   requestReport(AmazonAuthority amazonAuthority,Calendar cstart,Calendar cend,Boolean ignore) {
+		    /* [财务明细补齐] 原实现仅用 getReportsAsync 查询账号下"已存在"的交易报表并登记，
+		       从不主动 createReport 申请；账号下无现成报表时恒为 0 条，导致 t_amz_transaction_report
+		       长期为空(GAP-04)。这里先走基类标准 createReport 链路(写 t_report_requestrecord，
+		       经 refresh/download/treatResponse 落库)，保留下方 getReportsAsync 兼容已存在报表。 */
+		    super.requestReport(amazonAuthority, cstart, cend, ignore);
 		    ReportsApi api = apiBuildService.getReportsApi(amazonAuthority);
 		    List<Marketplace> marketlist = marketplaceService.findbyauth(amazonAuthority.getId());
 		    boolean doneEU = false;

@@ -69,3 +69,18 @@
 
 ### 阶段三（部署后执行）
 - commit/push → 部署 → 触发 transaction report 最近三个月补拉 → Playwright 前台验收利润列。
+
+### 前台验收结果（首轮部署 99a40cef，已通过）
+- wideList 返回 50 行：45 行有结算真实毛利（诊断 ok）、5 行无结算数据（missing_settlement，毛利/毛利率/单件毛利均为 null，前端显示 -/--）。
+- 抽样核对 API 毛利 = 结算表真实 profit：`7W-V0ZN-G2LT` API 623.38 = 结算 11月 623.38；毛利率 33.56% = 623.38/1857.57；单件 4.359 = 623.38/143。取最近结算月（11月，非10月）正确。
+- 缺数据行三字段均 null（不补零），符合规范。
+
+### 财务明细拉取根因与修复（GAP-04）
+- 触发 `/requestReportParam?type=GET_DATE_RANGE_FINANCIAL_TRANSACTION_DATA&start=2026-09-15&end=2026-12-11&ignore=true` 后，
+  日志显示 `[TransactionReport] Found 0 reports`，`t_report_requestrecord` 无该类型记录，三张明细表仍为 0 行。
+- **根因**：`ReportAmzTransactionServiceImpl.requestReport` 重写了基类，仅用 `getReportsAsync` 查询账号下"已存在"报表并登记，
+  从不主动 `createReport` 申请；账号无现成报表时恒为 0。这正是三张财务明细表长期为空的根因。
+- **修复**：在重写方法开头补 `super.requestReport(...)`，走基类标准 createReport 链路（写 t_report_requestrecord → refresh/download → treatResponse 落库），
+  保留 getReportsAsync 兼容已存在报表。`recordReportRequest` 按 (sellerid,reportId,reportType) 查重，幂等无重复登记。
+- 注意：SP-API 对 transaction 报表有 90 天窗口限制，起始日须在近 90 天内（2026-09-11 被拒 "more than 90 days old"，改 2026-09-15 成功）。
+- 需二次部署后重新触发，验证 t_report_requestrecord 出现该类型记录、明细表开始落库。
