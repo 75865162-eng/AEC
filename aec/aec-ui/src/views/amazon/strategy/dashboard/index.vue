@@ -78,30 +78,30 @@
 			<el-table-column prop="sku" label="SKU" width="150" />
 			<el-table-column prop="marketplaceid" label="站点" width="120" />
 			<el-table-column prop="priority" label="优先级" width="80" align="center">
-				<template slot-scope="s"><el-tag size="mini" :type="priorityTag(s.row.priority)">{{ s.row.priority }}</el-tag></template>
+				<template #default="s"><el-tag size="mini" :type="priorityTag(s.row.priority)">{{ s.row.priority }}</el-tag></template>
 			</el-table-column>
 			<el-table-column prop="decisionState" label="状态" width="170">
-				<template slot-scope="s"><el-tag size="mini" :type="stateTag(s.row.decisionState)">{{ stateLabel(s.row.decisionState) }}</el-tag></template>
+				<template #default="s"><el-tag size="mini" :type="stateTag(s.row.decisionState)">{{ stateLabel(s.row.decisionState) }}</el-tag></template>
 			</el-table-column>
 			<el-table-column prop="action" label="经营动作" width="150" />
 			<el-table-column prop="priorityReason" label="触发原因" min-width="200" show-overflow-tooltip />
 			<el-table-column prop="adGoal" label="广告策略(草稿)" min-width="200" show-overflow-tooltip />
 			<el-table-column prop="reviewStatus" label="审核状态" width="100">
-				<template slot-scope="s"><span :class="s.row.reviewStatus === 'REJECTED' ? 'danger' : ''">{{ reviewLabel(s.row.reviewStatus) }}</span></template>
+				<template #default="s"><span :class="s.row.reviewStatus === 'REJECTED' ? 'danger' : ''">{{ reviewLabel(s.row.reviewStatus) }}</span></template>
 			</el-table-column>
 			<el-table-column label="操作" width="90" fixed="right">
-				<template slot-scope="s">
+				<template #default="s">
 					<el-button size="mini" type="text" @click="openDetail(s.row)">详情</el-button>
 				</template>
 			</el-table-column>
 		</el-table>
 		<div class="pager">
 			<el-pagination background layout="total, prev, pager, next" :total="total" :page-size="form.limit"
-				:current-page.sync="form.page" @current-change="loadRecords" />
+				v-model:current-page="form.page" @current-change="loadRecords" />
 		</div>
 
 		<!-- 决策详情抽屉 -->
-		<el-drawer :visible.sync="detailVisible" size="520px" :with-header="true" title="影子决策详情">
+		<el-drawer v-model="detailVisible" size="520px" :with-header="true" title="影子决策详情">
 			<div v-if="detail" class="detail">
 				<div class="detail-row"><b>决策 ID</b><span>{{ detail.decisionId }}</span></div>
 				<div class="detail-row"><b>影子标记</b><el-tag size="mini" type="warning">SHADOW</el-tag></div>
