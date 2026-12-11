@@ -4,8 +4,11 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.stereotype.Service;
 
@@ -18,6 +21,16 @@ import com.aec.amazon.adv.batch.pojo.AdvBatchItem;
 import com.aec.amazon.adv.batch.pojo.AdvBatchItemError;
 import com.aec.amazon.adv.batch.service.IAdChangePreviewService;
 import com.aec.amazon.adv.batch.service.IAdChangeValidationService;
+import com.aec.amazon.adv.common.pojo.AmzAdvOperateLog;
+import com.aec.amazon.adv.common.service.IAmzAdvOperateLogService;
+import com.aec.amazon.adv.sp.pojo.AmzAdvKeywords;
+import com.aec.amazon.adv.sp.pojo.AmzAdvAdgroups;
+import com.aec.amazon.adv.sp.pojo.AmzAdvCampaigns;
+import com.aec.amazon.adv.sp.service.IAmzAdvKeywordsService;
+import com.aec.amazon.adv.sp.service.IAmzAdvAdGroupService;
+import com.aec.amazon.adv.sp.service.IAmzAdvCampaignService;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 
 import jakarta.annotation.Resource;
 import tk.mybatis.mapper.entity.Example;
@@ -31,6 +44,10 @@ public class AdChangePreviewServiceImpl implements IAdChangePreviewService {
     @Resource private AdvBatchItemMapper itemMapper;
     @Resource private AdvBatchItemErrorMapper errorMapper;
     @Resource private IAdChangeValidationService validationService;
+    @Resource private IAmzAdvOperateLogService operateLogService;
+    @Resource private IAmzAdvKeywordsService keywordService;
+    @Resource private IAmzAdvAdGroupService adGroupService;
+    @Resource private IAmzAdvCampaignService campaignService;
 
     @Override
     public List<AdvBatchItem> buildItems(BigInteger taskId, List<ItemDraft> drafts) {
@@ -215,6 +232,155 @@ public class AdChangePreviewServiceImpl implements IAdChangePreviewService {
             errorMapper.deleteByExample(ee);
         }
         itemMapper.updateByPrimaryKeySelective(it);
+    }
+
+    /**
+     * 从本地数据补齐执行前值(before)：已执行项取操作日志beforeobject(执行瞬间快照)，
+     * 未执行项取实体表当前值(尚未被改)。仅补空值，不覆盖已有真实值，不调用亚马逊API。
+     */
+    @Override
+    public int backfillBeforeFromLocal(BigInteger taskId) {
+        Example ie = new Example(AdvBatchItem.class);
+        ie.createCriteria().andEqualTo("taskId", taskId);
+        List<AdvBatchItem> items = itemMapper.selectByExample(ie);
+        if (items == null || items.isEmpty()) return 0;
+
+        // 按实体类型收集需补的ID与profile
+        Set<String> kwIds = new HashSet<String>();
+        Set<String> agIds = new HashSet<String>();
+        Set<String> cpIds = new HashSet<String>();
+        Set<BigInteger> profiles = new HashSet<BigInteger>();
+        Date minTime = null;
+        for (AdvBatchItem it : items) {
+            if (it.getProfileid() != null) profiles.add(it.getProfileid());
+            if (it.getCreateTime() != null && (minTime == null || it.getCreateTime().before(minTime))) minTime = it.getCreateTime();
+            String et = it.getEntityType();
+            if (BatchConstants.ENTITY_KEYWORD.equals(et) && it.getKeywordId() != null && needsBefore(it))
+                kwIds.add(it.getKeywordId());
+            else if (BatchConstants.ENTITY_ADGROUP.equals(et) && it.getAdgroupId() != null && needsBefore(it))
+                agIds.add(it.getAdgroupId());
+            else if (BatchConstants.ENTITY_CAMPAIGN.equals(et) && it.getCampaignId() != null && needsBefore(it))
+                cpIds.add(it.getCampaignId());
+        }
+        if (kwIds.isEmpty() && agIds.isEmpty() && cpIds.isEmpty()) return 0;
+
+        // 执行前快照：操作日志 beforeobject(按beanClasz分类，opttime升序遍历，同一实体取最早一条)
+        Map<String, JSONObject> kwBefore = loadBeforeMap("AmzAdvKeywords", "keywordid", profiles, minTime);
+        Map<String, JSONObject> agBefore = loadBeforeMap("AmzAdvAdgroups", "adGroupId", profiles, minTime);
+        Map<String, JSONObject> cpBefore = loadBeforeMap("AmzAdvCampaigns", "campaignId", profiles, minTime);
+
+        // 本地实体表当前值(未执行项的改前值)
+        Map<String, AmzAdvKeywords> kwNow = loadKeywords(kwIds);
+        Map<String, AmzAdvAdgroups> agNow = loadAdgroups(agIds);
+        Map<String, AmzAdvCampaigns> cpNow = loadCampaigns(cpIds);
+
+        int filled = 0;
+        for (AdvBatchItem it : items) {
+            if (!needsBefore(it)) continue;
+            String et = it.getEntityType();
+            String tf = it.getTargetField();
+            boolean changed = false;
+            if (BatchConstants.ENTITY_KEYWORD.equals(et) && it.getKeywordId() != null) {
+                JSONObject b = kwBefore.get(it.getKeywordId());
+                AmzAdvKeywords n = kwNow.get(it.getKeywordId());
+                BigDecimal bid = b != null ? b.getBigDecimal("bid") : (n != null ? n.getBid() : null);
+                String state = b != null ? b.getString("state") : (n != null ? n.getState() : null);
+                if (BatchConstants.F_BID.equals(tf) && it.getBidBefore() == null && bid != null) { it.setBidBefore(bid); changed = true; }
+                if (BatchConstants.F_STATE.equals(tf) && it.getStateBefore() == null && state != null) { it.setStateBefore(state); changed = true; }
+            } else if (BatchConstants.ENTITY_ADGROUP.equals(et) && it.getAdgroupId() != null) {
+                JSONObject b = agBefore.get(it.getAdgroupId());
+                AmzAdvAdgroups n = agNow.get(it.getAdgroupId());
+                BigDecimal db = b != null ? b.getBigDecimal("defaultBid") : (n != null ? n.getDefaultbid() : null);
+                String state = b != null ? b.getString("state") : (n != null ? n.getState() : null);
+                if (BatchConstants.F_DEFAULTBID.equals(tf) && it.getDefaultbidBefore() == null && db != null) { it.setDefaultbidBefore(db); changed = true; }
+                if (BatchConstants.F_STATE.equals(tf) && it.getStateBefore() == null && state != null) { it.setStateBefore(state); changed = true; }
+            } else if (BatchConstants.ENTITY_CAMPAIGN.equals(et) && it.getCampaignId() != null) {
+                JSONObject b = cpBefore.get(it.getCampaignId());
+                AmzAdvCampaigns n = cpNow.get(it.getCampaignId());
+                BigDecimal bud = b != null ? b.getBigDecimal("dailyBudget") : (n != null ? n.getDailybudget() : null);
+                String state = b != null ? b.getString("state") : (n != null ? n.getState() : null);
+                if (BatchConstants.F_BUDGET.equals(tf) && it.getBudgetBefore() == null && bud != null) { it.setBudgetBefore(bud); changed = true; }
+                if (BatchConstants.F_STATE.equals(tf) && it.getStateBefore() == null && state != null) { it.setStateBefore(state); changed = true; }
+            }
+            if (changed) { itemMapper.updateByPrimaryKeySelective(it); filled++; }
+        }
+        return filled;
+    }
+
+    /** before是否仍需要补：目标字段对应的before为空 */
+    private boolean needsBefore(AdvBatchItem it) {
+        String tf = it.getTargetField();
+        if (tf == null) return false;
+        if (BatchConstants.F_BID.equals(tf)) return it.getBidBefore() == null;
+        if (BatchConstants.F_DEFAULTBID.equals(tf)) return it.getDefaultbidBefore() == null;
+        if (BatchConstants.F_BUDGET.equals(tf)) return it.getBudgetBefore() == null;
+        if (BatchConstants.F_STATE.equals(tf)) return it.getStateBefore() == null;
+        return false;
+    }
+
+    private Map<String, JSONObject> loadBeforeMap(String beanClasz, String idKey, Set<BigInteger> profiles, Date since) {
+        Map<String, JSONObject> map = new HashMap<String, JSONObject>();
+        if (profiles.isEmpty()) return map;
+        Example e = new Example(AmzAdvOperateLog.class);
+        Example.Criteria c = e.createCriteria().andEqualTo("beanclasz", beanClasz).andIn("profileid", profiles);
+        if (since != null) c.andGreaterThanOrEqualTo("opttime", since);
+        e.setOrderByClause("opttime asc, id asc");
+        List<AmzAdvOperateLog> logs = operateLogService.selectByExample(e);
+        if (logs == null) return map;
+        for (AmzAdvOperateLog log : logs) {
+            String bo = log.getBeforeobject();
+            if (bo == null || bo.trim().isEmpty()) continue;
+            try {
+                JSONObject o = JSON.parseObject(bo);
+                String id = o.getString(idKey);
+                if (id != null && !map.containsKey(id)) map.put(id, o); // 升序，保留最早快照
+            } catch (Exception ignored) {}
+        }
+        return map;
+    }
+
+    private Map<String, AmzAdvKeywords> loadKeywords(Set<String> ids) {
+        Map<String, AmzAdvKeywords> map = new HashMap<String, AmzAdvKeywords>();
+        if (ids.isEmpty()) return map;
+        Set<BigInteger> nums = toBigInt(ids);
+        if (nums.isEmpty()) return map;
+        Example e = new Example(AmzAdvKeywords.class);
+        e.createCriteria().andIn("keywordid", nums);
+        List<AmzAdvKeywords> list = keywordService.selectByExample(e);
+        if (list != null) for (AmzAdvKeywords k : list) map.put(String.valueOf(k.getKeywordid()), k);
+        return map;
+    }
+
+    private Map<String, AmzAdvAdgroups> loadAdgroups(Set<String> ids) {
+        Map<String, AmzAdvAdgroups> map = new HashMap<String, AmzAdvAdgroups>();
+        if (ids.isEmpty()) return map;
+        Set<BigInteger> nums = toBigInt(ids);
+        if (nums.isEmpty()) return map;
+        Example e = new Example(AmzAdvAdgroups.class);
+        e.createCriteria().andIn("adgroupid", nums);
+        List<AmzAdvAdgroups> list = adGroupService.selectByExample(e);
+        if (list != null) for (AmzAdvAdgroups g : list) map.put(String.valueOf(g.getAdgroupid()), g);
+        return map;
+    }
+
+    private Map<String, AmzAdvCampaigns> loadCampaigns(Set<String> ids) {
+        Map<String, AmzAdvCampaigns> map = new HashMap<String, AmzAdvCampaigns>();
+        if (ids.isEmpty()) return map;
+        Set<BigInteger> nums = toBigInt(ids);
+        if (nums.isEmpty()) return map;
+        Example e = new Example(AmzAdvCampaigns.class);
+        e.createCriteria().andIn("campaignid", nums);
+        List<AmzAdvCampaigns> list = campaignService.selectByExample(e);
+        if (list != null) for (AmzAdvCampaigns c : list) map.put(String.valueOf(c.getCampaignid()), c);
+        return map;
+    }
+
+    private Set<BigInteger> toBigInt(Set<String> ids) {
+        Set<BigInteger> nums = new HashSet<BigInteger>();
+        for (String id : ids) {
+            try { nums.add(new BigInteger(id.trim())); } catch (Exception ignored) {}
+        }
+        return nums;
     }
 
     private boolean notBlank(Object o) {

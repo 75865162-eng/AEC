@@ -225,15 +225,19 @@ public class BatchTaskServiceImpl implements IBatchTaskService {
     public Map<String, Object> report(BigInteger taskId) {
         AdvBatchTask t = taskMapper.selectByPrimaryKey(taskId);
         if (t == null) throw new BaseException("任务不存在");
+        // 改前值本地补齐(仅补空值)：已执行项取操作日志执行前快照，未执行项取实体表当前值。不调API。
+        try { previewService.backfillBeforeFromLocal(taskId); } catch (Exception ignore) {}
         Example ie = new Example(AdvBatchItem.class);
         ie.createCriteria().andEqualTo("taskId", taskId);
         List<AdvBatchItem> items = itemMapper.selectByExample(ie);
-        int verified = 0, mismatch = 0, pending = 0, failed = 0, campaign = 0, adgroup = 0, keyword = 0;
+        int verified = 0, mismatch = 0, pending = 0, failed = 0, success = 0, campaign = 0, adgroup = 0, keyword = 0;
         for (AdvBatchItem it : items) {
             if (BatchConstants.VERIFY_VERIFIED.equals(it.getVerifyStatus())) verified++;
             if (BatchConstants.VERIFY_MISMATCH.equals(it.getVerifyStatus())) mismatch++;
             if (BatchConstants.VERIFY_PENDING.equals(it.getVerifyStatus())) pending++;
             if (BatchConstants.EXEC_FAILED.equals(it.getExecStatus())) failed++;
+            // 与明细同口径：实时统计执行成功数，避免快照延迟导致"统计0但明细有SUCCESS"
+            if (BatchConstants.EXEC_SUCCESS.equals(it.getExecStatus())) success++;
             if (BatchConstants.ENTITY_CAMPAIGN.equals(it.getEntityType())) campaign++;
             else if (BatchConstants.ENTITY_ADGROUP.equals(it.getEntityType())) adgroup++;
             else if (BatchConstants.ENTITY_KEYWORD.equals(it.getEntityType())) keyword++;
@@ -241,7 +245,7 @@ public class BatchTaskServiceImpl implements IBatchTaskService {
         Map<String, Object> r = new HashMap<String, Object>();
         r.put("task", t);
         r.put("total", items.size());
-        r.put("success", t.getSuccessRows() == null ? 0 : t.getSuccessRows());
+        r.put("success", success);
         r.put("failed", failed);
         r.put("verified", verified);
         r.put("mismatch", mismatch);
