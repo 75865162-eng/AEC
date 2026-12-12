@@ -46,4 +46,11 @@ public class ProfitV2Controller {
             @RequestParam(required = false) String calcVersion) {
         return Result.success(profitV2Service.recalculate(dryRun, calcVersion));
     }
+
+    @ApiOperation("合计毛利率（D2+D3，按站点+币种加权，剔除NEEDS_DATA，默认权威版本）")
+    @GetMapping("/aggregate-margin")
+    public Result<List<Map<String, Object>>> aggregateMargin(
+            @RequestParam(required = false) String calcVersion) {
+        return Result.success(profitV2Service.aggregateMargin(calcVersion));
+    }
 }

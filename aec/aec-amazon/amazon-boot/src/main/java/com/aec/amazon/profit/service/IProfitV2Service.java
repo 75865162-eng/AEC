@@ -32,4 +32,13 @@ public interface IProfitV2Service extends IService<ProfitResultV2> {
      * @return 统计信息（scanned/calculated/written/dashMargin/incomplete/elapsedMs）
      */
     Map<String, Object> recalculate(boolean dryRun, String calcVersion);
+
+    /**
+     * 合计毛利率（冻结字典 M003，D2+D3）：按站点+币种分组，加权合计，剔除 NEEDS_DATA 行。
+     * 只读聚合，不改任何数据。
+     *
+     * @param calcVersion 权威版本（为空时取 v2.0.0-p0-needsdata）
+     * @return 聚合结果列表，每项含 marketplace/currency/sumProfit/sumIncome/aggregateMargin/validRows/needsDataRows/coverage
+     */
+    List<Map<String, Object>> aggregateMargin(String calcVersion);
 }

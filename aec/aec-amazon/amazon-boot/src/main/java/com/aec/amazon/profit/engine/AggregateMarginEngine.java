@@ -1,5 +1,7 @@
 package com.aec.amazon.profit.engine;
 
+import org.springframework.stereotype.Component;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.*;
@@ -16,6 +18,7 @@ import java.util.*;
  *
  * <p>本引擎为纯计算类，不依赖数据库，可被独立单测与独立复算程序复用，保证页面/API/导出同口径。</p>
  */
+@Component
 public final class AggregateMarginEngine {
 
     private static final int SCALE = 8;

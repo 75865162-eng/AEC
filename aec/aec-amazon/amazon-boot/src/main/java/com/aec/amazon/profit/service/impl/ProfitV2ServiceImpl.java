@@ -2,6 +2,7 @@ package com.aec.amazon.profit.service.impl;
 
 import com.aec.amazon.finances.pojo.entity.AmzSettlementSummarySkuMonth;
 import com.aec.amazon.finances.service.IAmzSettlementSummarySkuMonthService;
+import com.aec.amazon.profit.engine.AggregateMarginEngine;
 import com.aec.amazon.profit.engine.ProfitEngineResult;
 import com.aec.amazon.profit.engine.UniformProfitEngine;
 import com.aec.amazon.profit.mapper.ProfitResultV2Mapper;
@@ -35,7 +36,13 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
     private UniformProfitEngine uniformProfitEngine;
 
     @Resource
+    private AggregateMarginEngine aggregateMarginEngine;
+
+    @Resource
     private IAmzSettlementSummarySkuMonthService settlementService;
+
+    /** 权威毛利版本（D1 needsdata 口径）；前端/聚合默认按此版本读取 */
+    private static final String AUTHORITATIVE_VERSION = "v2.0.0-p0-needsdata";
 
     private static final BigDecimal ZERO = BigDecimal.ZERO;
 
@@ -141,6 +148,43 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
         stat.put("incomplete", incomplete);
         stat.put("elapsedMs", System.currentTimeMillis() - t0);
         return stat;
+    }
+
+    @Override
+    public List<Map<String, Object>> aggregateMargin(String calcVersion) {
+        String version = (calcVersion == null || calcVersion.isEmpty())
+                ? AUTHORITATIVE_VERSION : calcVersion;
+        // 只读查询权威版本的全部结果（数据量 279，无性能风险）
+        LambdaQueryWrapper<ProfitResultV2> qw = new LambdaQueryWrapper<>();
+        qw.eq(ProfitResultV2::getCalcVersion, version);
+        List<ProfitResultV2> rows = this.list(qw);
+
+        List<AggregateMarginEngine.Row> engineRows = new ArrayList<>();
+        for (ProfitResultV2 v : rows) {
+            // 双层保险：SQL 已按版本过滤，这里再校验一次（防止 query 层未支持版本参数时混入旧版本）
+            if (v.getCalcVersion() == null || !version.equals(v.getCalcVersion())) {
+                continue;
+            }
+            engineRows.add(new AggregateMarginEngine.Row(
+                    v.getMarketplace(), v.getCurrency(), v.getGrossProfit(), v.getSalesIncome()));
+        }
+        List<AggregateMarginEngine.Result> aggregated = aggregateMarginEngine.aggregate(engineRows);
+
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (AggregateMarginEngine.Result r : aggregated) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("marketplace", r.getMarketplace());
+            m.put("currency", r.getCurrency());
+            m.put("sumProfit", r.getSumProfit());
+            m.put("sumIncome", r.getSumIncome());
+            m.put("aggregateMargin", r.getAggregateMargin()); // null = 无有效数据（NEEDS_DATA）
+            m.put("validRows", r.getValidRows());
+            m.put("needsDataRows", r.getNeedsDataRows());
+            m.put("totalRows", r.getTotalRows());
+            m.put("coverage", r.getCoverage());
+            out.add(m);
+        }
+        return out;
     }
 
     // ==================== 映射辅助 ====================
