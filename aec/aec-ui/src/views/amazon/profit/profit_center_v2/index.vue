@@ -30,6 +30,17 @@
 			<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
 		</div>
 
+		<!-- D2+D3 加权合计毛利率：SUM(毛利)/SUM(收入)，按站点+币种分组，剔除NEEDS_DATA -->
+		<div class="aggregate-bar" v-if="aggregates.length">
+			<span class="agg-title">合计毛利率（加权 · 按站点/币种）：</span>
+			<el-tag v-for="(a, i) in aggregates" :key="i" size="small" type="info" class="agg-tag">
+				{{ a.marketplace || '未知站点' }} · {{ a.currency || '—' }}：
+				<b :class="profitClass(a.aggregateMargin)">{{ a.aggregateMargin === null ? '--' : Number(a.aggregateMargin).toFixed(2) + '%' }}</b>
+				<span class="agg-meta">（有效 {{ a.validRows }}/{{ a.totalRows }}，覆盖 {{ a.coverage }}%，NEEDS_DATA {{ a.needsDataRows }}）</span>
+			</el-tag>
+			<span v-if="!aggregates.length" class="tip">无有效数据可合计</span>
+		</div>
+
 		<el-table :data="filteredRows" border stripe size="small" v-loading="loading" height="calc(100vh - 250px)">
 			<el-table-column prop="sku" label="SKU" width="140" fixed />
 			<el-table-column prop="marketplace" label="站点" width="120" />
@@ -85,6 +96,7 @@ import profitV2Api from '@/api/amazon/profit/profitV2Api';
 
 const form = reactive({ sku: '', marketplace: '', periodRange: [] });
 const rows = ref([]);
+const aggregates = ref([]); // D2加权合计（按站点+币种分组）
 const total = computed(() => filteredRows.value.length);
 const loading = ref(false);
 const marketplaces = ref(['Amazon.com', 'Amazon.ca', 'Amazon.com.mx']);
@@ -156,6 +168,10 @@ function loadData() {
 	}).finally(() => {
 		loading.value = false;
 	});
+	// D2加权合计毛利率（权威版本，按站点+币种分组，剔除NEEDS_DATA）
+	profitV2Api.aggregateMargin(selectedVersion.value || undefined).then(res => {
+		aggregates.value = res.data || [];
+	}).catch(() => { aggregates.value = []; });
 }
 function resetFilter() {
 	form.sku = '';
@@ -182,4 +198,8 @@ onMounted(() => { loadData(); });
 .incomplete-tag { color: #e6a23c; background: #fdf6ec; padding: 2px 6px; border-radius: 3px; cursor: help; }
 .profit-pos { color: #f56c6c; font-weight: 600; }
 .profit-neg { color: #67c23a; font-weight: 600; }
+.aggregate-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding: 8px 10px; background: #f4f4f5; border-radius: 4px; font-size: 13px; }
+.aggregate-bar .agg-title { font-weight: 600; }
+.aggregate-bar .agg-tag { font-size: 12px; }
+.aggregate-bar .agg-meta { color: #909399; margin-left: 4px; }
 </style>

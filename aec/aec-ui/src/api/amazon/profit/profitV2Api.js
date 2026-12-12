@@ -14,4 +14,9 @@ function recalculate(dryRun, calcVersion) {
 	});
 }
 
-export default { query, recalculate };
+// 合计毛利率（D2加权合计+D3按站点+币种分组，剔除NEEDS_DATA）
+function aggregateMargin(calcVersion) {
+	return request.get('/amazon/api/v1/profit/v2/aggregate-margin', { params: { calcVersion } });
+}
+
+export default { query, recalculate, aggregateMargin };
