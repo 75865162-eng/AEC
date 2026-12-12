@@ -121,6 +121,22 @@ public final class ErpReadOnlyTransport implements McpTransport {
         tools.add(tool("product_rank_history",
             "读取商品 BSR 排名历史（已落库）。需要 id（商品ID）。只读。",
             new String[]{"id"}));
+        // P1 经营标签/淡旺季只读工具：来自 /api/v1/strategy 现成查询端点，不写库、不改标签/权重。
+        tools.add(tool("strategy_tags",
+            "读取商品经营标签（A生命周期/B库存健康/C经营策略/D季节/E目标/F，含来源人工/系统/AI、locked、历史）。sku/dimension 可选，limit 可选(默认500)。只读，不改动标签。",
+            new String[]{}, "sku", "dimension", "limit"));
+        tools.add(tool("strategy_weights",
+            "读取全站季节权重（淡旺季，10-100分）。无必填参数。只读，不改动权重。",
+            new String[]{}));
+        tools.add(tool("strategy_weight",
+            "读取单个商品季节权重（淡旺季各月分数）。必填 sku；marketplaceid 可选。只读。",
+            new String[]{"sku"}, "marketplaceid"));
+        tools.add(tool("strategy_forecasts",
+            "读取需求预测（7/30/60/90多窗口、三级置信度）。sku/confidence 可选，limit 可选(默认200)。只读。",
+            new String[]{}, "sku", "confidence", "limit"));
+        tools.add(tool("strategy_health",
+            "读取库存健康五档（马上断货/不足/合适/冗余/严重积压，风险优先）。sku/status/riskLevel 可选，limit 可选(默认200)。只读。",
+            new String[]{}, "sku", "status", "riskLevel", "limit"));
         return tools;
     }
 
@@ -252,6 +268,25 @@ public final class ErpReadOnlyTransport implements McpTransport {
                 case "product_rank_history":
                     return get(sid, "/amazon/api/v1/report/product/productRank/rank",
                         "id=" + enc(args.get("id")));
+                // P1 经营标签/淡旺季：GET /api/v1/strategy/*，返回 Result.data，只读不写。
+                case "strategy_tags":
+                    return get(sid, "/amazon/api/v1/strategy/tags",
+                        "sku=" + enc(args.get("sku")) + "&dimension=" + enc(args.get("dimension"))
+                            + "&limit=" + clampInt(args.get("limit"), 500, 1, 5000));
+                case "strategy_weights":
+                    return get(sid, "/amazon/api/v1/strategy/weights", "");
+                case "strategy_weight":
+                    return get(sid, "/amazon/api/v1/strategy/weight",
+                        "sku=" + enc(args.get("sku")) + "&marketplaceid=" + enc(args.get("marketplaceid")));
+                case "strategy_forecasts":
+                    return get(sid, "/amazon/api/v1/strategy/forecasts",
+                        "sku=" + enc(args.get("sku")) + "&confidence=" + enc(args.get("confidence"))
+                            + "&limit=" + clampInt(args.get("limit"), 200, 1, 5000));
+                case "strategy_health":
+                    return get(sid, "/amazon/api/v1/strategy/health",
+                        "sku=" + enc(args.get("sku")) + "&status=" + enc(args.get("status"))
+                            + "&riskLevel=" + enc(args.get("riskLevel"))
+                            + "&limit=" + clampInt(args.get("limit"), 200, 1, 5000));
                 default:
                     throw new ToolNotDispatchedException("RUNTIME_TOOL_UNAVAILABLE_OR_FORBIDDEN");
             }

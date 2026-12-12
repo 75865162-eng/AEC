@@ -35,6 +35,12 @@ class ErpReadOnlyTransportTest {
         assertTrue(names.contains("inventory_warehouse"));
         assertTrue(names.contains("sales_summary"));
         assertTrue(names.contains("settlement_profit"));
+        // P1 经营标签/淡旺季只读工具
+        assertTrue(names.contains("strategy_tags"));
+        assertTrue(names.contains("strategy_weights"));
+        assertTrue(names.contains("strategy_weight"));
+        assertTrue(names.contains("strategy_forecasts"));
+        assertTrue(names.contains("strategy_health"));
     }
 
     @Test
