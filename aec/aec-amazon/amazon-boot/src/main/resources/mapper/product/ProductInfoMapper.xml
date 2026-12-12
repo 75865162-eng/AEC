@@ -1145,8 +1145,18 @@
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
 		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'
-		/* 建议补货量：补货结果表按 sku+marketplaceid 唯一(实测无重复)，取最终建议量 final_qty */
-		left join t_replenish_result rep on rep.sku=t.sku and rep.marketplaceid=t.marketplaceid and rep.shopid=a.shop_id
+		/* 建议补货量：补货结果表历史迭代后同一(sku,marketplaceid,shopid)可能残留多条(老记录msku=sku、新记录msku=asin)，
+		   直接按 sku 关联会一对多放大行(同一ASIN显示两次)。这里按 sku+站点+店铺 取最新一条(calc_time/id 降序)，
+		   与补货页"建议补货量"口径一致，且保证每个SKU只出一行。 */
+		left join (
+			select sku, marketplaceid, shopid, final_qty
+			from (
+				select sku, marketplaceid, shopid, final_qty,
+				       row_number() over (partition by sku, marketplaceid, shopid
+				                          order by calc_time desc, id desc) rn
+				from t_replenish_result
+			) rep_ranked where rn = 1
+		) rep on rep.sku=t.sku and rep.marketplaceid=t.marketplaceid and rep.shopid=a.shop_id
 		/* 主要负面话题：CF话题表中该asin负面话题按星级影响分降序取第一条 */
 		left join (
 			select asin, marketplaceid, topic, number_of_mentions, star_rating_impact
