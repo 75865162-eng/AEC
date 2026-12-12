@@ -43,6 +43,22 @@ public class P4AgentController {
         return Result.success(service.runDaily(dryRun, period, limit));
     }
 
+    /**
+     * P4 每日定时影子决策任务专用只读端点。
+     *
+     * <p>调度框架 SchedulerApiUtil 用 HTTP GET 调用 path（daily 本体是 POST，GET 会 405），
+     * 故提供专用 GET 端点。强制 dryRun=true：只读真实数据、运行影子引擎、返回结果，
+     * 不写决策库、不写亚马逊、不下采购单、不改经营规则（G-SHADOW / G-NO-FAKE）。
+     * 与 D7 recalculate-shadow 端点同一模式，配合受控 migration 013 注册每日低峰任务。</p>
+     */
+    @ApiOperation("每日影子决策-定时任务专用只读端点（强制dryRun，GET供调度调用）")
+    @GetMapping("/daily-shadow")
+    public Result<Map<String, Object>> dailyShadow(
+            @RequestParam(required = false) String period,
+            @RequestParam(required = false, defaultValue = "200") Integer limit) {
+        return Result.success(service.runDaily(true, period, limit));
+    }
+
     @ApiOperation("查询决策记录")
     @GetMapping("/records")
     public Result<List<AgentDecisionRecord>> records(
