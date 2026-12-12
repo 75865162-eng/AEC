@@ -1,0 +1,30 @@
+package com.aec.amazon.adv.batch.service;
+
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Map;
+
+import com.aec.amazon.adv.batch.pojo.AutoKeywordRule;
+import com.aec.common.user.UserInfo;
+
+/** 自动加词（搜索词转精准加投）服务 */
+public interface IAutoKeywordService {
+
+    /** 规则 CRUD */
+    List<AutoKeywordRule> listRules(String profileid, String ruleState);
+    AutoKeywordRule getRule(Long id);
+    AutoKeywordRule saveRule(AutoKeywordRule rule, UserInfo user);
+    void deleteRule(Long id);
+
+    /** 手动/定时触发：执行单条规则扫描并加词。operator=null 时用系统身份 */
+    Map<String, Object> executeRule(Long ruleId, UserInfo operator);
+
+    /** 定时入口：扫描所有 ENABLED 规则 */
+    Map<String, Object> executeAll();
+
+    /** 查询执行日志 */
+    List<Map<String, Object>> queryLogs(Long ruleId, String profileid, String action, Integer limit);
+
+    /** 确保规则对应的 Quartz 定时任务已注册（新增规则时调用） */
+    void ensureScheduler();
+}
