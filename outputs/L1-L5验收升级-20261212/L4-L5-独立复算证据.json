@@ -1,0 +1,1821 @@
+{
+  "meta": {
+    "脚本": "l4_recalc.py",
+    "纪律": "独立复算，不调用被测引擎",
+    "数据源": "生产 db_amazon 真实数据",
+    "基线": "main@c2ed4dda / 生产@5b24bcf7"
+  },
+  "tests": [
+    {
+      "测试": "T1_利润公式独立复算",
+      "样本数": 12,
+      "明细": [
+        {
+          "sku": "8X-3Z27-8K25",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "24.99000000",
+            "平台费": "3.75000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "5.22000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "16.02000000",
+          "库中实际gross_margin": "64.10564226",
+          "按NULL=0复算gross_profit": "16.02000000",
+          "按NULL=0复算毛利率": "64.10564226",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "5O-10T5-VG3E",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "9.99000000",
+            "平台费": "1.42000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "2.71000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "5.36000000",
+          "库中实际gross_margin": "53.65365365",
+          "按NULL=0复算gross_profit": "5.36000000",
+          "按NULL=0复算毛利率": "53.65365365",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "GV-D6VF-B9BT",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "19.98000000",
+            "平台费": "2.84000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "7.58000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "8.56000000",
+          "库中实际gross_margin": "42.84284284",
+          "按NULL=0复算gross_profit": "8.56000000",
+          "按NULL=0复算毛利率": "42.84284284",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "0M-WH51-2QYA",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "17.98000000",
+            "平台费": "2.70000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "6.52000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "8.76000000",
+          "库中实际gross_margin": "48.72080089",
+          "按NULL=0复算gross_profit": "8.76000000",
+          "按NULL=0复算毛利率": "48.72080089",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "1U-0DPF-HD9X",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "14.99000000",
+            "平台费": "2.25000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "5.06000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "7.68000000",
+          "库中实际gross_margin": "51.23415610",
+          "按NULL=0复算gross_profit": "7.68000000",
+          "按NULL=0复算毛利率": "51.23415610",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "47-CAZS-PSMR",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "23.99000000",
+            "平台费": "3.60000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "6.59000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "13.80000000",
+          "库中实际gross_margin": "57.52396832",
+          "按NULL=0复算gross_profit": "13.80000000",
+          "按NULL=0复算毛利率": "57.52396832",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "4R-5K3D-IW76",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "13.63000000",
+            "平台费": "2.04000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "4.36000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "7.23000000",
+          "库中实际gross_margin": "53.04475422",
+          "按NULL=0复算gross_profit": "7.23000000",
+          "按NULL=0复算毛利率": "53.04475422",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "6P3-CGA-RTP",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "23.99000000",
+            "平台费": "3.60000000",
+            "退款": "21.11000000",
+            "广告费": "None",
+            "仓储费": "6.10000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "-6.82000000",
+          "库中实际gross_margin": "-28.42851188",
+          "按NULL=0复算gross_profit": "-6.82000000",
+          "按NULL=0复算毛利率": "-28.42851188",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "77-7R4M-PVC0",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "95.96000000",
+            "平台费": "13.86000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "23.36000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "55.14000000",
+          "库中实际gross_margin": "57.46144227",
+          "按NULL=0复算gross_profit": "55.14000000",
+          "按NULL=0复算毛利率": "57.46144227",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "78-L2WR-YZX7",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "9.99000000",
+            "平台费": "1.20000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "3.47000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "5.32000000",
+          "库中实际gross_margin": "53.25325325",
+          "按NULL=0复算gross_profit": "5.32000000",
+          "按NULL=0复算毛利率": "53.25325325",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "7C-9OM5-J5DD",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "103.92000000",
+            "平台费": "15.10000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "34.88000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "50.69000000",
+          "库中实际gross_margin": "48.77790608",
+          "按NULL=0复算gross_profit": "50.69000000",
+          "按NULL=0复算毛利率": "48.77790608",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        },
+        {
+          "sku": "7W-V0ZN-G2LT",
+          "calc_version": "v2.0.0-p0-backfill",
+          "原始输入": {
+            "销售收入": "129.90000000",
+            "平台费": "19.20000000",
+            "退款": "0E-8",
+            "广告费": "None",
+            "仓储费": "43.59000000",
+            "采购成本": "None",
+            "头程": "None",
+            "自定义费用": "None"
+          },
+          "缺失成本项": [
+            "ad_fee",
+            "purchase_cost",
+            "inbound_cost",
+            "custom_fee"
+          ],
+          "公式版本": "UniformProfitEngine v2.0.0",
+          "严格口径预期(缺成本→NEEDS_DATA)": "NEEDS_DATA",
+          "库中实际gross_profit": "65.16000000",
+          "库中实际gross_margin": "50.16166282",
+          "按NULL=0复算gross_profit": "65.16000000",
+          "按NULL=0复算毛利率": "50.16166282",
+          "结论": "P0缺陷-缺成本仍产出ACTUAL利润(NULLED当0)"
+        }
+      ]
+    },
+    {
+      "测试": "T1b_NEEDS_DATA口径核对",
+      "样本数": 20,
+      "明细": [
+        {
+          "sku": "8X-3Z27-8K25",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "5O-10T5-VG3E",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "GV-D6VF-B9BT",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "0M-WH51-2QYA",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "1U-0DPF-HD9X",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "47-CAZS-PSMR",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "4R-5K3D-IW76",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "6P3-CGA-RTP",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "77-7R4M-PVC0",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "78-L2WR-YZX7",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "7C-9OM5-J5DD",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "7W-V0ZN-G2LT",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "8F-OQ93-DGB8",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "AD-RH5N-M4FS",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "B08TM8XYR2",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "0.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "CY-9C98-0Z8E",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "DR-4UPO-K7Z5",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "F0-OM8D-0A2K",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "FC-I2F8-8X78",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        },
+        {
+          "sku": "FQ-MRIL-RRRQ",
+          "gross_profit": "NULL",
+          "gross_margin": "NULL",
+          "data_completeness": "20.00",
+          "calc_version": "v2.0.0-p0-needsdata",
+          "结论": "正确返回NEEDS_DATA(null)"
+        }
+      ]
+    },
+    {
+      "测试": "T2_季节权重标准化独立复算",
+      "样本数": 12,
+      "明细": [
+        {
+          "sku": "MOO2",
+          "marketplace": "ATVPDKIKX0DER",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "XW-9PCZ-8NJ0",
+          "marketplace": "ATVPDKIKX0DER",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "Y2H-W8P-U99",
+          "marketplace": "ATVPDKIKX0DER",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "MOO2",
+          "marketplace": "A2EUQ1WTGCTBG2",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "XW-9PCZ-8NJ0",
+          "marketplace": "A2EUQ1WTGCTBG2",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "Y2H-W8P-U99",
+          "marketplace": "A2EUQ1WTGCTBG2",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "MOO2",
+          "marketplace": "A1AM78C64UM0Y8",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "XW-9PCZ-8NJ0",
+          "marketplace": "A1AM78C64UM0Y8",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "Y2H-W8P-U99",
+          "marketplace": "A1AM78C64UM0Y8",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "MOO2",
+          "marketplace": "A2Q3Y263D00KWC",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "XW-9PCZ-8NJ0",
+          "marketplace": "A2Q3Y263D00KWC",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        },
+        {
+          "sku": "Y2H-W8P-U99",
+          "marketplace": "A2Q3Y263D00KWC",
+          "权重": [
+            "50",
+            "50",
+            "80",
+            "90",
+            "80",
+            "90",
+            "90",
+            "100",
+            "70",
+            "50",
+            "70",
+            "100"
+          ],
+          "全年均权": "76.6667",
+          "标准化系数W_m/W_avg": [
+            "0.6522",
+            "0.6522",
+            "1.0435",
+            "1.1739",
+            "1.0435",
+            "1.1739",
+            "1.1739",
+            "1.3043",
+            "0.9130",
+            "0.6522",
+            "0.9130",
+            "1.3043"
+          ],
+          "放大倍数max": "1.3043",
+          "低基数保护校验": "通过(权重均在10~100，系数<=2.0)"
+        }
+      ]
+    },
+    {
+      "测试": "T3_需求预测复算",
+      "样本数": 20,
+      "明细": [
+        {
+          "sku": "0AZ-9WZ-RCS",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "45C-0FP-KQ",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "2018032527",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0O-RXJX-VK4G",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "07-5LUL-XOWK",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "03-D3IL-3T0P",
+          "低基数风险": "1",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "8.60",
+            "ad_incremental": "0.00"
+          },
+          "缺失输入": false,
+          "预期": {
+            "forecast30": "8.60",
+            "forecast60": "17.20",
+            "forecast90": "25.80"
+          },
+          "库实际": {
+            "forecast30": "8.60",
+            "forecast60": "8.60",
+            "forecast90": "8.60"
+          },
+          "结论": "不一致-需复核"
+        },
+        {
+          "sku": "0W-OGZH-F1RH",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "02E-DC0-UD1",
+          "低基数风险": "1",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "8.29",
+            "ad_incremental": "0.00"
+          },
+          "缺失输入": false,
+          "预期": {
+            "forecast30": "8.29",
+            "forecast60": "16.58",
+            "forecast90": "24.87"
+          },
+          "库实际": {
+            "forecast30": "8.29",
+            "forecast60": "8.29",
+            "forecast90": "8.29"
+          },
+          "结论": "不一致-需复核"
+        },
+        {
+          "sku": "1E-HW4I-WF1Y",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "08-UIWH-TGL0",
+          "低基数风险": "0",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "192.09",
+            "ad_incremental": "0.00"
+          },
+          "缺失输入": false,
+          "预期": {
+            "forecast30": "192.09",
+            "forecast60": "384.18",
+            "forecast90": "576.27"
+          },
+          "库实际": {
+            "forecast30": "192.09",
+            "forecast60": "384.18",
+            "forecast90": "576.27"
+          },
+          "结论": "一致"
+        },
+        {
+          "sku": "3I-RXLU-GDU2",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0P8-34A-QZD",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "2V-4UF3-L6LY",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "2018032518",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "1A6-7W5-3CG",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "39-P5UB-Q2L9",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "1U-0DPF-HD9X",
+          "低基数风险": "0",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "42.86",
+            "ad_incremental": "0.00"
+          },
+          "缺失输入": false,
+          "预期": {
+            "forecast30": "42.86",
+            "forecast60": "85.72",
+            "forecast90": "128.58"
+          },
+          "库实际": {
+            "forecast30": "42.86",
+            "forecast60": "85.72",
+            "forecast90": "128.58"
+          },
+          "结论": "一致"
+        },
+        {
+          "sku": "1M-NSTY-93E8",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "45C-0FP-KQW",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "1Y-YN1E-CYQK",
+          "低基数风险": "NULL",
+          "置信度": "LOW",
+          "公式版本": "v1.0.0-p1-forecast",
+          "原始输入": {
+            "natural_forecast": "None",
+            "ad_incremental": "None"
+          },
+          "缺失输入": true,
+          "预期": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "库实际": {
+            "forecast30": "None",
+            "forecast60": "None",
+            "forecast90": "None"
+          },
+          "结论": "一致(NEEDS_DATA正确)"
+        }
+      ]
+    },
+    {
+      "测试": "T4_三场景补货复算",
+      "样本数": 30,
+      "明细": [
+        {
+          "sku": "0AZ-9WZ-RCS",
+          "场景": "CONSERVATIVE",
+          "低基数": "0",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0AZ-9WZ-RCS",
+          "场景": "BASE",
+          "低基数": "0",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0AZ-9WZ-RCS",
+          "场景": "GROWTH",
+          "低基数": "0",
+          "系数": "1.15",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "45C-0FP-KQ",
+          "场景": "CONSERVATIVE",
+          "低基数": "0",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "45C-0FP-KQ",
+          "场景": "BASE",
+          "低基数": "0",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "45C-0FP-KQ",
+          "场景": "GROWTH",
+          "低基数": "0",
+          "系数": "1.15",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "2018032527",
+          "场景": "CONSERVATIVE",
+          "低基数": "0",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "2018032527",
+          "场景": "BASE",
+          "低基数": "0",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "2018032527",
+          "场景": "GROWTH",
+          "低基数": "0",
+          "系数": "1.15",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0O-RXJX-VK4G",
+          "场景": "CONSERVATIVE",
+          "低基数": "0",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0O-RXJX-VK4G",
+          "场景": "BASE",
+          "低基数": "0",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0O-RXJX-VK4G",
+          "场景": "GROWTH",
+          "低基数": "0",
+          "系数": "1.15",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "07-5LUL-XOWK",
+          "场景": "CONSERVATIVE",
+          "低基数": "0",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "07-5LUL-XOWK",
+          "场景": "BASE",
+          "低基数": "0",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "07-5LUL-XOWK",
+          "场景": "GROWTH",
+          "低基数": "0",
+          "系数": "1.15",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "03-D3IL-3T0P",
+          "场景": "CONSERVATIVE",
+          "低基数": "1",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "8.60",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "7.31",
+          "库实际forecast30": "8.60",
+          "结论": "不一致-需复核"
+        },
+        {
+          "sku": "03-D3IL-3T0P",
+          "场景": "BASE",
+          "低基数": "1",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "8.60",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "8.60",
+          "库实际forecast30": "8.60",
+          "结论": "一致"
+        },
+        {
+          "sku": "03-D3IL-3T0P",
+          "场景": "GROWTH",
+          "低基数": "1",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "8.60",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "8.60",
+          "库实际forecast30": "8.60",
+          "结论": "一致"
+        },
+        {
+          "sku": "0W-OGZH-F1RH",
+          "场景": "CONSERVATIVE",
+          "低基数": "0",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0W-OGZH-F1RH",
+          "场景": "BASE",
+          "低基数": "0",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "0W-OGZH-F1RH",
+          "场景": "GROWTH",
+          "低基数": "0",
+          "系数": "1.15",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "02E-DC0-UD1",
+          "场景": "CONSERVATIVE",
+          "低基数": "1",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "8.29",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "7.05",
+          "库实际forecast30": "8.29",
+          "结论": "不一致-需复核"
+        },
+        {
+          "sku": "02E-DC0-UD1",
+          "场景": "BASE",
+          "低基数": "1",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "8.29",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "8.29",
+          "库实际forecast30": "8.29",
+          "结论": "一致"
+        },
+        {
+          "sku": "02E-DC0-UD1",
+          "场景": "GROWTH",
+          "低基数": "1",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "8.29",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "8.29",
+          "库实际forecast30": "8.29",
+          "结论": "一致"
+        },
+        {
+          "sku": "1E-HW4I-WF1Y",
+          "场景": "CONSERVATIVE",
+          "低基数": "0",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "1E-HW4I-WF1Y",
+          "场景": "BASE",
+          "低基数": "0",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "1E-HW4I-WF1Y",
+          "场景": "GROWTH",
+          "低基数": "0",
+          "系数": "1.15",
+          "原始输入": {
+            "natural30": "None",
+            "ad_inc30": "None"
+          },
+          "缺失输入": true,
+          "预期forecast30": "NEEDS_DATA",
+          "库实际forecast30": "None",
+          "结论": "一致(NEEDS_DATA正确)"
+        },
+        {
+          "sku": "08-UIWH-TGL0",
+          "场景": "CONSERVATIVE",
+          "低基数": "0",
+          "系数": "0.85",
+          "原始输入": {
+            "natural30": "192.09",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "163.28",
+          "库实际forecast30": "192.09",
+          "结论": "不一致-需复核"
+        },
+        {
+          "sku": "08-UIWH-TGL0",
+          "场景": "BASE",
+          "低基数": "0",
+          "系数": "1.0",
+          "原始输入": {
+            "natural30": "192.09",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "192.09",
+          "库实际forecast30": "192.09",
+          "结论": "一致"
+        },
+        {
+          "sku": "08-UIWH-TGL0",
+          "场景": "GROWTH",
+          "低基数": "0",
+          "系数": "1.15",
+          "原始输入": {
+            "natural30": "192.09",
+            "ad_inc30": "0.00"
+          },
+          "缺失输入": false,
+          "预期forecast30": "220.90",
+          "库实际forecast30": "192.09",
+          "结论": "不一致-需复核"
+        }
+      ]
+    },
+    {
+      "测试": "T5_L5决策影子与审核",
+      "样本数": 30,
+      "shadow分布": {
+        "1": 30
+      },
+      "review_status分布": {
+        "PENDING": 30
+      },
+      "priority分布": {
+        "P0": 27,
+        "P3": 1,
+        "P4": 1,
+        "P1": 1
+      },
+      "结论": "影子决策均shadow=1且review=PENDING(未自动执行)"
+    }
+  ]
+}

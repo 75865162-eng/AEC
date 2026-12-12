@@ -26,7 +26,7 @@
 
 		<div class="stat-bar">
 			<span>共 <b>{{ total }}</b> 条<span v-if="selectedVersion">（版本 {{ selectedVersion }}）</span></span>
-			<span class="tip">口径：毛利润与毛利率同源；任一成本缺失则毛利为 NEEDS_DATA（显示"--"，不按0估算），缺失项见黄色标注与悬停提示；收入为0时毛利率亦为"--"。多版本并存默认展示最新版本，可切换版本对比（v2.0.0-p0-needsdata 为新口径）。</span>
+			<span class="tip">口径：毛利润与毛利率同源；任一成本缺失则毛利为 NEEDS_DATA（显示"--"，不按0估算），缺失项见黄色标注与悬停提示；收入为0时毛利率亦为"--"。默认仅展示可信口径（v2.0.0-p0-needsdata，成本缺失返回 NEEDS_DATA）；历史 v2.0.0-p0-backfill 版本因缺成本按0估算产出虚假毛利，已从查询结果隔离，不用于经营决策。</span>
 			<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
 		</div>
 
@@ -134,12 +134,14 @@ function isIncomplete(row) {
 
 function loadData() {
 	loading.value = true;
+	// 【P0-1】此处不传 calcVersion：后端默认只返回可信版本全集（已排除假的 backfill），
+	// 版本下拉由返回数据聚合而成；若按选中版本过滤后端，下拉会只剩当前项、无法切换对比。
+	// 版本切换在前端 filteredRows 本地完成。
 	const params = {
 		sku: form.sku || undefined,
 		marketplace: form.marketplace || undefined,
 		periodStart: form.periodRange && form.periodRange[0] ? form.periodRange[0] : undefined,
 		periodEnd: form.periodRange && form.periodRange[1] ? form.periodRange[1] : undefined,
-		calcVersion: selectedVersion.value || undefined,
 		limit: 2000
 	};
 	profitV2Api.query(params).then(res => {

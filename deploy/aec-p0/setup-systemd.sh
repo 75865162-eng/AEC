@@ -199,5 +199,10 @@ echo "[systemd] daemon-reload 完成"
 # 【2026-12-05 修复】此前仅 echo 出 enable 命令文本并未真正执行，导致 10 服务
 # 长期 enabled=disabled（开机不自启）。改为实际执行（幂等，仅建 wants/ 软链，不改运行态）。
 echo "[systemd] 启用开机自启:"
-systemctl enable aec-gateway aec-admin aec-erp aec-amazon aec-amazon-adv aec-finance aec-data aec-gen aec-quote aec-ai 2>&1 \
-  || echo "[systemd] 警告：systemctl enable 未全部成功（需人工核查）"
+# 【P1 运维整改 2026-12-12】enable 失败不再静默告警：开机自启未生效属于部署不完整，
+# 必须让部署流程显式失败，避免"部署报成功但重启后服务不自启"。
+if ! systemctl enable aec-gateway aec-admin aec-erp aec-amazon aec-amazon-adv aec-finance aec-data aec-gen aec-quote aec-ai 2>&1; then
+  echo "[FATAL] systemctl enable 未全部成功：开机自启未生效，部署不完整" >&2
+  exit 1
+fi
+echo "[systemd] 10 服务开机自启已启用"
