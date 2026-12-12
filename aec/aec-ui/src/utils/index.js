@@ -681,7 +681,57 @@ export function isFloat(value) {
 	 		 value="ARBP9OOSHTCHU";
 	 }
 	 return value;
- }
+}
+
+/**
+ * 全站统一：站点显示 "国家-店铺名"（如 US-AECOB）。
+ * 规则来源：后端补 marketplacename/market/marketname + groupname/shopName/gname；
+ * 缺失时前端用 getCountryCode(marketplaceid) 兜底，店铺名缺失按系统默认店铺 AECOB。
+ * 兼容各类历史字段命名，任何页面显示"站点"都应调用本函数，不再各自拼接。
+ */
+export function formatSiteLabel(row) {
+	if (!row) return '--';
+	// 国家段：优先后端已解析的站点国家码，再从 marketplaceid 反解
+	let country = row.marketplacename || row.market || row.marketname || row.mname || '';
+	if (!country && row.marketplaceid) country = getCountryCode(row.marketplaceid) || '';
+	// 兼容利润中心等站点文本字段（Amazon.com / Amazon.ca / Amazon.com.mx）
+	if (!country && row.marketplace) country = siteCountryFromName(row.marketplace);
+	if (country) country = siteCountryFromName(country);
+	// 店铺段：t_amazon_group.name；缺失按默认店铺 AECOB（不臆造其它店铺）
+	let shop = row.groupname || row.shopName || row.groupName || row.gname || '';
+	shop = shop ? String(shop).toUpperCase() : 'AECOB';
+	const mp = row.marketplaceid || row.marketplace || '';
+	if (country && country !== mp) return country + '-' + shop;
+	return mp || '--';
+}
+
+// 站点文本/国家码 → 标准国家码（仅做已知映射，未知原样返回，不臆造）
+function siteCountryFromName(v) {
+	if (v === null || v === undefined || v === '') return '';
+	const s = String(v).trim();
+	const map = {
+		'AMAZON.COM': 'US', 'AMAZON.COM.MX': 'MX', 'AMAZON.CA': 'CA',
+		'US': 'US', 'CA': 'CA', 'MX': 'MX', 'UK': 'UK', 'DE': 'DE',
+		'FR': 'FR', 'JP': 'JP', 'IN': 'IN', 'ES': 'ES', 'IT': 'IT',
+		'AU': 'AU', 'BR': 'BR', 'NL': 'NL', 'SG': 'SG', 'AE': 'AE',
+		'SA': 'SA', 'TR': 'TR', 'PL': 'PL', 'SE': 'SE', 'EG': 'EG'
+	};
+	const up = s.toUpperCase();
+	if (map[up]) return map[up];
+	// marketplaceid 形态交由 getCountryCode
+	if (/^[A-Z0-9]{10,}$/.test(s)) return getCountryCode(s) || s;
+	return s;
+}
+
+/**
+ * 全站统一：SKU 图片地址解析。兼容各业务表历史字段命名（image/pimage/location/mainimage/simage/img）。
+ * 有值直接返回（后端已按 FileUpload.getPictureImage 转为可访问 URL），无值返回 '' 由调用方显示占位图。
+ * 不补造 URL、不伪造图片。
+ */
+export function formatSkuImage(row) {
+	if (!row) return '';
+	return row.image || row.pimage || row.mainimage || row.simage || row.img || row.location || '';
+}
 
 export function getCurrencyMark(currency){
 	    var fcuurency="";

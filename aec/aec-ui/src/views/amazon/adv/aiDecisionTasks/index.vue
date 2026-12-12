@@ -41,8 +41,12 @@
 					</div>
 				</template>
 			</el-table-column>
-			<el-table-column prop="sku" label="SKU" width="150" fixed />
-			<el-table-column prop="marketplaceid" label="站点" width="100" />
+			<el-table-column label="SKU" width="180" fixed="left" prop="sku" sortable>
+				<template #default="{ row }"><SkuImageCell :row="row" /></template>
+			</el-table-column>
+			<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+				<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
+			</el-table-column>
 			<el-table-column label="决策状态" width="140">
 				<template #default="{ row }">
 					<el-tag :type="stateType(row.decisionState)" size="small">{{ stateLabel(row.decisionState) }}</el-tag>
@@ -134,6 +138,8 @@ export default {
 					this.rows = d.decisions || [];
 					this.total = d.total || 0;
 					this.stateCount = d.stateCount || {};
+					// 全站默认规则：SKU 左侧图片（缺失只留占位，不补造）
+					if (this.rows.length) this.enrichRowsWithImages(this.rows);
 				})
 				.finally(() => { this.loading = false; });
 		},

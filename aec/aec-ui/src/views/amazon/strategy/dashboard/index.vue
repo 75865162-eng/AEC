@@ -75,8 +75,12 @@
 		</el-form>
 
 		<el-table :data="rows" size="small" border v-loading="loading" max-height="560">
-			<el-table-column prop="sku" label="SKU" width="150" />
-			<el-table-column prop="marketplaceid" label="站点" width="120" />
+			<el-table-column label="SKU" width="180" fixed="left" prop="sku" sortable>
+				<template #default="{ row }"><SkuImageCell :row="row" /></template>
+			</el-table-column>
+			<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+				<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
+			</el-table-column>
 			<el-table-column prop="priority" label="优先级" width="80" align="center">
 				<template #default="s"><el-tag size="mini" :type="priorityTag(s.row.priority)">{{ s.row.priority }}</el-tag></template>
 			</el-table-column>
@@ -176,6 +180,8 @@ export default {
 				const d = r.data || r;
 				this.rows = Array.isArray(d) ? d : [];
 				this.total = this.rows.length;
+				// 全站默认规则：SKU 左侧图片（缺失只留占位，不补造）
+				if (this.rows.length) this.enrichRowsWithImages(this.rows);
 			}).catch(() => { this.rows = []; }).finally(() => { this.loading = false; });
 		},
 		loadLearning() {

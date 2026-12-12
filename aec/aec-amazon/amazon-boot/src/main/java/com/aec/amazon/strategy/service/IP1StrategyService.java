@@ -59,4 +59,10 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
     List<ProductSeasonalityWeights> queryWeights();
     ProductSeasonalityWeights getWeight(String sku, String marketplaceid);
     Map<String, Object> saveWeight(ProductSeasonalityWeights w);
+
+    /**
+     * 全站复用：按 SKU 批量取商品主档图片可访问 URL（国家-店铺名/SKU 图片默认规则的数据源）。
+     * 复用 selectProductImages + FileUpload.getPictureImage，不补造 URL；返回 key 含 sku 与 sku|marketplaceid 两种。
+     */
+    Map<String, String> queryProductImageUrls(List<String> skus);
 }

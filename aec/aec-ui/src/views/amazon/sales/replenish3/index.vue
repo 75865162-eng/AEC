@@ -40,8 +40,12 @@
 		</el-form>
 
 		<el-table :data="rows" border stripe size="small" v-loading="loading" height="calc(100vh - 400px)" @row-click="onRowClick">
-			<el-table-column prop="sku" label="SKU" width="140" fixed />
-			<el-table-column prop="marketplaceid" label="站点" width="90" />
+			<el-table-column label="SKU" width="180" fixed="left" prop="sku" sortable>
+				<template #default="{ row }"><SkuImageCell :row="row" /></template>
+			</el-table-column>
+			<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+				<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
+			</el-table-column>
 			<el-table-column label="场景" width="110">
 				<template #default="{ row }"><el-tag size="small" :type="scenarioTag(row.scenario)">{{ scenarioName(row.scenario) }}</el-tag></template>
 			</el-table-column>
@@ -97,7 +101,10 @@ export default {
 		loadRows() {
 			this.loading = true;
 			api.queryScenarios({ sku: this.form.sku, scenario: this.form.scenario, alertType: this.form.alertType, limit: 500 })
-				.then(res => { this.rows = res.data || []; })
+				.then(res => {
+					this.rows = res.data || [];
+					if (this.rows.length) this.enrichRowsWithImages(this.rows);
+				})
 				.finally(() => { this.loading = false; });
 		},
 		loadCount() { api.countByAlert().then(res => { this.alertCount = res.data || []; }); },

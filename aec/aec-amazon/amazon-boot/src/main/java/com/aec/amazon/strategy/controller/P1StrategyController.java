@@ -117,4 +117,10 @@ public class P1StrategyController {
     public Result<Map<String, Object>> saveWeight(@RequestBody ProductSeasonalityWeights w) {
         return Result.success(p1StrategyService.saveWeight(w));
     }
+
+    @ApiOperation("全站复用：按 SKU 批量取产品图片可访问 URL（SKU 左侧图片默认规则）")
+    @GetMapping("/product-images")
+    public Result<Map<String, String>> productImages(@RequestParam List<String> skus) {
+        return Result.success(p1StrategyService.queryProductImageUrls(skus));
+    }
 }

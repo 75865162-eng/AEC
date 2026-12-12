@@ -42,8 +42,12 @@
 		</div>
 
 		<el-table :data="filteredRows" border stripe size="small" v-loading="loading" height="calc(100vh - 250px)">
-			<el-table-column prop="sku" label="SKU" width="140" fixed />
-			<el-table-column prop="marketplace" label="站点" width="120" />
+			<el-table-column label="SKU" width="180" fixed="left" prop="sku" sortable>
+				<template #default="{ row }"><SkuImageCell :row="row" /></template>
+			</el-table-column>
+			<el-table-column label="站点" width="120" prop="marketplace" sortable>
+				<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
+			</el-table-column>
 			<el-table-column prop="period" label="周期" width="110">
 				<template #default="{ row }">{{ formatDate(row.period) }}</template>
 			</el-table-column>
@@ -93,6 +97,8 @@ export default { name: "统一利润数据中心v2" };
 import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import profitV2Api from '@/api/amazon/profit/profitV2Api';
+import { formatSiteLabel } from '@/utils/index';
+import { enrichRowsWithImages } from '@/utils/strategyDisplay';
 
 const form = reactive({ sku: '', marketplace: '', periodRange: [] });
 const rows = ref([]);
@@ -158,6 +164,8 @@ function loadData() {
 	};
 	profitV2Api.query(params).then(res => {
 		rows.value = res.data || [];
+		// 全站默认规则：SKU 左侧图片（缺失只留占位，不补造）
+		if (rows.value.length) enrichRowsWithImages(rows.value);
 		// 默认选中最新版本（字典序最大，如 v2.0.0-p0-recalc > v2.0.0-p0-backfill）
 		const all = versions.value;
 		if (all.length && (!selectedVersion.value || !all.includes(selectedVersion.value))) {

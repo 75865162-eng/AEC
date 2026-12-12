@@ -6,7 +6,7 @@
 				<el-descriptions-item label="平台SKU">{{ data.sku }}</el-descriptions-item>
 				<el-descriptions-item label="ASIN">{{ data.asin }}</el-descriptions-item>
 				<el-descriptions-item label="产品名称">{{ data.pname || '-' }}</el-descriptions-item>
-				<el-descriptions-item label="站点">{{ data.marketplaceid || '-' }}</el-descriptions-item>
+				<el-descriptions-item label="站点">{{ formatSiteLabel(data) }}</el-descriptions-item>
 				<el-descriptions-item label="负责人">{{ data.owner || '-' }}</el-descriptions-item>
 				<el-descriptions-item label="产品状态">{{ data.productStatus || '-' }}</el-descriptions-item>
 				<el-descriptions-item label="数据充足">{{ data.dataEnough ? '是' : '否(新品/销量不足)' }}</el-descriptions-item>
