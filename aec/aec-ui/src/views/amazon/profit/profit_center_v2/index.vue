@@ -26,7 +26,7 @@
 
 		<div class="stat-bar">
 			<span>共 <b>{{ total }}</b> 条<span v-if="selectedVersion">（版本 {{ selectedVersion }}）</span></span>
-			<span class="tip">口径：毛利润与毛利率同一次计算产出；数据不完整以黄色标注，"--"表示收入为0不计算。多版本并存时默认展示最新版本，可切换版本对比。</span>
+			<span class="tip">口径：毛利润与毛利率同源；任一成本缺失则毛利为 NEEDS_DATA（显示"--"，不按0估算），缺失项见黄色标注与悬停提示；收入为0时毛利率亦为"--"。多版本并存默认展示最新版本，可切换版本对比（v2.0.0-p0-needsdata 为新口径）。</span>
 			<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
 		</div>
 

@@ -24,7 +24,9 @@ import java.util.List;
  * <ul>
  *   <li>毛利润与毛利率一次计算同时产出，二者同源，杜绝"毛利润0/毛利率68%"双链路问题。</li>
  *   <li>销售收入 &lt;= 0 时，毛利率返回 null（展示层显示 --），不返回 0% 或 Infinity。</li>
- *   <li>缺失成本项保持 null，不补零；用 missingItems + dataCompleteness 标注，estimated=true。</li>
+ *   <li><b>NEEDS_DATA 口径（用户2026-12-12确认）：任一必需成本项缺失时，毛利润与毛利率本身返回 null</b>（展示层显示 --/NEEDS_DATA），
+ *       绝不把缺失成本按 0 代入算出看似完整的毛利率——"缺失成本不能按零视为完整利润"。
+ *       缺失项仍记入 missingItems，dataCompleteness 照常量化，estimated=true。</li>
  *   <li>金额保留原始精度，内部不做截断；毛利率按 8 位小数计算，展示精度由展示层控制。</li>
  * </ul>
  *
@@ -33,8 +35,8 @@ import java.util.List;
 @Component
 public class UniformProfitEngine {
 
-    /** 引擎版本，写入结果用于追溯 */
-    public static final String CALC_VERSION = "v2.0.0-p0";
+    /** 引擎版本，写入结果用于追溯（v2 NEEDS_DATA 口径：成本缺失则毛利为 null） */
+    public static final String CALC_VERSION = "v2.0.0-p0-needsdata";
 
     private static final BigDecimal ZERO = BigDecimal.ZERO;
     private static final BigDecimal HUNDRED = new BigDecimal("100");
@@ -42,8 +44,10 @@ public class UniformProfitEngine {
     /**
      * 执行统一利润计算，就地填充 grossProfit / grossMargin / completeness / missingItems / estimated。
      *
-     * <p>约定：收入项 null 视为"无该笔收入"按 0 计；成本/费用项 null 视为"未采集"，
-     * 不补零，记入 missingItems，并以 0 参与"估算毛利润"的计算，同时 estimated=true 提示下游不可当完整值使用。</p>
+     * <p>约定（NEEDS_DATA 口径）：收入项 null 视为"无该笔收入"按 0 计；成本/费用项 null 视为"未采集"。
+     * <b>任一必需成本项缺失时，毛利润与毛利率直接返回 null（NEEDS_DATA），不再用 0 代入估算</b>，
+     * 缺失项记入 missingItems，dataCompleteness 照常量化，estimated=true 供下游识别。
+     * 仅在全部成本项均已采集、且销售收入 &gt; 0 时，才产出确定性的毛利润/毛利率。</p>
      *
      * @param r 输入：收入项 + 扣减项；输出：毛利润/毛利率等（同一实例返回）
      * @return 同一个 result 实例
@@ -58,12 +62,14 @@ public class UniformProfitEngine {
                 .add(nz(r.getSalesAdjust()))
                 .add(nz(r.getOtherIncome()));
 
-        // 2) 成本侧：逐项判断。已采集(非null)计入扣减；未采集(null)记缺失，按 0 参与估算。
+        // 2) 成本侧：逐项判断。已采集(非null)计入扣减；未采集(null)记入 missingItems。
+        //    NEEDS_DATA 口径：缺失项不再以 0 参与估算毛利，而是令毛利整体置为 null。
         List<String> missing = new ArrayList<>();
         int collected = 0;
 
-        BigDecimal platformFee = nz(r.getPlatformFee());   // 平台交易费：已确认落库，null 按 0
-        BigDecimal refundFee = nz(r.getRefundFee());       // 退款：已确认落库，null 按 0
+        // 平台交易费、退款按既有口径：已确认落库，null 视作无该笔费用按 0 计（非"未采集成本项"）
+        BigDecimal platformFee = nz(r.getPlatformFee());
+        BigDecimal refundFee = nz(r.getRefundFee());
 
         BigDecimal adFee = collect(r.getAdFee(), ProfitEngineResult.ITEM_AD_FEE, missing);
         if (r.getAdFee() != null) collected++;
@@ -76,9 +82,26 @@ public class UniformProfitEngine {
         BigDecimal customFee = collect(r.getCustomFee(), ProfitEngineResult.ITEM_FINANCE_FEE, missing);
         if (r.getCustomFee() != null) collected++;
 
-        // 3) 毛利润 = 收入 - 各扣减项
+        // 5) 数据完整率 = 已采集成本项 / 应采集成本项（无论毛利是否 NEEDS_DATA 都照常量化）
+        BigDecimal completeness = new BigDecimal(collected)
+                .multiply(HUNDRED)
+                .divide(new BigDecimal(ProfitEngineResult.REQUIRED_COST_ITEM_COUNT), 2, RoundingMode.HALF_UP);
+        r.setDataCompleteness(completeness);
+        r.setMissingItems(missing);
+        r.setEstimated(!missing.isEmpty());
+
+        // 3) NEEDS_DATA 口径：任一必需成本项缺失 → 毛利/毛利率本身为 null，不用 0 代入估算。
+        //    缺失成本按零算出的"完整毛利率"会误导经营决策，必须拒绝产出。
+        if (!missing.isEmpty()) {
+            r.setGrossProfit(null);
+            r.setGrossMargin(null);
+            r.setCalcVersion(CALC_VERSION);
+            return r;
+        }
+
+        // 全部成本项齐备，才计算确定性毛利 = 收入 - 各扣减项
         BigDecimal totalCost = platformFee.add(refundFee)
-                .add(adFee).add(storageFee).add(purchaseCost).add(inboundCost).add(customFee);
+                .add(adFee).add(storageFee).add(purchaseCost).add(inboundCost).add(nz(customFee));
         BigDecimal grossProfit = income.subtract(totalCost);
         r.setGrossProfit(grossProfit);
 
@@ -91,21 +114,13 @@ public class UniformProfitEngine {
                     .divide(salesIncome, 8, RoundingMode.HALF_UP));
         }
 
-        // 5) 数据完整率 = 已采集成本项 / 应采集成本项
-        BigDecimal completeness = new BigDecimal(collected)
-                .multiply(HUNDRED)
-                .divide(new BigDecimal(ProfitEngineResult.REQUIRED_COST_ITEM_COUNT), 2, RoundingMode.HALF_UP);
-        r.setDataCompleteness(completeness);
-        r.setMissingItems(missing);
-        r.setEstimated(!missing.isEmpty());
-
         // 6) 版本追溯
         r.setCalcVersion(CALC_VERSION);
 
         return r;
     }
 
-    /** 未采集(null)记入 missing 并返回 0 参与估算；已采集原样返回 */
+    /** 未采集(null)记入 missing 并返回 0（该返回值在缺失路径不会被用于产出毛利）；已采集原样返回 */
     private BigDecimal collect(BigDecimal v, String itemName, List<String> missing) {
         if (v == null) {
             missing.add(itemName);
