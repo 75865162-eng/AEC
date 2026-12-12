@@ -25,7 +25,11 @@ import java.math.RoundingMode;
 @Component
 public class ReplenishScenarioEngine {
 
-    public static final String CALC_VERSION = "v1.0.0-p3-scenario";
+    /**
+     * 引擎版本。v1.1.0 起 60/90 天场景预测沿用 30 天值、不做 ×2/×3 线性放大
+     * （任务书 D6/3.6 冻结口径，2026-12-12）；跨月需求以 simulationDays(90~180) 逐日模拟为准。
+     */
+    public static final String CALC_VERSION = "v1.1.0-p3-scenario";
 
     public static final String S_CONSERVATIVE = "CONSERVATIVE";
     public static final String S_BASE = "BASE";
@@ -81,8 +85,10 @@ public class ReplenishScenarioEngine {
         s.setNaturalForecast30(naturalAdj);
         s.setAdIncremental30(adAdj.setScale(2, RoundingMode.HALF_UP));
         s.setForecast30(total30);
-        s.setForecast60(total30.multiply(BigDecimal.valueOf(2)).setScale(2, RoundingMode.HALF_UP));
-        s.setForecast90(total30.multiply(BigDecimal.valueOf(3)).setScale(2, RoundingMode.HALF_UP));
+        // 【D6/3.6 冻结口径 2026-12-12】60/90 天场景预测沿用 30 天值，不再 ×2/×3 放大。
+        // 逐日库存模拟(90~180天)由 InventorySimulationEngine 以 forecast30 日均基准独立驱动，不依赖本字段。
+        s.setForecast60(total30);
+        s.setForecast90(total30);
         s.setDataEnough(!restricted);
 
         if (restricted) {

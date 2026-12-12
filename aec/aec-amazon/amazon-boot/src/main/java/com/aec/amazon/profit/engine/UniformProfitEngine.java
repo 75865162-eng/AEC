@@ -28,6 +28,8 @@ import java.util.List;
  *       绝不把缺失成本按 0 代入算出看似完整的毛利率——"缺失成本不能按零视为完整利润"。
  *       缺失项仍记入 missingItems，dataCompleteness 照常量化，estimated=true。</li>
  *   <li>金额保留原始精度，内部不做截断；毛利率按 8 位小数计算，展示精度由展示层控制。</li>
+ *   <li><b>四态统一（任务书 3.2）：dataStatus 取值 COMPLETE / NEEDS_DATA / NOT_APPLICABLE / INVALID</b>，
+ *       区分"真实为0、缺少数据、分母为0、计算错误"，供 API/前端/导出单一入口判定，禁止 NULL 自动转 0。</li>
  * </ul>
  *
  * <p>【P0-3 收敛声明 2026-12-12】本引擎是系统内"已实现毛利(ACTUAL)"的<b>唯一权威口径</b>。
@@ -65,6 +67,7 @@ public class UniformProfitEngine {
         if (r == null) {
             return null;
         }
+        r.setDataStatus(null); // 先清空，四态在计算路径各分支显式赋值
 
         // 1) 收入侧：缺失按 0（收入侧数据审计已确认完整，null 表示无该笔收入）
         BigDecimal income = nz(r.getSalesIncome())
@@ -105,6 +108,7 @@ public class UniformProfitEngine {
             r.setGrossProfit(null);
             r.setGrossMargin(null);
             r.setCalcVersion(CALC_VERSION);
+            r.setDataStatus(ProfitEngineResult.STATUS_NEEDS_DATA);
             return r;
         }
 
@@ -117,10 +121,13 @@ public class UniformProfitEngine {
         // 4) 毛利率 = 毛利润 / 销售收入 × 100；销售收入 <= 0 时为 null（展示 --）
         BigDecimal salesIncome = nz(r.getSalesIncome());
         if (salesIncome.compareTo(ZERO) <= 0) {
+            // 成本齐备但收入<=0：毛利率不适用（NOT_APPLICABLE），毛利本身按公式仍算出
             r.setGrossMargin(null);
+            r.setDataStatus(ProfitEngineResult.STATUS_NOT_APPLICABLE);
         } else {
             r.setGrossMargin(grossProfit.multiply(HUNDRED)
                     .divide(salesIncome, 8, RoundingMode.HALF_UP));
+            r.setDataStatus(ProfitEngineResult.STATUS_COMPLETE);
         }
 
         // 6) 版本追溯

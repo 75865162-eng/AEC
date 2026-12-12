@@ -26,7 +26,7 @@
 
 		<div class="stat-bar">
 			<span>共 <b>{{ total }}</b> 条<span v-if="selectedVersion">（版本 {{ selectedVersion }}）</span></span>
-			<span class="tip">口径：毛利润与毛利率同源；任一成本缺失则毛利为 NEEDS_DATA（显示"--"，不按0估算），缺失项见黄色标注与悬停提示；收入为0时毛利率亦为"--"。默认仅展示可信口径（v2.0.0-p0-needsdata，成本缺失返回 NEEDS_DATA）；历史 v2.0.0-p0-backfill 版本因缺成本按0估算产出虚假毛利，已从查询结果隔离，不用于经营决策。</span>
+			<span class="tip">口径：毛利润与毛利率同源；任一成本缺失则毛利为 NEEDS_DATA（显示"--"，不按0估算），缺失项见黄色标注与悬停提示；收入为0时毛利率亦为"--"。默认仅展示可信口径（v2.0.0-p0-needsdata，成本缺失返回 NEEDS_DATA）；历史 v2.0.0-p0-backfill、v2.0.0-p0-recalc 版本因缺采购成本/头程/广告费用却按0估算产出虚假毛利，已从查询结果隔离，不用于经营决策。</span>
 			<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
 		</div>
 

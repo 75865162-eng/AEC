@@ -43,6 +43,7 @@ public class UniformProfitEngineNeedsDataTest {
         assertTrue(r.getMissingItems().isEmpty());
         assertFalse(r.isEstimated());
         assertEquals(UniformProfitEngine.CALC_VERSION, r.getCalcVersion());
+        assertEquals(ProfitEngineResult.STATUS_COMPLETE, r.getDataStatus());
     }
 
     @Test
@@ -57,6 +58,7 @@ public class UniformProfitEngineNeedsDataTest {
         assertTrue(r.getMissingItems().contains(ProfitEngineResult.ITEM_PURCHASE_COST));
         // 完整率 = 4/5 = 80
         assertEquals(0, new BigDecimal("80.00").compareTo(r.getDataCompleteness()));
+        assertEquals(ProfitEngineResult.STATUS_NEEDS_DATA, r.getDataStatus());
     }
 
     @Test
@@ -78,6 +80,12 @@ public class UniformProfitEngineNeedsDataTest {
         engine.calculate(r);
         // 成本齐备但收入为0：毛利率 null（展示 --），毛利本身仍按公式算出（可能为负）
         assertNull(r.getGrossMargin());
+        assertEquals(ProfitEngineResult.STATUS_NOT_APPLICABLE, r.getDataStatus());
+    }
+
+    @Test
+    public void nullInput_returnsNull_noStatus() {
+        assertNull(engine.calculate(null), "null 输入应安全返回 null（INVALID 语境，由调用方标注）");
     }
 
     @Test

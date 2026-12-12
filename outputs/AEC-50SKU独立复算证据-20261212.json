@@ -1,0 +1,688 @@
+{
+  "meta": {
+    "脚本": "recalc_final_50sku.py",
+    "纪律": "独立复算不调用被测引擎",
+    "口径": "D1 缺必需成本→NEEDS_DATA不补零",
+    "样本数": 50,
+    "数据源": "生产 db_amazon t_profit_result_v2 真实数据"
+  },
+  "summary": {
+    "D1违规": 50,
+    "正确NEEDS_DATA": 0,
+    "成本齐全": 0
+  },
+  "detail": [
+    {
+      "sku": "03-D3IL-3T0P",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "123.42000000",
+      "库毛利率": "45.24193548",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "08-UIWH-TGL0",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "-594.14000000",
+      "库毛利率": "-198.21184320",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "0M-WH51-2QYA",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "8.76000000",
+      "库毛利率": "48.72080089",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "0M-WH51-2QYA",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "49.30000000",
+      "库毛利率": "36.55913978",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "16-WLBG-B8HK",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "115.75000000",
+      "库毛利率": "58.47731636",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "1U-0DPF-HD9X",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "7.68000000",
+      "库毛利率": "51.23415610",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "1U-0DPF-HD9X",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "114.66000000",
+      "库毛利率": "40.25841789",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "28-TENL-MRI6",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "317.04000000",
+      "库毛利率": "62.66975034",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "2S-6QBX-IKWZ",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "13.91000000",
+      "库毛利率": "49.71408149",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "3I-088V-7QM7",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "10.66000000",
+      "库毛利率": "20.07532957",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "3I-088V-7QM7",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "14.82000000",
+      "库毛利率": "27.90960452",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "3I-088V-7QM7",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "257.21000000",
+      "库毛利率": "29.90744401",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "47-CAZS-PSMR",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "173.61000000",
+      "库毛利率": "55.66742553",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "47-CAZS-PSMR",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "13.80000000",
+      "库毛利率": "57.52396832",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "47-CAZS-PSMR",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "9.68000000",
+      "库毛利率": "15.75008135",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "4E-GVCI-UQOG",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "43.38000000",
+      "库毛利率": "21.69867947",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "4R-5K3D-IW76",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "-0.96000000",
+      "库毛利率": "-1.00618384",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "4R-5K3D-IW76",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "5.43000000",
+      "库毛利率": "10.67846608",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "4R-5K3D-IW76",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "-356.28000000",
+      "库毛利率": "-99.02167871",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "4R-5K3D-IW76",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "3.57000000",
+      "库毛利率": "21.06194690",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "4R-5K3D-IW76",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "7.23000000",
+      "库毛利率": "53.04475422",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "5O-10T5-VG3E",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "104.67000000",
+      "库毛利率": "35.21870794",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "5O-10T5-VG3E",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "9.46000000",
+      "库毛利率": "23.24324324",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "5O-10T5-VG3E",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "5.36000000",
+      "库毛利率": "53.65365365",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "5O-10T5-VG3E",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "182.01000000",
+      "库毛利率": "41.40731641",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "5S-1K52-PBMQ",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "48.34000000",
+      "库毛利率": "64.47912498",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "6M-9QM1-WCR7",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "15.87000000",
+      "库毛利率": "61.06194690",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "6P3-CGA-RTP",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "116.32000000",
+      "库毛利率": "11.27601617",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "6P3-CGA-RTP",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "-6.82000000",
+      "库毛利率": "-28.42851188",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "77-7R4M-PVC0",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "55.14000000",
+      "库毛利率": "57.46144227",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "77-7R4M-PVC0",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "386.80000000",
+      "库毛利率": "48.85874165",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "78-L2WR-YZX7",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "10.64000000",
+      "库毛利率": "53.25325325",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "78-L2WR-YZX7",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "5.32000000",
+      "库毛利率": "53.25325325",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "7C-9OM5-J5DD",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "50.69000000",
+      "库毛利率": "48.77790608",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "7C-9OM5-J5DD",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "769.49000000",
+      "库毛利率": "42.14836197",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "7W-V0ZN-G2LT",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "670.79000000",
+      "库毛利率": "36.11115597",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "7W-V0ZN-G2LT",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "65.16000000",
+      "库毛利率": "50.16166282",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "8F-OQ93-DGB8",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "11.70000000",
+      "库毛利率": "45.03464203",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "8F-OQ93-DGB8",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "845.55000000",
+      "库毛利率": "24.93960872",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "8F-OQ93-DGB8",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "4.53000000",
+      "库毛利率": "23.75458836",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "8F-OQ93-DGB8",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "172.49000000",
+      "库毛利率": "27.35157935",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "8X-3Z27-8K25",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "16.02000000",
+      "库毛利率": "64.10564226",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "8X-3Z27-8K25",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "75.53000000",
+      "库毛利率": "43.17727091",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "98-JIOP-LON5",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "44.46000000",
+      "库毛利率": "64.30431010",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "9P-SRI9-DVW0",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "18.50000000",
+      "库毛利率": "34.91883730",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "9P-SRI9-DVW0",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "96.71000000",
+      "库毛利率": "39.98098309",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "9Y-9RFE-OGAM",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "58.10000000",
+      "库毛利率": "66.03773585",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "A1-9YS9-9W2Y",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "12.25000000",
+      "库毛利率": "47.15165512",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "AD-RH5N-M4FS",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "25.10000000",
+      "库毛利率": "47.36742782",
+      "完整率": "40.00",
+      "判定": "D1违规:缺成本却有毛利"
+    },
+    {
+      "sku": "AD-RH5N-M4FS",
+      "calc_version": "v2.0.0-p0-recalc",
+      "缺失必需成本": [
+        "ad_fee",
+        "purchase_cost",
+        "inbound_cost",
+        "custom_fee"
+      ],
+      "库毛利": "44.39000000",
+      "库毛利率": "61.66990831",
+      "完整率": "20.00",
+      "判定": "D1违规:缺成本却有毛利"
+    }
+  ]
+}

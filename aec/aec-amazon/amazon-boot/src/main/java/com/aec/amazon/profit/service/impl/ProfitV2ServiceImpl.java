@@ -46,8 +46,18 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
 
     private static final BigDecimal ZERO = BigDecimal.ZERO;
 
-    /** 已被判定为虚假的历史口径：缺采购成本/广告费/头程/财务费用时按 0 计入，产出 42%~64% 假毛利。 */
-    private static final String UNTRUSTED_CALC_VERSION = "v2.0.0-p0-backfill";
+    /**
+     * 已被判定为虚假的历史口径集合：缺采购成本/广告费/头程/财务费用时按 0 计入，产出 42%~64% 假毛利。
+     *
+     * <p>2026-12-12 终极上线核查新增 recalc：生产实测 279 行 recalc 中采购成本/头程/财务费用全为 NULL、
+     * missing_items 明确标注 4 项缺失，却仍有 241 行产出毛利（采样 64.11%），系独立复算证实的虚假 ACTUAL 利润，
+     * 与 backfill 同质。needsdata 版本已覆盖同样 279 个 SKU 且全部正确返回 NULL（NEEDS_DATA），故两版均不采信。
+     * 显式指定版本时仍尊重调用方（供溯源/对比），仅在默认查询时排除。</p>
+     */
+    private static final java.util.Set<String> UNTRUSTED_CALC_VERSIONS = java.util.Collections.unmodifiableSet(
+            new java.util.HashSet<>(java.util.Arrays.asList(
+                    "v2.0.0-p0-backfill",
+                    "v2.0.0-p0-recalc")));
 
     @Override
     public List<ProfitResultV2> query(String sku, String marketplace, String periodStart, String periodEnd,
@@ -57,11 +67,14 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
         qw.eq(marketplace != null && !marketplace.isEmpty(), ProfitResultV2::getMarketplace, marketplace);
         qw.ge(periodStart != null && !periodStart.isEmpty(), ProfitResultV2::getPeriod, periodStart);
         qw.le(periodEnd != null && !periodEnd.isEmpty(), ProfitResultV2::getPeriod, periodEnd);
-        // 【P0-1】显式指定版本时尊重调用方（含显式查看 backfill 做对比）；未指定时默认排除虚假 backfill 版本。
+        // 【P0-1】显式指定版本时尊重调用方（含显式查看假版本做溯源对比）；
+        // 未指定时默认排除全部已判定虚假的版本（backfill + recalc，缺成本按0算的假毛利）。
         if (calcVersion != null && !calcVersion.isEmpty()) {
             qw.eq(ProfitResultV2::getCalcVersion, calcVersion);
         } else {
-            qw.ne(ProfitResultV2::getCalcVersion, UNTRUSTED_CALC_VERSION);
+            for (String untrusted : UNTRUSTED_CALC_VERSIONS) {
+                qw.ne(ProfitResultV2::getCalcVersion, untrusted);
+            }
         }
         qw.orderByDesc(ProfitResultV2::getPeriod);
         qw.orderByDesc(ProfitResultV2::getCalcVersion);

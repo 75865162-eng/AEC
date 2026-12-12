@@ -67,6 +67,18 @@ public class ProfitEngineResult {
     /** 毛利润是否为估算（存在缺失成本项） */
     private boolean estimated;
 
+    /**
+     * 数据完整性状态（任务书 3.2 四态统一机制，派生字段，不改表结构）：
+     * <ul>
+     *   <li>COMPLETE：全部必需成本齐备且销售收入&gt;0，产出确定性毛利润；</li>
+     *   <li>NEEDS_DATA：任一必需成本项未采集，毛利/毛利率置 null（不补零）；</li>
+     *   <li>NOT_APPLICABLE：成本齐备但销售收入&lt;=0，毛利率不适用（展示 --）；</li>
+     *   <li>INVALID：引擎输入对象为 null 等无法计算情形。</li>
+     * </ul>
+     * 与既有 estimated / missingItems / dataCompleteness 语义一致，仅提供单一枚举入口供 API/前端/导出统一判定。
+     */
+    private String dataStatus;
+
     /** 数据完整率 0-100：已采集成本项 / 应采集成本项 */
     private BigDecimal dataCompleteness;
 
@@ -89,4 +101,10 @@ public class ProfitEngineResult {
 
     /** 应采集的成本项总数（用于完整率分母） */
     public static final int REQUIRED_COST_ITEM_COUNT = 5;
+
+    // ===== 数据完整性四态常量（任务书 3.2）=====
+    public static final String STATUS_COMPLETE = "COMPLETE";
+    public static final String STATUS_NEEDS_DATA = "NEEDS_DATA";
+    public static final String STATUS_NOT_APPLICABLE = "NOT_APPLICABLE";
+    public static final String STATUS_INVALID = "INVALID";
 }

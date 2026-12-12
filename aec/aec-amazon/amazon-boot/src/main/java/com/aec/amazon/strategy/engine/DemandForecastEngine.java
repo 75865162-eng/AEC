@@ -26,7 +26,11 @@ import java.math.RoundingMode;
 @Component
 public class DemandForecastEngine {
 
-    public static final String CALC_VERSION = "v1.0.0-p1-forecast";
+    /**
+     * 引擎版本。v1.1.0 起 forecast60/90 口径统一为"沿用 forecast30、不线性放大"
+     * （任务书 D6/3.6 冻结口径，2026-12-12）。v1.0.0 为旧版按月×2/×3外推，仅历史数据保留。
+     */
+    public static final String CALC_VERSION = "v1.1.0-p1-forecast";
 
     public static final String MODE_BASE_MONTH = "BASE_MONTH";
     public static final String MODE_YEAR_NORMALIZED = "YEAR_NORMALIZED";
@@ -114,12 +118,14 @@ public class DemandForecastEngine {
         if (ad.compareTo(BigDecimal.ZERO) < 0) ad = BigDecimal.ZERO;
         f.setAdIncremental(ad.setScale(2, RoundingMode.HALF_UP));
 
-        f.setForecast30(natural.add(ad).setScale(2, RoundingMode.HALF_UP));
-        // 60/90 天：按月线性外推，再用趋势微调；低基数不外推放大
-        BigDecimal months2 = lowBase ? BigDecimal.ONE : BigDecimal.valueOf(2);
-        BigDecimal months3 = lowBase ? BigDecimal.ONE : BigDecimal.valueOf(3);
-        f.setForecast60(natural.multiply(months2).add(ad.multiply(months2)).setScale(2, RoundingMode.HALF_UP));
-        f.setForecast90(natural.multiply(months3).add(ad.multiply(months3)).setScale(2, RoundingMode.HALF_UP));
+        BigDecimal forecast30 = natural.add(ad).setScale(2, RoundingMode.HALF_UP);
+        f.setForecast30(forecast30);
+        // 【D6/3.6 冻结口径 2026-12-12】forecast60/90 沿用 forecast30，不做 ×2/×3 线性放大。
+        // 旧版(v1.0.0)的 ×2/×3 会把短窗口需求误当作已核算的 60/90 天真实需求，误导补货决策；
+        // 真正的 60/90/180 天跨度由 P3 InventorySimulationEngine 的 simulationDays(90~180) 独立逐日模拟驱动，
+        // 与本字段无关（全仓确认 forecast60/90 无下游 get 消费者）。因此此处只保留同值，口径诚实。
+        f.setForecast60(forecast30);
+        f.setForecast90(forecast30);
 
         // ---- 置信度三级 ----
         f.setConfidence(confidence(f, lowBase, targetW == null));
