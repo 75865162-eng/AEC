@@ -225,15 +225,17 @@
 			notes=IF(#{notes} IS NOT NULL, #{notes}, notes), updated_at=CURRENT_TIMESTAMP
 	</insert>
 
-	<!-- 展示字段补齐：按 sku+marketplaceid 取商品主档图片（原始文件id，Service 层转URL）；与P1数据key一致，不参与计算/落库 -->
+	<!-- 展示字段补齐：按 sku+marketplaceid 取商品主档图片（JOIN t_picture 取 location/url，Service 层转可访问URL）；与P1数据key一致，不参与计算/落库 -->
 	<select id="selectProductImages" resultType="java.util.HashMap">
-		SELECT sku, marketplaceid, MIN(image) AS image
-		FROM t_product_info
-		WHERE sku IS NOT NULL AND sku &lt;&gt; ''
-		  AND image IS NOT NULL AND image &gt; 0
-		  AND sku IN
+		SELECT i.sku, i.marketplaceid, MIN(IFNULL(p.location, p.url)) AS image
+		FROM t_product_info i
+		LEFT JOIN t_picture p ON p.id = i.image
+		WHERE i.sku IS NOT NULL AND i.sku &lt;&gt; ''
+		  AND i.image IS NOT NULL AND i.image &gt; 0
+		  AND (p.location IS NOT NULL OR p.url IS NOT NULL)
+		  AND i.sku IN
 		  <foreach collection="skus" item="s" open="(" separator="," close=")">#{s}</foreach>
-		GROUP BY sku, marketplaceid
+		GROUP BY i.sku, i.marketplaceid
 	</select>
 
 	<!-- 展示字段补齐：按 groupid 取店铺名（t_amazon_group.name，如 Aecob）；不参与计算/落库 -->
