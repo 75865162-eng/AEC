@@ -96,7 +96,15 @@ const filteredRows = computed(() => selectedVersion.value
 	: rows.value);
 
 function formatDate(v) {
-	if (!v) return '--';
+	if (v === null || v === undefined || v === '') return '--';
+	// period 兼容三种形态：毫秒时间戳(13位)/秒时间戳(10位)/日期字符串
+	// 后端返回毫秒时间戳(如 1796054400000 = 北京时间 2026-12-01)，按 UTC+8 归一到自然日
+	if (typeof v === 'number' || /^\d{10,13}$/.test(String(v))) {
+		let n = Number(v);
+		if (String(n).length <= 10) n = n * 1000; // 秒 -> 毫秒
+		const d = new Date(n + 8 * 60 * 60 * 1000);
+		return Number.isNaN(d.getTime()) ? '--' : d.toISOString().substring(0, 10);
+	}
 	return String(v).substring(0, 10);
 }
 function money(v) {
