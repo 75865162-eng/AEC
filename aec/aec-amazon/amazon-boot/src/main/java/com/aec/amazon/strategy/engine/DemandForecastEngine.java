@@ -131,13 +131,13 @@ public class DemandForecastEngine {
         return f;
     }
 
-    /** 基准需求：优先近30天；若近7天/15天有值，用加权降噪(7:15:30 = 2:3:5 归一到日) */
+    /** 基准需求：优先近30天；若近7天/15天有值，用加权降噪(7:15:30 = 0.3:0.3:0.4 归一到日，D10 冻结口径) */
     private BigDecimal normalizeBase(ProductDemandForecast f, BigDecimal dailyFrom30) {
         Integer s7 = f.getSalesSeven(), s15 = f.getSalesFifteen();
         if (s7 != null && s15 != null && s7 >= 0 && s15 >= 0) {
             BigDecimal d7 = BigDecimal.valueOf(s7).divide(BigDecimal.valueOf(7), 4, RoundingMode.HALF_UP);
             BigDecimal d15 = BigDecimal.valueOf(s15).divide(BigDecimal.valueOf(15), 4, RoundingMode.HALF_UP);
-            // 加权：近期 7 天权重略高
+            // 加权降噪：7日日均×0.3 + 15日日均×0.3 + 30日日均×0.4（D10 冻结，代码与注释一致）
             BigDecimal daily = d7.multiply(new BigDecimal("0.3"))
                     .add(d15.multiply(new BigDecimal("0.3")))
                     .add(dailyFrom30.multiply(new BigDecimal("0.4")));
