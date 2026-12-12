@@ -20,6 +20,28 @@ result() { # 项 状态 详情
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$BASE/" 2>/dev/null || echo 000)
 [ "$code" = "200" ] && result "web" PASS "HTTP $code" || result "web" FAIL "HTTP $code"
 
+# 1b) 【P0-2/P1-1 整改 2026-12-12】部署版本对齐校验：
+#     manifest.commit 必须与 current 实际运行的 release.commit 一致，杜绝"部署报成功但运行旧版本"；
+#     同时校验 manifest.frontend_version 与 html/version.json 一致，修复前端 version.json 三方错位导致追溯失效。
+_CUR="${ACCEPT_ROOT:-/opt/aec}/current"
+if [ -f "$_CUR/manifest.json" ] && [ -f "$_CUR/release.json" ]; then
+  _MC=$(python3.11 -c "import json;print(json.load(open('$_CUR/manifest.json')).get('commit',''))" 2>/dev/null || echo '')
+  _RC=$(python3.11 -c "import json;print(json.load(open('$_CUR/release.json')).get('commit',''))" 2>/dev/null || echo '')
+  _MFV=$(python3.11 -c "import json;print(json.load(open('$_CUR/manifest.json')).get('frontend_version',''))" 2>/dev/null || echo '')
+  _HV=$(python3.11 -c "import json;print(json.load(open('$_CUR/html/version.json')).get('version',''))" 2>/dev/null || echo '')
+  if [ -n "$_MC" ] && [ "$_MC" = "$_RC" ]; then
+    if [ -n "$_MFV" ] && [ -n "$_HV" ] && [ "$_MFV" = "$_HV" ]; then
+      result "version_align" PASS "commit=${_MC:0:12}，前端版本 manifest/html 一致(${_HV:0:16})"
+    else
+      result "version_align" FAIL "前端版本错位：manifest=$_MFV / html=$_HV（发布包可追溯性受损）"
+    fi
+  else
+    result "version_align" FAIL "运行 commit 不一致：manifest=${_MC:0:12} / release=${_RC:0:12}"
+  fi
+else
+  result "version_align" SKIP "manifest/release 文件缺失（非标准发布包部署）"
+fi
+
 # 2) 核心 API（登录 + 菜单路由）——本项目认证用 data.session 作为 jsessionid 请求头。
 # 注意：POST /admin/api/v1/menus 是「新增菜单」写接口，验收绝不能调用；只读路由用 GET /menus/route。
 # 登录凭证用环境变量注入：ACCEPT_ACCOUNT / ACCEPT_PASSWORD；默认取生产实际账号 1/1。

@@ -32,6 +32,21 @@ import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.util.*;
 
+/**
+ * 【口径边界声明 · P0-3 收敛 2026-12-12】
+ * 本类是「定价测算器」（ESTIMATED）：给定采购成本/尺寸/目标利润率，反推建议售价与预估利润，
+ * 服务于"定价计算器"页面。它不是「已实现毛利」的计算口径，不产出 ACTUAL 毛利，
+ * 因此不参与利润中心 v2 / 产品分析 / 结算报表等"实际毛利"展示。
+ * <p>「实际毛利(ACTUAL / NEEDS_DATA)」的唯一权威是 {@code UniformProfitEngine}，
+ * 由 {@code ProfitV2ServiceImpl} 调用并写入 t_profit_result_v2。两者业务域不同，不可互相替代：</p>
+ * <ul>
+ *   <li>本类：未来售价预估 → ESTIMATED，允许用目标利润率 margin 反推；</li>
+ *   <li>UniformProfitEngine：历史结算真实收支 → ACTUAL，成本缺失返回 NEEDS_DATA 不补零。</li>
+ * </ul>
+ * 保留本类即保留 ESTIMATED 能力，但任何"实际毛利"展示不得调用本类结果。
+ *
+ * @see com.aec.amazon.profit.engine.UniformProfitEngine
+ */
 @Service("profitService")  
 public class ProfitServiceImpl implements IProfitService{
 	@Resource

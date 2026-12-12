@@ -544,19 +544,16 @@ function getSummaries({ columns, data }) {
 	const sums = [];
 	const sum = {};
 	SUM_COLS.forEach(k => sum[k] = 0);
-	let marginSum = 0, marginCount = 0;
 	data.forEach(r => {
 		SUM_COLS.forEach(k => { const v = Number(r[k]); if (!isNaN(v)) sum[k] += v; });
-		// 毛利率为结算月度口径，缺 principal 分母，不能再用 7日销售额加权；对有值行取算术平均
-		const m = r.grossMargin;
-		if (m !== null && m !== undefined && m !== '' && !isNaN(Number(m))) { marginSum += Number(m); marginCount++; }
 	});
 	columns.forEach((col, idx) => {
 		const p = col.property;
 		if (idx === 0) { sums[idx] = '合计'; return; }
 		if (SUM_COLS.includes(p)) { sums[idx] = fmtNumRaw(sum[p]); return; }
-		// 率值按"先汇总分子分母再相除"整体重算
-		if (p === 'grossMargin') { sums[idx] = marginCount ? (marginSum / marginCount).toFixed(2) + '%' : '--'; return; }
+		// 【P1-4】毛利率为结算月度口径，前端无 Σ毛利/Σ销售收入 分母，无法按"先汇总分子分母再相除"给出可信合计率。
+		// 算术平均会让小销售额 SKU 与大销售额 SKU 等权、误导经营判断，故合计行统一显示 '--'（NEEDS_DATA）。
+		if (p === 'grossMargin') { sums[idx] = '--'; return; }
 		if (p === 'adAcos') { sums[idx] = sum.adSales ? (sum.adSpend / sum.adSales * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCtr') { sums[idx] = sum.adImpressions ? (sum.adClicks / sum.adImpressions * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCpc') { sums[idx] = sum.adClicks ? (sum.adSpend / sum.adClicks).toFixed(2) : '-'; return; }

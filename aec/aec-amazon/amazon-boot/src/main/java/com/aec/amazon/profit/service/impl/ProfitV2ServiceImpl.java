@@ -39,14 +39,25 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
 
     private static final BigDecimal ZERO = BigDecimal.ZERO;
 
+    /** 已被判定为虚假的历史口径：缺采购成本/广告费/头程/财务费用时按 0 计入，产出 42%~64% 假毛利。 */
+    private static final String UNTRUSTED_CALC_VERSION = "v2.0.0-p0-backfill";
+
     @Override
-    public List<ProfitResultV2> query(String sku, String marketplace, String periodStart, String periodEnd, Integer limit) {
+    public List<ProfitResultV2> query(String sku, String marketplace, String periodStart, String periodEnd,
+                                      String calcVersion, Integer limit) {
         LambdaQueryWrapper<ProfitResultV2> qw = new LambdaQueryWrapper<>();
         qw.eq(sku != null && !sku.isEmpty(), ProfitResultV2::getSku, sku);
         qw.eq(marketplace != null && !marketplace.isEmpty(), ProfitResultV2::getMarketplace, marketplace);
         qw.ge(periodStart != null && !periodStart.isEmpty(), ProfitResultV2::getPeriod, periodStart);
         qw.le(periodEnd != null && !periodEnd.isEmpty(), ProfitResultV2::getPeriod, periodEnd);
+        // 【P0-1】显式指定版本时尊重调用方（含显式查看 backfill 做对比）；未指定时默认排除虚假 backfill 版本。
+        if (calcVersion != null && !calcVersion.isEmpty()) {
+            qw.eq(ProfitResultV2::getCalcVersion, calcVersion);
+        } else {
+            qw.ne(ProfitResultV2::getCalcVersion, UNTRUSTED_CALC_VERSION);
+        }
         qw.orderByDesc(ProfitResultV2::getPeriod);
+        qw.orderByDesc(ProfitResultV2::getCalcVersion);
         if (limit != null && limit > 0) {
             qw.last("LIMIT " + limit);
         }

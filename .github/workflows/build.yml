@@ -143,8 +143,13 @@ jobs:
             || { echo "[ssh] 连接失败（30秒内）" >&2; exit 1; }
 
           # 2) 传发布包（含 SHA256 旁路校验文件）；服务器只接收，不编译。
+          # 【P1 运维整改 2026-12-12】incoming 目录创建纳入 sudo：12-03 曾因 PRODUCTION_SERVER_DIR
+          # 指向 ubuntu 无写权限路径导致 mkdir Permission denied。改用 sudo -n 建目录并赋权给 ubuntu，
+          # 保证后续 scp 可写；若 sudo 失败则显式退出，不假装成功。
           echo "[upload] 推送预构建发布包到 $ROOT_DIR"
-          timeout 30 ssh $SSHOPT ubuntu@"$HOST" "mkdir -p $ROOT_DIR/incoming"
+          timeout 30 ssh $SSHOPT ubuntu@"$HOST" \
+            "sudo -n mkdir -p '$ROOT_DIR/incoming' && sudo -n chown ubuntu:ubuntu '$ROOT_DIR/incoming'" \
+            || { echo "[upload] 无法创建/赋权 incoming 目录（sudo 权限？）" >&2; exit 1; }
           timeout 900 scp $SSHOPT "$TAR" "$TAR.sha256" ubuntu@"$HOST":"$ROOT_DIR/incoming/"
           REMOTE_TAR="$ROOT_DIR/incoming/$(basename "$TAR")"
 

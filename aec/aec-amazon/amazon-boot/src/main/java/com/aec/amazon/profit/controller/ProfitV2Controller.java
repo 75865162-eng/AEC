@@ -27,15 +27,16 @@ public class ProfitV2Controller {
     @Resource
     private IProfitV2Service profitV2Service;
 
-    @ApiOperation("查询统一利润结果v2")
+    @ApiOperation("查询统一利润结果v2（默认排除已判假的 backfill 版本）")
     @GetMapping("/query")
     public Result<List<ProfitResultV2>> query(
             @RequestParam(required = false) String sku,
             @RequestParam(required = false) String marketplace,
             @RequestParam(required = false) String periodStart,
             @RequestParam(required = false) String periodEnd,
+            @RequestParam(required = false) String calcVersion,
             @RequestParam(required = false, defaultValue = "200") Integer limit) {
-        return Result.success(profitV2Service.query(sku, marketplace, periodStart, periodEnd, limit));
+        return Result.success(profitV2Service.query(sku, marketplace, periodStart, periodEnd, calcVersion, limit));
     }
 
     @ApiOperation("从源表重算并写入v2（默认dryRun只算不写）")
