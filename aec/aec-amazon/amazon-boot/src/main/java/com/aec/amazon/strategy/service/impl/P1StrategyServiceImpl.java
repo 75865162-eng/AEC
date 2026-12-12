@@ -84,6 +84,10 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         if (valid == null) { r.put("ok", false); r.put("reason", "维度仅支持 A/B/C/D/F"); return r; }
         if (!valid.contains(code)) { r.put("ok", false); r.put("reason", "标签代码非法: " + code); return r; }
 
+        // 唯一键 uk_sku_market_dim 含 marketplaceid；MySQL 唯一键中 NULL 互不相等，
+        // 传 NULL 会导致 ON DUPLICATE KEY 失效、重复导入产生重复行。统一规范化为空串。
+        if (tag.getMarketplaceid() == null) tag.setMarketplaceid("");
+
         tag.setDimension(dim);
         tag.setTagCode(code);
         tag.setSource("MANUAL");
