@@ -13,6 +13,11 @@
 				<el-date-picker v-model="form.periodRange" type="daterange" value-format="YYYY-MM-DD"
 					range-separator="至" start-placeholder="开始" end-placeholder="结束" style="width:230px" />
 			</el-form-item>
+			<el-form-item label="计算版本">
+				<el-select v-model="selectedVersion" placeholder="全部版本" clearable style="width:190px">
+					<el-option v-for="v in versions" :key="v" :label="v" :value="v" />
+				</el-select>
+			</el-form-item>
 			<el-form-item>
 				<el-button type="primary" @click="loadData">查询</el-button>
 				<el-button @click="resetFilter">重置</el-button>
@@ -20,12 +25,12 @@
 		</el-form>
 
 		<div class="stat-bar">
-			<span>共 <b>{{ total }}</b> 条</span>
-			<span class="tip">口径：毛利润与毛利率同一次计算产出；数据不完整的行以黄色标注，毛利率 "--" 表示收入为0不参与计算。</span>
+			<span>共 <b>{{ total }}</b> 条<span v-if="selectedVersion">（版本 {{ selectedVersion }}）</span></span>
+			<span class="tip">口径：毛利润与毛利率同一次计算产出；数据不完整以黄色标注，"--"表示收入为0不计算。多版本并存时默认展示最新版本，可切换版本对比。</span>
 			<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
 		</div>
 
-		<el-table :data="rows" border stripe size="small" v-loading="loading" height="calc(100vh - 250px)">
+		<el-table :data="filteredRows" border stripe size="small" v-loading="loading" height="calc(100vh - 250px)">
 			<el-table-column prop="sku" label="SKU" width="140" fixed />
 			<el-table-column prop="marketplace" label="站点" width="120" />
 			<el-table-column prop="period" label="周期" width="110">
@@ -74,15 +79,21 @@
 export default { name: "统一利润数据中心v2" };
 </script>
 <script setup>
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import profitV2Api from '@/api/amazon/profit/profitV2Api';
 
 const form = reactive({ sku: '', marketplace: '', periodRange: [] });
 const rows = ref([]);
-const total = ref(0);
+const total = computed(() => filteredRows.value.length);
 const loading = ref(false);
 const marketplaces = ref(['Amazon.com', 'Amazon.ca', 'Amazon.com.mx']);
+// 多版本并存：按 calcVersion 分组，默认展示最新版本，可切换对比（不重复平铺）
+const selectedVersion = ref('');
+const versions = computed(() => Array.from(new Set(rows.value.map(r => r.calcVersion).filter(Boolean))).sort().reverse());
+const filteredRows = computed(() => selectedVersion.value
+	? rows.value.filter(r => r.calcVersion === selectedVersion.value)
+	: rows.value);
 
 function formatDate(v) {
 	if (!v) return '--';
@@ -111,11 +122,16 @@ function loadData() {
 		marketplace: form.marketplace || undefined,
 		periodStart: form.periodRange && form.periodRange[0] ? form.periodRange[0] : undefined,
 		periodEnd: form.periodRange && form.periodRange[1] ? form.periodRange[1] : undefined,
-		limit: 500
+		calcVersion: selectedVersion.value || undefined,
+		limit: 2000
 	};
 	profitV2Api.query(params).then(res => {
 		rows.value = res.data || [];
-		total.value = rows.value.length;
+		// 默认选中最新版本（字典序最大，如 v2.0.0-p0-recalc > v2.0.0-p0-backfill）
+		const all = versions.value;
+		if (all.length && (!selectedVersion.value || !all.includes(selectedVersion.value))) {
+			selectedVersion.value = all[0];
+		}
 	}).catch(e => {
 		ElMessage.error('查询失败：' + (e.message || '未知错误'));
 	}).finally(() => {
@@ -126,6 +142,7 @@ function resetFilter() {
 	form.sku = '';
 	form.marketplace = '';
 	form.periodRange = [];
+	selectedVersion.value = '';
 	loadData();
 }
 function dryRun() {
