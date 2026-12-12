@@ -47,6 +47,19 @@ public class ProfitV2Controller {
         return Result.success(profitV2Service.recalculate(dryRun, calcVersion));
     }
 
+    /**
+     * D7 影子定时任务专用端点：调度框架 SchedulerApiUtil 统一用 HTTP GET 调用任务 path，
+     * 而运维写库入口 recalculate 是 POST；为避免 GET 调用命中 405、也杜绝 GET 触发写库，
+     * 单独提供只读 GET 端点：强制 dryRun=true（不接受调用方覆盖），仅跑影子重算、不写业务库。
+     * 冻结口径 D7：影子模式只读取真实数据、记录结果与差异，不修改业务数据、不自动决策。
+     */
+    @ApiOperation("D7影子重算（强制dryRun只读，供调度框架GET调用，不写业务库）")
+    @GetMapping("/recalculate-shadow")
+    public Result<Map<String, Object>> recalculateShadow(
+            @RequestParam(required = false) String calcVersion) {
+        return Result.success(profitV2Service.recalculate(true, calcVersion));
+    }
+
     @ApiOperation("合计毛利率（D2+D3，按站点+币种加权，剔除NEEDS_DATA，默认权威版本）")
     @GetMapping("/aggregate-margin")
     public Result<List<Map<String, Object>>> aggregateMargin(
