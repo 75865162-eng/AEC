@@ -90,7 +90,16 @@ const loading = ref(false);
 const marketplaces = ref(['Amazon.com', 'Amazon.ca', 'Amazon.com.mx']);
 // 多版本并存：按 calcVersion 分组，默认展示最新版本，可切换对比（不重复平铺）
 const selectedVersion = ref('');
-const versions = computed(() => Array.from(new Set(rows.value.map(r => r.calcVersion).filter(Boolean))).sort().reverse());
+const versions = computed(() => {
+	const arr = Array.from(new Set(rows.value.map(r => r.calcVersion).filter(Boolean)));
+	// 新口径 needsdata 版本置顶为默认（语义最新），其余按字母降序；新旧仍可切换对比
+	return arr.sort((a, b) => {
+		const na = a.includes('needsdata') ? 1 : 0;
+		const nb = b.includes('needsdata') ? 1 : 0;
+		if (na !== nb) return nb - na;
+		return b.localeCompare(a);
+	});
+});
 const filteredRows = computed(() => selectedVersion.value
 	? rows.value.filter(r => r.calcVersion === selectedVersion.value)
 	: rows.value);
