@@ -31,24 +31,47 @@
 			<span class="tip">可对每个 SKU 人工选择 A/B/C/D/F 标签并锁定（防重算覆盖）；标签自动进入 P2 广告决策与 P4 影子决策。NEEDS_DATA=数据不足不强行判断。</span>
 		</div>
 
-		<el-table :data="pagedRows" border stripe size="small" v-loading="loading" height="calc(100vh - 250px)">
-			<el-table-column prop="sku" label="SKU" width="140" fixed />
-			<el-table-column prop="asin" label="ASIN" width="130" />
-			<el-table-column prop="marketplaceid" label="站点" width="110" />
-			<el-table-column label="库存状态" width="110">
-				<template #default="{ row }"><span :class="statusClass(row.healthStatus)">{{ row.healthStatus || '--' }}</span></template>
+		<el-table :data="pagedRows" border stripe size="small" v-loading="loading" height="calc(100vh - 250px)" @sort-change="onSortChange">
+			<el-table-column label="SKU" width="180" fixed sortable="custom" prop="sku">
+				<template #default="{ row }">
+					<div class="sku-cell">
+						<img v-if="row.image" :src="row.image" class="sku-thumb" />
+						<img v-else :src="$require('empty/noimage40.png')" class="sku-thumb" />
+						<span :title="row.sku">{{ row.sku }}</span>
+					</div>
+				</template>
 			</el-table-column>
-			<el-table-column label="风险" width="70" align="center">
+			<el-table-column prop="asin" label="ASIN" width="130" sortable="custom" />
+			<el-table-column label="站点" width="120" prop="marketplaceid" sortable="custom">
+				<template #default="{ row }">{{ siteLabel(row) }}</template>
+			</el-table-column>
+			<el-table-column label="库存状态" width="150" sortable="custom" prop="healthStatus">
+				<template #default="{ row }">
+					<span :class="statusClass(row.healthStatus)">{{ row.healthStatus || '--' }}</span>
+					<div class="stock-detail">
+						<span>在库 {{ row.fbaAvailable ?? '--' }}</span>
+						<span>当月销量 {{ row.salesMonth ?? '--' }}</span>
+					</div>
+				</template>
+			</el-table-column>
+			<el-table-column label="风险" width="70" align="center" sortable="custom" prop="riskLevel">
 				<template #default="{ row }">
 					<el-tag v-if="row.riskLevel" :type="riskType(row.riskLevel)" size="small">P{{ row.riskLevel }}</el-tag>
 					<span v-else>--</span>
 				</template>
 			</el-table-column>
-			<el-table-column v-for="d in dims" :key="d.k" :label="d.l + '标签'" width="140">
+			<el-table-column v-for="d in dims" :key="d.k" :label="d.l + '标签'" :width="d.k === 'D' ? 200 : 140" sortable="custom" :prop="'tag_' + d.k">
 				<template #default="{ row }">
-					<span :class="tagClass(row['tag_'+d.k])" @click="openEdit(row, d.k)" class="tag-cell">
+					<!-- C维经营策略：点击单元格直接下拉选择 -->
+					<el-select v-if="d.k === 'C'" v-model="row['tag_C']" size="small" placeholder="点击选择"
+						style="width:120px" @change="quickSetTag(row, 'C', $event)">
+						<el-option v-for="o in options[d.k]" :key="o.v" :label="o.l" :value="o.v" />
+					</el-select>
+					<span v-else :class="tagClass(row['tag_'+d.k])" @click="openEdit(row, d.k)" class="tag-cell">
 						{{ tagLabel(d.k, row['tag_'+d.k]) }}
 						<el-tag v-if="isManual(row, d.k)" type="warning" size="mini" effect="plain">人工</el-tag>
+						<!-- D维季节标签：展示12月权重依据（旺季月份数/最高权重） -->
+						<span v-if="d.k === 'D' && row.weightHint" class="weight-hint" :title="row.weightHint">{{ row.weightHint }}</span>
 					</span>
 				</template>
 			</el-table-column>
@@ -153,6 +176,8 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
+import p1ForecastApi from '@/api/amazon/profit/p1ForecastApi';
+import { getCountryCode } from '@/utils/index';
 
 const form = reactive({ sku: '', status: '', dimension: '' });
 const rows = ref([]);
@@ -189,7 +214,24 @@ const editRow = ref(null);
 const editTags = reactive({ A:'', B:'', C:'', D:'', F:'' });
 const profile = reactive({ goal:'', owner:'', minProfit:'', deadline:'', notes:'' });
 
-const pagedRows = computed(() => rows.value.slice((page.value - 1) * pageSize, page.value * pageSize));
+// 前端全量排序（对 rows 整体排序后再分页），不依赖后端 custom 排序
+const sortState = ref({ prop: '', order: '' });
+const sortedRows = computed(() => {
+	const { prop, order } = sortState.value;
+	if (!prop || !order) return rows.value;
+	const dir = order === 'ascending' ? 1 : -1;
+	return [...rows.value].sort((a, b) => {
+		const av = a[prop], bv = b[prop];
+		if (av == null && bv == null) return 0;
+		if (av == null) return 1;   // 空值恒排末尾
+		if (bv == null) return -1;
+		const an = Number(av), bn = Number(bv);
+		if (!isNaN(an) && !isNaN(bn)) return (an - bn) * dir;
+		return String(av).localeCompare(String(bv), 'zh-CN') * dir;
+	});
+});
+const pagedRows = computed(() => sortedRows.value.slice((page.value - 1) * pageSize, page.value * pageSize));
+function onSortChange({ prop, order }) { sortState.value = { prop, order }; page.value = 1; }
 
 function tagLabel(k, v) { return v ? (labelMap[v] || v) : '--'; }
 function tagClass(v) { return v === 'NEEDS_DATA' ? 'st-need' : (v ? 'st-tag' : ''); }
@@ -203,15 +245,54 @@ function statusClass(s) {
 }
 function riskType(r) { return r <= 1 ? 'danger' : (r === 2 ? 'warning' : 'info'); }
 
+// 站点显示：国家-店铺名（如 US-AECOB）；后端补 marketplacename/groupname，缺失时前端兜底用 getCountryCode
+function siteLabel(row) {
+	const country = row.marketplacename || getCountryCode(row.marketplaceid) || row.marketplaceid || '';
+	const shop = row.groupname ? String(row.groupname).toUpperCase() : 'AECOB';
+	return country && country !== row.marketplaceid ? country + '-' + shop : (row.marketplaceid || '--');
+}
+
+// 季节标签权重依据：从12个月权重(10-100)算旺季月份数与峰值，不自动改标签，仅提示
+function weightHint(w) {
+	if (!w) return '';
+	const months = [];
+	for (let i = 1; i <= 12; i++) {
+		const val = w['w' + i];
+		if (val != null) months.push({ m: i, v: Number(val) });
+	}
+	if (!months.length) return '';
+	const peak = months.reduce((a, b) => (b.v > a.v ? b : a));
+	const peakMonths = months.filter(x => x.v >= 70).map(x => x.m);
+	const part = peakMonths.length ? '旺季 ' + peakMonths.join(',') + '月' : '无>=70旺季月';
+	return part + ' · 峰值' + peak.m + '月/' + peak.v;
+}
+
+// C维经营策略标签：单元格内直接下拉选择并落库锁定（复用 saveTag）
+function quickSetTag(row, dim, code) {
+	if (!code || code === row['src_original_C']) return;
+	const prev = row['tag_C'];
+	p1StrategyApi.saveTag({
+		sku: row.sku, asin: row.asin, marketplaceid: row.marketplaceid,
+		dimension: dim, tagCode: code, reason: '商品策略中心单元格直接选择'
+	}).then(res => {
+		const d = res.data || {};
+		if (!d.ok) { row['tag_C'] = prev; ElMessage.error('保存失败：' + (d.reason || '未知错误')); return; }
+		row['src_C'] = 'MANUAL';
+		ElMessage.success('经营策略标签已保存并锁定');
+	}).catch(e => { row['tag_C'] = prev; ElMessage.error('保存失败：' + (e.message || '未知错误')); });
+}
+
 function loadData() {
 	loading.value = true;
 	const tagDim = form.dimension || undefined;
 	Promise.all([
 		p1StrategyApi.queryHealth({ sku: form.sku || undefined, status: form.status || undefined, limit: 1000 }),
-		p1StrategyApi.queryTags({ dimension: tagDim, limit: 10000 })
-	]).then(([hres, tres]) => {
+		p1StrategyApi.queryTags({ dimension: tagDim, limit: 10000 }),
+		p1ForecastApi.queryWeights()
+	]).then(([hres, tres, wres]) => {
 		const health = hres.data || [];
 		const tags = tres.data || [];
+		const weights = wres.data || [];
 		const idx = {};
 		for (const t of tags) {
 			const key = t.sku + '|' + (t.marketplaceid || '');
@@ -219,9 +300,16 @@ function loadData() {
 			idx[key]['tag_' + t.dimension] = t.tagCode;
 			idx[key]['src_' + t.dimension] = t.source;
 		}
+		// 季节权重索引：按 sku 取（12个月权重10-100），用于 D 维旺淡季依据展示
+		const wIdx = {};
+		for (const w of weights) {
+			if (!wIdx[w.sku]) wIdx[w.sku] = w;
+		}
 		rows.value = health.map(h => {
 			const key = h.sku + '|' + (h.marketplaceid || '');
-			return Object.assign({}, h, idx[key] || {});
+			const merged = Object.assign({}, h, idx[key] || {});
+			merged.weightHint = weightHint(wIdx[h.sku]);
+			return merged;
 		});
 		if (tagDim) rows.value = rows.value.filter(r => r['tag_' + tagDim]);
 		total.value = rows.value.length;
@@ -415,6 +503,10 @@ onMounted(() => { loadData(); });
 .stat-bar { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; font-size: 13px; }
 .stat-bar .tip { color: #909399; flex: 1; }
 .pager { margin-top: 10px; text-align: right; }
+.sku-cell { display: flex; align-items: center; gap: 6px; }
+.sku-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 3px; flex-shrink: 0; }
+.stock-detail { font-size: 11px; color: #909399; display: flex; gap: 8px; margin-top: 2px; }
+.weight-hint { font-size: 11px; color: #909399; margin-left: 4px; white-space: nowrap; }
 .tag-cell { cursor: pointer; padding: 2px 4px; border-radius: 3px; }
 .tag-cell:hover { background: #ecf5ff; }
 .st-out { color: #f56c6c; font-weight: 600; }

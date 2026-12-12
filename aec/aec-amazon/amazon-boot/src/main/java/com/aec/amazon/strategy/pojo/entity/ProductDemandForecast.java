@@ -1,6 +1,7 @@
 package com.aec.amazon.strategy.pojo.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import io.swagger.annotations.ApiModel;
@@ -56,4 +57,12 @@ public class ProductDemandForecast implements Serializable {
     private Date calcTime;
     private Date createdAt;
     private Date updatedAt;
+
+    // ===== 展示字段（非表列，查询后按SKU从商品主档补齐，不参与计算/落库）=====
+    @TableField(exist = false)
+    private String image;
+    @TableField(exist = false)
+    private String groupname;
+    @TableField(exist = false)
+    private String marketplacename;
 }

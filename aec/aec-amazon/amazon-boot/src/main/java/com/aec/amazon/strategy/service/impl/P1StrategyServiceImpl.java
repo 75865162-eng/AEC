@@ -9,6 +9,7 @@ import com.aec.amazon.strategy.pojo.entity.ProductStrategyTag;
 import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
 import com.aec.amazon.strategy.pojo.entity.ProductDemandForecast;
 import com.aec.amazon.strategy.service.IP1StrategyService;
+import com.aec.common.mvc.FileUpload;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,8 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     private SeasonalityWeightEngine seasonEngine;
     @Resource
     private DemandForecastEngine forecastEngine;
+    @Resource
+    private FileUpload fileUpload;
 
     @Override
     public List<ProductInventoryHealth> queryHealth(String sku, String status, Integer riskLevel, Integer limit) {
@@ -46,7 +49,107 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         qw.eq(riskLevel != null, ProductInventoryHealth::getRiskLevel, riskLevel);
         qw.orderByAsc(ProductInventoryHealth::getRiskLevel);
         if (limit != null && limit > 0) qw.last("LIMIT " + limit);
-        return this.list(qw);
+        List<ProductInventoryHealth> list = this.list(qw);
+        fillDisplayFields(list);
+        return list;
+    }
+
+    /**
+     * 展示字段补齐（非计算/非落库）：按 sku+marketplaceid 补产品图片，按 groupid 补店铺名。
+     * 图片 URL 复用全系统统一的 FileUpload.getPictureImage；无图片时不伪造 URL，留空由前端显示占位图。
+     * 任何查询失败都不影响主数据返回，只让展示字段留空（G-DATA：不补造）。
+     */
+    private void fillDisplayFields(List<ProductInventoryHealth> list) {
+        if (list == null || list.isEmpty()) return;
+        List<String> skus = new ArrayList<>();
+        List<Long> groupids = new ArrayList<>();
+        for (ProductInventoryHealth h : list) {
+            if (h.getSku() != null && !skus.contains(h.getSku())) skus.add(h.getSku());
+            if (h.getGroupid() != null && !groupids.contains(h.getGroupid())) groupids.add(h.getGroupid());
+        }
+        Map<String, String> imgMap = queryImageMap(skus);
+        Map<Long, String> nameMap = queryGroupNameMap(groupids);
+        for (ProductInventoryHealth h : list) {
+            String key = h.getSku() + "|" + (h.getMarketplaceid() == null ? "" : h.getMarketplaceid());
+            String raw = imgMap.get(key);
+            if (raw != null) h.setImage(fileUpload.getPictureImage(raw));
+            if (h.getGroupid() != null) h.setGroupname(nameMap.get(h.getGroupid()));
+            h.setMarketplacename(marketCode(h.getMarketplaceid()));
+        }
+    }
+
+    private void fillDisplayFieldsForForecast(List<ProductDemandForecast> list) {
+        if (list == null || list.isEmpty()) return;
+        List<String> skus = new ArrayList<>();
+        for (ProductDemandForecast f : list) {
+            if (f.getSku() != null && !skus.contains(f.getSku())) skus.add(f.getSku());
+        }
+        Map<String, String> imgMap = queryImageMap(skus);
+        for (ProductDemandForecast f : list) {
+            String key = f.getSku() + "|" + (f.getMarketplaceid() == null ? "" : f.getMarketplaceid());
+            String raw = imgMap.get(key);
+            if (raw != null) f.setImage(fileUpload.getPictureImage(raw));
+            f.setMarketplacename(marketCode(f.getMarketplaceid()));
+        }
+    }
+
+    private Map<String, String> queryImageMap(List<String> skus) {
+        Map<String, String> out = new HashMap<>();
+        if (skus == null || skus.isEmpty()) return out;
+        try {
+            for (Map<String, Object> row : baseMapper.selectProductImages(skus)) {
+                String sku = row.get("sku") == null ? "" : String.valueOf(row.get("sku"));
+                String mkt = row.get("marketplaceid") == null ? "" : String.valueOf(row.get("marketplaceid"));
+                Object img = row.get("image");
+                if (img != null) out.put(sku + "|" + mkt, String.valueOf(img));
+            }
+        } catch (Exception e) {
+            log.warn("补商品图片失败（不影响主数据）: " + e.getMessage());
+        }
+        return out;
+    }
+
+    private Map<Long, String> queryGroupNameMap(List<Long> groupids) {
+        Map<Long, String> out = new HashMap<>();
+        if (groupids == null || groupids.isEmpty()) return out;
+        try {
+            for (Map<String, Object> row : baseMapper.selectGroupNames(groupids)) {
+                Object gid = row.get("groupid");
+                Object name = row.get("groupname");
+                if (gid != null && name != null) out.put(Long.valueOf(String.valueOf(gid)), String.valueOf(name));
+            }
+        } catch (Exception e) {
+            log.warn("补店铺名失败（不影响主数据）: " + e.getMessage());
+        }
+        return out;
+    }
+
+    /** marketplaceid → 国家码（复用前端 getCountryCode 同一映射，用于"国家-店铺名"展示）。 */
+    private String marketCode(String marketplaceid) {
+        if (marketplaceid == null) return "";
+        switch (marketplaceid) {
+            case "ATVPDKIKX0DER": return "US";
+            case "A2EUQ1WTGCTBG2": return "CA";
+            case "A1AM78C64UM0Y8": return "MX";
+            case "A1F83G8C2ARO7P": return "UK";
+            case "A1PA6795UKMFR9": return "DE";
+            case "A13V1IB3VIYZZH": return "FR";
+            case "A1VC38T7YXB528": return "JP";
+            case "A21TJRUUN4KGV": return "IN";
+            case "A1RKKUPIHCS9HS": return "ES";
+            case "APJ6JRA9NG5V4": return "IT";
+            case "A39IBJ37TRP1C6": return "AU";
+            case "A2Q3Y263D00KWC": return "BR";
+            case "A1805IZSGTT6HS": return "NL";
+            case "A19VAU5U5O7RUS": return "SG";
+            case "A2VIGQ35RCS4UG": return "AE";
+            case "A17E79C6D8DWNP": return "SA";
+            case "A33AVAJ2PDY3EV": return "TR";
+            case "A1C3SOZRARQ6R3": return "PL";
+            case "A2NODRKZP88ZB9": return "SE";
+            case "ARBP9OOSHTCHU": return "EG";
+            default: return marketplaceid;
+        }
     }
 
     @Override
@@ -350,7 +453,9 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     // ===== 需求预测 =====
     @Override
     public List<ProductDemandForecast> queryForecasts(String sku, String confidence, Integer limit) {
-        return baseMapper.selectForecasts(sku, confidence, limit);
+        List<ProductDemandForecast> list = baseMapper.selectForecasts(sku, confidence, limit);
+        fillDisplayFieldsForForecast(list);
+        return list;
     }
 
     @Override

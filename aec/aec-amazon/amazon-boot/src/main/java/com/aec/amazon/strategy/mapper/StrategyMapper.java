@@ -65,6 +65,12 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
                                                 @Param("limit") Integer limit);
     int upsertForecast(@Param("f") ProductDemandForecast f);
 
+    // ===== 展示字段补齐：按 sku+marketplaceid 批量取商品图片（非计算/非落库）=====
+    List<Map<String, Object>> selectProductImages(@Param("skus") List<String> skus);
+
+    // ===== 展示字段补齐：按 groupid 批量取店铺名（非计算/非落库）=====
+    List<Map<String, Object>> selectGroupNames(@Param("groupids") List<Long> groupids);
+
     // ===== 经营主档：读全部 + 幂等写（C/F维标签 + P2 goal 输入）=====
     List<Map<String, Object>> selectAllProfiles();
     int upsertProfile(@Param("sku") String sku, @Param("asin") String asin,

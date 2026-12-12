@@ -1,6 +1,7 @@
 package com.aec.amazon.strategy.pojo.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import io.swagger.annotations.ApiModel;
@@ -51,4 +52,15 @@ public class ProductInventoryHealth implements Serializable {
     private Date calcTime;
     private Date createdAt;
     private Date updatedAt;
+
+    // ===== 展示字段（非表列，查询后按SKU从商品主档补齐，不参与计算/落库）=====
+    @TableField(exist = false)
+    @ApiModelProperty("产品图片URL（复用商品主档，已转图片服务器地址）")
+    private String image;
+    @TableField(exist = false)
+    @ApiModelProperty("店铺名（t_amazon_group.name，如 Aecob）")
+    private String groupname;
+    @TableField(exist = false)
+    @ApiModelProperty("站点名（国家码，如 US/CA）")
+    private String marketplacename;
 }
