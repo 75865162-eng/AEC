@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aec.amazon.p4agent.mapper.P4AgentMapper">
+
+    <!-- 决策源主表：补货场景 BASE 场景（每 SKU+站点一行），覆盖真实 SKU 全集 -->
+    <select id="selectDecisionSource" resultType="java.util.LinkedHashMap">
+        SELECT r.seller_account_id   AS sellerAccountId,
+               r.shopid             AS shopid,
+               r.groupid            AS groupid,
+               r.sku                AS sku,
+               r.asin               AS asin,
+               r.marketplaceid      AS marketplaceid,
+               r.forecast30         AS forecast30,
+               r.confidence         AS forecastConfidence,
+               r.low_base_risk      AS lowBaseRisk,
+               r.first_stockout_day AS firstStockoutDay,
+               r.season_phase       AS seasonPhase,
+               r.alert_type         AS replenishAlert,
+               r.data_enough        AS replenishDataEnough,
+               r.latest_ship_date   AS latestShipDate
+        FROM product_replenish_scenarios r
+        WHERE r.scenario = 'BASE'
+        ORDER BY r.sku, r.marketplaceid
+        LIMIT #{limit}
+    </select>
+
+    <!-- 广告漏斗（db_amazon.t_product_in_adv 真实数据） -->
+    <select id="selectAdvFunnel" resultType="java.util.LinkedHashMap">
+        SELECT CAST(pid AS CHAR) AS sku,
+               adv_impr7  AS adImpressions7,
+               adv_clicks7 AS adClicks7,
+               adv_spend7 AS adSpend7,
+               adv_sales7 AS adSales7,
+               adv_acos7  AS acos7,
+               adv_ctr7   AS ctr7,
+               adv_cpc7   AS cpc7,
+               lastupdate AS lastupdate
+        FROM t_product_in_adv
+        WHERE adv_spend7 IS NOT NULL
+    </select>
+
+    <!-- 利润 v2：按 sku+站点 取真实结果。
+         profit.marketplace 存站点文本(point_name,如 Amazon.com)，JOIN t_marketplace 转成站点代码(ATVPDKIKX0DER)，
+         与补货/标签/预测表的 marketplaceid 对齐。用权威映射表，不臆造。 -->
+    <select id="selectProfitSource" resultType="java.util.LinkedHashMap">
+        SELECT pf.sku, m.marketplaceId AS marketplaceid,
+               pf.gross_margin AS grossMargin,
+               pf.gross_profit AS grossProfit,
+               pf.sales_income AS salesIncome,
+               pf.data_completeness AS profitCompleteness,
+               pf.calc_version AS profitCalcVersion
+        FROM t_profit_result_v2 pf
+        LEFT JOIN t_marketplace m ON pf.marketplace = m.point_name
+        WHERE pf.sku IS NOT NULL
+        ORDER BY pf.sku, m.marketplaceId, pf.calc_time DESC
+        LIMIT 5000
+    </select>
+
+    <!-- 库存健康：按 sku+market -->
+    <select id="selectHealthSource" resultType="java.util.LinkedHashMap">
+        SELECT sku, marketplaceid, health_status AS healthStatus,
+               fba_available AS fbaAvailable, cover_days AS coverDays,
+               stockout_date AS stockoutDate, data_enough AS dataEnough
+        FROM product_inventory_health
+        WHERE sku IS NOT NULL
+        LIMIT 5000
+    </select>
+
+    <!-- 需求预测：按 sku+market -->
+    <select id="selectForecastSource" resultType="java.util.LinkedHashMap">
+        SELECT sku, marketplaceid, forecast_30 AS forecast30,
+               natural_forecast AS naturalForecast, ad_incremental AS adIncremental,
+               confidence AS forecastConfidence, low_base_risk AS lowBaseRisk,
+               data_enough AS dataEnough
+        FROM product_demand_forecasts
+        WHERE sku IS NOT NULL
+        LIMIT 5000
+    </select>
+
+    <!-- 经营标签：按 sku+dimension 聚合各维度 tag_code -->
+    <select id="selectTags" resultType="java.util.LinkedHashMap">
+        SELECT sku, marketplaceid, dimension, tag_code AS tagCode, locked
+        FROM product_strategy_tags
+        WHERE sku IS NOT NULL
+        LIMIT 20000
+    </select>
+
+    <!-- 幂等写决策记录 -->
+    <insert id="upsertRecord">
+        INSERT INTO agent_decision_records
+          (decision_id, seller_account_id, shopid, marketplaceid, sku, asin, decision_period,
+           shadow, decision_state, priority, priority_reason, action, ad_goal, replenish_goal,
+           conflicts_json, blocked_reason, analysis_note, draft_actions_json,
+           rule_version, calc_version, calc_time, review_status, reject_reason)
+        VALUES
+          (#{r.decisionId}, #{r.sellerAccountId}, #{r.shopid}, #{r.marketplaceid}, #{r.sku}, #{r.asin}, #{r.decisionPeriod},
+           #{r.shadow}, #{r.decisionState}, #{r.priority}, #{r.priorityReason}, #{r.action}, #{r.adGoal}, #{r.replenishGoal},
+           #{r.conflictsJson}, #{r.blockedReason}, #{r.analysisNote}, #{r.draftActionsJson},
+           #{r.ruleVersion}, #{r.calcVersion}, #{r.calcTime}, #{r.reviewStatus}, #{r.rejectReason})
+        ON DUPLICATE KEY UPDATE
+           shopid = VALUES(shopid), groupid = VALUES(groupid),
+           decision_state = VALUES(decision_state), priority = VALUES(priority),
+           priority_reason = VALUES(priority_reason), action = VALUES(action),
+           ad_goal = VALUES(ad_goal), replenish_goal = VALUES(replenish_goal),
+           conflicts_json = VALUES(conflicts_json), blocked_reason = VALUES(blocked_reason),
+           analysis_note = VALUES(analysis_note), draft_actions_json = VALUES(draft_actions_json),
+           rule_version = VALUES(rule_version), calc_version = VALUES(calc_version),
+           calc_time = VALUES(calc_time), updated_at = NOW()
+    </insert>
+
+    <!-- 幂等写证据快照 -->
+    <insert id="upsertEvidence">
+        INSERT INTO agent_decision_evidence
+          (decision_id, sku, marketplaceid, data_scope, data_date, weight_version,
+           inventory_snapshot, arrival_batches, forecast_version, forecast_confidence,
+           rule_version, calc_version, evidence_json, shadow)
+        VALUES
+          (#{e.decisionId}, #{e.sku}, #{e.marketplaceid}, #{e.dataScope}, #{e.dataDate}, #{e.weightVersion},
+           #{e.inventorySnapshot}, #{e.arrivalBatches}, #{e.forecastVersion}, #{e.forecastConfidence},
+           #{e.ruleVersion}, #{e.calcVersion}, #{e.evidenceJson}, #{e.shadow})
+        ON DUPLICATE KEY UPDATE
+           data_scope = VALUES(data_scope), data_date = VALUES(data_date),
+           inventory_snapshot = VALUES(inventory_snapshot), arrival_batches = VALUES(arrival_batches),
+           forecast_version = VALUES(forecast_version), forecast_confidence = VALUES(forecast_confidence),
+           evidence_json = VALUES(evidence_json), updated_at = NOW()
+    </insert>
+
+    <!-- 幂等写效果反馈 -->
+    <insert id="upsertFeedback">
+        INSERT INTO strategy_execution_feedback
+          (decision_id, sku, marketplaceid, period, acos_before, exposure_before, orders_before, profit_before,
+           acos_after, exposure_after, orders_after, profit_after, forecast_value, actual_value,
+           valid_sample, rule_version)
+        VALUES
+          (#{f.decisionId}, #{f.sku}, #{f.marketplaceid}, #{f.period}, #{f.acosBefore}, #{f.exposureBefore}, #{f.ordersBefore}, #{f.profitBefore},
+           #{f.acosAfter}, #{f.exposureAfter}, #{f.ordersAfter}, #{f.profitAfter}, #{f.forecastValue}, #{f.actualValue},
+           #{f.validSample}, #{f.ruleVersion})
+        ON DUPLICATE KEY UPDATE
+           acos_after = VALUES(acos_after), exposure_after = VALUES(exposure_after),
+           orders_after = VALUES(orders_after), profit_after = VALUES(profit_after),
+           actual_value = VALUES(actual_value), updated_at = NOW()
+    </insert>
+
+    <select id="selectRecords" resultType="com.aec.amazon.p4agent.pojo.entity.AgentDecisionRecord">
+        SELECT * FROM agent_decision_records
+        WHERE 1=1
+        <if test="state != null and state != ''"> AND decision_state = #{state} </if>
+        <if test="priority != null and priority != ''"> AND priority = #{priority} </if>
+        <if test="period != null and period != ''"> AND decision_period = #{period} </if>
+        ORDER BY calc_time DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="kpiByState" resultType="java.util.LinkedHashMap">
+        SELECT decision_state AS k, COUNT(*) AS n FROM agent_decision_records
+        <if test="period != null and period != ''"> WHERE decision_period = #{period} </if>
+        GROUP BY decision_state
+    </select>
+
+    <select id="kpiByPriority" resultType="java.util.LinkedHashMap">
+        SELECT priority AS k, COUNT(*) AS n FROM agent_decision_records
+        <if test="period != null and period != ''"> WHERE decision_period = #{period} </if>
+        GROUP BY priority
+    </select>
+
+    <update id="rejectDecision">
+        UPDATE agent_decision_records
+        SET review_status = 'REJECTED', reject_reason = #{reason}, reviewed_at = NOW(), updated_at = NOW()
+        WHERE decision_id = #{decisionId}
+    </update>
+
+    <select id="selectFeedbackSamples" resultType="java.util.LinkedHashMap">
+        SELECT sku, marketplaceid, forecast_value AS forecastValue, actual_value AS actualValue,
+               acos_before AS acosBefore, acos_after AS acosAfter,
+               valid_sample AS validSample
+        FROM strategy_execution_feedback
+        WHERE forecast_value IS NOT NULL AND actual_value IS NOT NULL
+        LIMIT #{limit}
+    </select>
+
+</mapper>

@@ -1,0 +1,62 @@
+package com.aec.amazon.strategy.service;
+
+import com.aec.amazon.strategy.pojo.entity.ProductInventoryHealth;
+import com.aec.amazon.strategy.pojo.entity.ProductStrategyTag;
+import com.aec.amazon.strategy.pojo.entity.ProductDemandForecast;
+import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
+import com.baomidou.mybatisplus.extension.service.IService;
+
+import java.util.List;
+import java.util.Map;
+
+/** P1 商品经营策略服务：库存健康 + 经营标签。 */
+public interface IP1StrategyService extends IService<ProductInventoryHealth> {
+
+    /** 查询库存健康结果 */
+    List<ProductInventoryHealth> queryHealth(String sku, String status, Integer riskLevel, Integer limit);
+
+    /** 查询经营标签 */
+    List<ProductStrategyTag> queryTags(String sku, String dimension, Integer limit);
+
+    /**
+     * 人工保存经营标签（最高优先级，落库并 locked=1 防重算覆盖，写变化历史）。
+     * 校验维度 A/B/C/D/F 与标签代码合法性，非法输入拒绝，不臆造。
+     */
+    Map<String, Object> saveManualTag(ProductStrategyTag tag, Long operator);
+
+    /**
+     * 批量导入经营标签：逐行复用 saveManualTag 的校验/幂等/锁定/历史口径。
+     * 单行非法只记失败原因、不影响其它行；不臆造、不补零。
+     * @return total/success/failed/details（每行 sku/dimension/tagCode/ok/reason）
+     */
+    Map<String, Object> batchImportTags(List<ProductStrategyTag> rows, Long operator);
+
+    /** 查询经营主档（C/F 维目标来源，前端可维护） */
+    List<Map<String, Object>> queryProfiles(String sku, Integer limit);
+
+    /** 保存经营主档（经营目标/负责人/最低利润/截止日），幂等只更非 NULL 字段 */
+    Map<String, Object> saveProfile(Map<String, Object> profile);
+
+    /**
+     * 从补货结果重算库存健康 + 标签（A/B/C/D/F 维）。
+     * @param dryRun true 只算不写
+     */
+    Map<String, Object> recalculate(boolean dryRun);
+
+    // ===== 需求预测 =====
+    /** 查询需求预测 */
+    List<ProductDemandForecast> queryForecasts(String sku, String confidence, Integer limit);
+
+    /**
+     * 从补货销量窗口重算需求预测（两模式+置信度+低基数保护）。
+     * @param mode BASE_MONTH / YEAR_NORMALIZED
+     * @param targetMonth 目标月 1~12
+     * @param dryRun true 只算不写
+     */
+    Map<String, Object> recalculateForecast(String mode, int targetMonth, boolean dryRun);
+
+    // ===== 季节权重 =====
+    List<ProductSeasonalityWeights> queryWeights();
+    ProductSeasonalityWeights getWeight(String sku, String marketplaceid);
+    Map<String, Object> saveWeight(ProductSeasonalityWeights w);
+}

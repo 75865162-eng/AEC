@@ -1,0 +1,33 @@
+import request from "@/utils/request";
+
+// P1 商品经营策略：库存健康 + 经营标签
+
+function queryHealth(params) {
+	return request.get('/amazon/api/v1/strategy/health', { params });
+}
+function queryTags(params) {
+	return request.get('/amazon/api/v1/strategy/tags', { params });
+}
+function recalculate(dryRun) {
+	return request.post('/amazon/api/v1/strategy/recalculate', null, { params: { dryRun } });
+}
+
+// 人工标签选择：落库并锁定，防重算覆盖
+function saveTag(data, operator) {
+	return request.post('/amazon/api/v1/strategy/tag/save', data, { params: { operator } });
+}
+
+// 批量导入经营标签：逐行校验/幂等/锁定，返回逐行明细
+function batchImportTags(rows, operator) {
+	return request.post('/amazon/api/v1/strategy/tag/batch-import', rows, { params: { operator } });
+}
+
+// 经营主档：经营目标/负责人/最低利润/截止日（C/F维来源）
+function queryProfiles(params) {
+	return request.get('/amazon/api/v1/strategy/profiles', { params });
+}
+function saveProfile(data) {
+	return request.post('/amazon/api/v1/strategy/profile/save', data);
+}
+
+export default { queryHealth, queryTags, recalculate, saveTag, batchImportTags, queryProfiles, saveProfile };

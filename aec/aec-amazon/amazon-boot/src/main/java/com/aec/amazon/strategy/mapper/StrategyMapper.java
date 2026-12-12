@@ -1,0 +1,75 @@
+package com.aec.amazon.strategy.mapper;
+
+import com.aec.amazon.strategy.pojo.entity.ProductInventoryHealth;
+import com.aec.amazon.strategy.pojo.entity.ProductStrategyTag;
+import com.aec.amazon.strategy.pojo.entity.ProductDemandForecast;
+import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * P1 策略数据 Mapper：库存健康 + 经营标签，复用补货结果与商品主档作为源。
+ */
+@Mapper
+public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
+
+    // ===== 读源：补货结果（仅取引擎所需列）=====
+    List<Map<String, Object>> selectReplenishSource();
+
+    // ===== 读源：商品上架时间（生命周期用）=====
+    List<Map<String, Object>> selectProductOpenDates();
+
+    // ===== 写：库存健康幂等 =====
+    int upsertHealth(@Param("h") ProductInventoryHealth h);
+
+    // ===== 读：经营标签 =====
+    List<ProductStrategyTag> selectTags(@Param("sku") String sku,
+                                        @Param("dimension") String dimension,
+                                        @Param("limit") Integer limit);
+
+    // ===== 写：标签幂等（人工锁定行不覆盖，由 SQL 条件保证）=====
+    int upsertTag(@Param("t") ProductStrategyTag t);
+
+    // ===== 写：人工标签（最高优先级，覆盖式，强制 MANUAL+locked=1）=====
+    int upsertManualTag(@Param("t") ProductStrategyTag t);
+
+    // ===== 写：标签历史（只增）=====
+    int insertHistory(@Param("sellerAccountId") Long sellerAccountId,
+                      @Param("sku") String sku,
+                      @Param("marketplaceid") String marketplaceid,
+                      @Param("dimension") String dimension,
+                      @Param("oldCode") String oldCode,
+                      @Param("newCode") String newCode,
+                      @Param("reason") String reason,
+                      @Param("source") String source,
+                      @Param("operator") Long operator);
+
+    // ===== 需求预测：读补货销量窗口（多窗口）=====
+    List<Map<String, Object>> selectForecastSource();
+
+    // ===== 需求预测：读断货信号(低基数保护) =====
+    List<Map<String, Object>> selectStockoutSignals();
+
+    // ===== 季节权重：读全部 + 幂等写 =====
+    List<ProductSeasonalityWeights> selectAllWeights();
+    ProductSeasonalityWeights selectWeight(@Param("sku") String sku, @Param("marketplaceid") String marketplaceid);
+    int upsertWeight(@Param("w") ProductSeasonalityWeights w);
+
+    // ===== 需求预测：查询 + 幂等写 =====
+    List<ProductDemandForecast> selectForecasts(@Param("sku") String sku,
+                                                @Param("confidence") String confidence,
+                                                @Param("limit") Integer limit);
+    int upsertForecast(@Param("f") ProductDemandForecast f);
+
+    // ===== 经营主档：读全部 + 幂等写（C/F维标签 + P2 goal 输入）=====
+    List<Map<String, Object>> selectAllProfiles();
+    int upsertProfile(@Param("sku") String sku, @Param("asin") String asin,
+                      @Param("marketplaceid") String marketplaceid, @Param("owner") String owner,
+                      @Param("goal") String goal, @Param("locked") Boolean locked,
+                      @Param("minProfit") java.math.BigDecimal minProfit,
+                      @Param("deadline") java.sql.Date deadline, @Param("notes") String notes);
+}

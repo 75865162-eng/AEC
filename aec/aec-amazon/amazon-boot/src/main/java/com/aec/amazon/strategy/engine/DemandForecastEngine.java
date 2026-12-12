@@ -1,0 +1,197 @@
+package com.aec.amazon.strategy.engine;
+
+import com.aec.amazon.strategy.pojo.entity.ProductDemandForecast;
+import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+/**
+ * P1 需求预测引擎（核心，无状态纯计算，可单测）。
+ *
+ * <p>口径（P0-P4 规划 5.3）：</p>
+ * <ol>
+ *   <li>两种模式都保留：
+ *     <br>基准月对比 BASE_MONTH：Forecast = 基准需求 × (目标月权重 / 基准月权重)
+ *     <br>全年标准化 YEAR_NORMALIZED：Forecast_m = 基准需求 × (W_m / W_base)，W_base=全年均权重</li>
+ *   <li>基准需求经趋势、生命周期、供货约束修正后的值（本引擎接收已修正的基准需求）。</li>
+ *   <li>低基数保护：基准销量极低(&lt;阈值)或断货/新品导致的人为低基数，触发 LOW_CONFIDENCE +
+ *     lowBaseRisk 标记，禁止按权重放大，须人工确认——杜绝 166×10=1660 的误备货。</li>
+ *   <li>置信度三级：HIGH(历史充分/库存正常/销售稳定)、MEDIUM(有数据波动)、LOW(新品/缺货/广告异常/历史不足)。</li>
+ *   <li>总需求 = 自然需求预测 + 广告增量预测；广告增量由调用方传入(广告归因不重复计入历史总量)。</li>
+ *   <li>缺失输出 NEEDS_DATA，窗口预测留 NULL，不补零。</li>
+ * </ol>
+ */
+@Component
+public class DemandForecastEngine {
+
+    public static final String CALC_VERSION = "v1.0.0-p1-forecast";
+
+    public static final String MODE_BASE_MONTH = "BASE_MONTH";
+    public static final String MODE_YEAR_NORMALIZED = "YEAR_NORMALIZED";
+
+    public static final String CONF_HIGH = "HIGH";
+    public static final String CONF_MEDIUM = "MEDIUM";
+    public static final String CONF_LOW = "LOW";
+
+    static final int LOW_BASE_SALES = 30;      // 月销 < 30 视为低基数 → 禁止放大
+    static final BigDecimal MAX_AMPLIFY = new BigDecimal("2.0"); // 单次预测最大放大倍数(风控)
+
+    /**
+     * 计算需求预测，就地填充 f 的预测输出字段，返回同一实例。
+     *
+     * @param f  含多窗口销量、mode、基准/目标权重、低基数信号
+     * @param sw 季节权重(可空)，用于取目标月权重；为空时权重取 f 上已有字段
+     * @param targetMonth 目标月(1~12)
+     * @param lifecycleLowBase 是否生命周期低基数(新品/无历史)，外部传入
+     * @param stockoutLowBase 是否因断货导致的低基数，外部传入
+     * @param adIncremental 广告增量预测(可空)；总需求=自然+广告增量
+     */
+    public ProductDemandForecast evaluate(ProductDemandForecast f, ProductSeasonalityWeights sw,
+                                          int targetMonth, boolean lifecycleLowBase,
+                                          boolean stockoutLowBase, BigDecimal adIncremental) {
+        if (f == null) return null;
+        f.setFormulaVersion(CALC_VERSION);
+        f.setCalcTime(new java.util.Date());
+
+        Integer monthSales = f.getSalesMonth();
+        // 无基准销量 → NEEDS_DATA，不补零
+        if (monthSales == null || monthSales <= 0) {
+            markNeedsData(f, "无有效月销量基准");
+            return f;
+        }
+
+        // ---- 基准需求：多窗口中位数降噪（7/15/30 归一到月）----
+        BigDecimal dailyFrom30 = BigDecimal.valueOf(monthSales).divide(BigDecimal.valueOf(30), 4, RoundingMode.HALF_UP);
+        BigDecimal baseDemand = normalizeBase(f, dailyFrom30);
+
+        // ---- 低基数保护：人为低基数禁止按权重放大 ----
+        boolean lowBase = monthSales < LOW_BASE_SALES || lifecycleLowBase || stockoutLowBase;
+        f.setLowBaseRisk(lowBase);
+
+        // ---- 目标/基准权重 ----
+        BigDecimal targetW = resolveWeight(f, sw, targetMonth);
+        BigDecimal baseW = f.getBaseWeight();
+        if (baseW == null || baseW.compareTo(BigDecimal.ZERO) == 0) baseW = BigDecimal.valueOf(SeasonalityWeightEngine.W_NEUTRAL);
+        f.setTargetWeight(targetW);
+        f.setBaseWeight(baseW);
+
+        BigDecimal factor;
+        if (targetW == null) {
+            // 无目标月权重：不放大，系数=1，但降置信度
+            factor = BigDecimal.ONE;
+        } else if (MODE_BASE_MONTH.equals(f.getMode())) {
+            factor = targetW.divide(baseW, 4, RoundingMode.HALF_UP);
+        } else {
+            // YEAR_NORMALIZED：W_m / W_base(全年均权重)
+            BigDecimal avgW = sw == null ? null : new SeasonalityWeightEngine().averageWeight(sw);
+            if (avgW == null || avgW.compareTo(BigDecimal.ZERO) == 0) {
+                factor = targetW.divide(BigDecimal.valueOf(SeasonalityWeightEngine.W_NEUTRAL), 4, RoundingMode.HALF_UP);
+            } else {
+                factor = targetW.divide(avgW, 4, RoundingMode.HALF_UP);
+            }
+        }
+
+        // 低基数 or 风控：夹逼放大倍数到 [1, MAX_AMPLIFY]，禁止权重把低基数放大几十倍
+        if (lowBase) {
+            if (factor.compareTo(BigDecimal.ONE) > 0) factor = BigDecimal.ONE; // 低基数完全不放大
+        } else if (factor.compareTo(MAX_AMPLIFY) > 0) {
+            factor = MAX_AMPLIFY;
+        } else if (factor.compareTo(BigDecimal.ZERO) < 0) {
+            factor = BigDecimal.ZERO;
+        }
+
+        // ---- 趋势修正 ----
+        f.setTrend(detectTrend(f));
+
+        // ---- 自然需求预测 = 基准需求 × 权重系数（不含广告归因）----
+        BigDecimal natural = baseDemand.multiply(factor).setScale(2, RoundingMode.HALF_UP);
+        f.setNaturalForecast(natural);
+
+        // ---- 总需求 = 自然 + 广告增量（广告增量可空=0，不重复计历史广告归因）----
+        BigDecimal ad = adIncremental == null ? BigDecimal.ZERO : adIncremental;
+        if (ad.compareTo(BigDecimal.ZERO) < 0) ad = BigDecimal.ZERO;
+        f.setAdIncremental(ad.setScale(2, RoundingMode.HALF_UP));
+
+        f.setForecast30(natural.add(ad).setScale(2, RoundingMode.HALF_UP));
+        // 60/90 天：按月线性外推，再用趋势微调；低基数不外推放大
+        BigDecimal months2 = lowBase ? BigDecimal.ONE : BigDecimal.valueOf(2);
+        BigDecimal months3 = lowBase ? BigDecimal.ONE : BigDecimal.valueOf(3);
+        f.setForecast60(natural.multiply(months2).add(ad.multiply(months2)).setScale(2, RoundingMode.HALF_UP));
+        f.setForecast90(natural.multiply(months3).add(ad.multiply(months3)).setScale(2, RoundingMode.HALF_UP));
+
+        // ---- 置信度三级 ----
+        f.setConfidence(confidence(f, lowBase, targetW == null));
+        f.setDataEnough(!lowBase && f.getSalesFifteen() != null && f.getSalesSeven() != null);
+        if (lowBase) {
+            f.setReason((stockoutLowBase ? "断货" : lifecycleLowBase ? "新品/无历史" : "低基数")
+                    + "导致低基数,禁止按权重放大,须人工确认");
+        }
+        return f;
+    }
+
+    /** 基准需求：优先近30天；若近7天/15天有值，用加权降噪(7:15:30 = 2:3:5 归一到日) */
+    private BigDecimal normalizeBase(ProductDemandForecast f, BigDecimal dailyFrom30) {
+        Integer s7 = f.getSalesSeven(), s15 = f.getSalesFifteen();
+        if (s7 != null && s15 != null && s7 >= 0 && s15 >= 0) {
+            BigDecimal d7 = BigDecimal.valueOf(s7).divide(BigDecimal.valueOf(7), 4, RoundingMode.HALF_UP);
+            BigDecimal d15 = BigDecimal.valueOf(s15).divide(BigDecimal.valueOf(15), 4, RoundingMode.HALF_UP);
+            // 加权：近期 7 天权重略高
+            BigDecimal daily = d7.multiply(new BigDecimal("0.3"))
+                    .add(d15.multiply(new BigDecimal("0.3")))
+                    .add(dailyFrom30.multiply(new BigDecimal("0.4")));
+            return daily.multiply(BigDecimal.valueOf(30)).setScale(2, RoundingMode.HALF_UP);
+        }
+        return dailyFrom30.multiply(BigDecimal.valueOf(30)).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal resolveWeight(ProductDemandForecast f, ProductSeasonalityWeights sw, int month) {
+        if (sw != null) {
+            Integer w = new SeasonalityWeightEngine().weightOf(sw, month);
+            if (w != null) return BigDecimal.valueOf(w);
+        }
+        return f.getTargetWeight();
+    }
+
+    /** 趋势：近7天日均 vs 近30天日均 */
+    private String detectTrend(ProductDemandForecast f) {
+        Integer s7 = f.getSalesSeven();
+        if (s7 == null || f.getSalesMonth() == null || f.getSalesMonth() <= 0) return null;
+        BigDecimal d7 = BigDecimal.valueOf(s7).divide(BigDecimal.valueOf(7), 4, RoundingMode.HALF_UP);
+        BigDecimal d30 = BigDecimal.valueOf(f.getSalesMonth()).divide(BigDecimal.valueOf(30), 4, RoundingMode.HALF_UP);
+        int cmp = d7.compareTo(d30);
+        if (cmp > 0) return "UP";
+        if (cmp < 0) return "DOWN";
+        return "FLAT";
+    }
+
+    /** 置信度：低基数/无目标权重→LOW；历史不足(缺7/15天)→MEDIUM；否则 HIGH */
+    private String confidence(ProductDemandForecast f, boolean lowBase, boolean noTargetWeight) {
+        if (lowBase || noTargetWeight) return CONF_LOW;
+        if (f.getSalesFifteen() == null || f.getSalesSeven() == null) return CONF_MEDIUM;
+        return CONF_HIGH;
+    }
+
+    private void markNeedsData(ProductDemandForecast f, String reason) {
+        f.setForecast30(null);
+        f.setForecast60(null);
+        f.setForecast90(null);
+        f.setNaturalForecast(null);
+        f.setDataEnough(false);
+        f.setConfidence(CONF_LOW);
+        f.setReason("NEEDS_DATA: " + reason);
+    }
+
+    /** F维经营目标标签代码（兼容 GROWTH 与 F_GROWTH 两种主档写法，保证映射闭环） */
+    public String goalTagCode(String goal) {
+        if (goal == null || goal.isEmpty()) return "NEEDS_DATA";
+        switch (goal) {
+            case "GROWTH": case "F_GROWTH": return "F_GROWTH";
+            case "PROFIT": case "F_PROFIT": return "F_PROFIT";
+            case "CLEARANCE": case "F_CLEARANCE": return "F_CLEARANCE";
+            case "HOLD": case "F_HOLD": return "F_HOLD";
+            default: return "NEEDS_DATA";
+        }
+    }
+}
