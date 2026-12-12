@@ -53,6 +53,13 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.saveManualTag(tag, operator));
     }
 
+    @ApiOperation("批量导入经营标签（逐行校验/幂等/锁定/写历史，单行失败不影响其它行，最多5000行）")
+    @PostMapping("/tag/batch-import")
+    public Result<Map<String, Object>> batchImportTags(@RequestBody List<ProductStrategyTag> rows,
+            @RequestParam(required = false) Long operator) {
+        return Result.success(p1StrategyService.batchImportTags(rows, operator));
+    }
+
     @ApiOperation("查询经营主档（经营目标/负责人/最低利润）")
     @GetMapping("/profiles")
     public Result<List<Map<String, Object>>> profiles(

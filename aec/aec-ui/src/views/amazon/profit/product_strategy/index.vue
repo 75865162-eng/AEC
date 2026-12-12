@@ -18,6 +18,13 @@
 				<el-button type="warning" @click="writeRecalc">正式重算(写库)</el-button>
 			</el-form-item>
 		</el-form>
+		<el-form :inline="true" size="small" class="filter-bar">
+			<el-form-item>
+				<el-button type="success" plain @click="openImport">批量导入标签</el-button>
+				<el-button plain @click="downloadTemplate">下载导入模板</el-button>
+				<span class="imp-hint">按模板填写 A/B/C/D/F 标签后上传，逐行校验落库并锁定，不写亚马逊。</span>
+			</el-form-item>
+		</el-form>
 
 		<div class="stat-bar">
 			<span>共 <b>{{ total }}</b> 条</span>
@@ -93,6 +100,47 @@
 				<div class="d-note">人工标签 locked=1，系统重算只更新未锁定项；如需恢复系统自动判定可联系管理员解锁。所有写入只落本系统标签/主档，不写亚马逊、不下单。</div>
 			</div>
 		</el-drawer>
+
+		<!-- 批量导入标签：下载模板 → 上传 → 解析预览 → 确认导入 → 逐行结果 -->
+		<el-dialog v-model="importVisible" title="批量导入经营标签" width="900px" :close-on-click-modal="false">
+			<div class="imp-steps">
+				<el-button plain size="small" @click="downloadTemplate">1. 下载导入模板</el-button>
+				<span class="imp-arrow">→</span>
+				<el-upload :auto-upload="false" :show-file-list="false" accept=".xlsx,.xls"
+					:on-change="onImportFile" :limit="1">
+					<el-button type="primary" size="small">2. 选择填写好的 Excel</el-button>
+				</el-upload>
+				<span class="imp-hint">列：sku / asin / marketplaceid / dimension / tagCode / reason；dimension 填 A/B/C/D/F，tagCode 按模板说明。非法行会在结果里标红，不影响其它行。</span>
+			</div>
+			<div v-if="importPreview && importPreview.length" class="imp-preview">
+				<div class="imp-preview-tip">已解析 {{ importPreview.length }} 行，确认后将逐行落库并锁定（人工标签不被重算覆盖）。</div>
+				<el-table :data="importPreview" border stripe size="small" height="320">
+					<el-table-column prop="row" label="行" width="50" />
+					<el-table-column prop="sku" label="SKU" width="140" />
+					<el-table-column prop="marketplaceid" label="站点" width="110" />
+					<el-table-column prop="dimension" label="维度" width="70" align="center" />
+					<el-table-column prop="tagCode" label="标签代码" width="150" />
+					<el-table-column prop="reason" label="备注" min-width="140" show-overflow-tooltip />
+				</el-table>
+			</div>
+			<div v-if="importResult" class="imp-result">
+				<el-alert :title="`导入完成：共 ${importResult.total} 行，成功 ${importResult.success} 行，失败 ${importResult.failed} 行${importResult.received > importResult.total ? '（超出5000行上限已截断）' : ''}`"
+					:type="importResult.failed > 0 ? 'warning' : 'success'" :closable="false" show-icon />
+				<el-table v-if="failRows.length" :data="failRows" border size="small" height="180" style="margin-top:8px">
+					<el-table-column prop="row" label="行" width="50" />
+					<el-table-column prop="sku" label="SKU" width="140" />
+					<el-table-column prop="dimension" label="维度" width="70" />
+					<el-table-column prop="tagCode" label="标签代码" width="150" />
+					<el-table-column prop="reason" label="失败原因" min-width="200" />
+				</el-table>
+			</div>
+			<template #footer>
+				<el-button @click="importVisible = false">关闭</el-button>
+				<el-button type="primary" :disabled="!importRows.length" :loading="importing" @click="doImport">
+					3. 确认导入 {{ importRows.length }} 行
+				</el-button>
+			</template>
+		</el-dialog>
 	</div>
 </template>
 
@@ -102,6 +150,8 @@ export default { name: "商品策略中心" };
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import * as XLSX from 'xlsx';
+import { saveAs } from 'file-saver';
 import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 
 const form = reactive({ sku: '', status: '', dimension: '' });
@@ -241,6 +291,121 @@ function saveProfile() {
 	}).catch(e => ElMessage.error('保存失败：' + (e.message || '未知错误')));
 }
 
+// ===== 批量导入标签 =====
+const importVisible = ref(false);
+const importRows = ref([]);       // 解析出的合法结构行（发给后端）
+const importPreview = ref([]);    // 预览展示行
+const importResult = ref(null);
+const importing = ref(false);
+const failRows = computed(() => (importResult.value?.details || []).filter(d => !d.ok));
+
+// 模板列：表头(中) → 字段名；白名单与后端 VALID_TAGS 严格一致
+const tplColumns = [
+	{ key: 'sku', label: 'SKU' },
+	{ key: 'asin', label: 'ASIN' },
+	{ key: 'marketplaceid', label: '站点ID' },
+	{ key: 'dimension', label: '维度(A/B/C/D/F)' },
+	{ key: 'tagCode', label: '标签代码' },
+	{ key: 'reason', label: '备注' }
+];
+const tplExamples = [
+	{ sku: 'SKU示例1', asin: 'B0XXXXXXX', marketplaceid: 'ATVPDKIKX0DER', dimension: 'A', tagCode: 'A_MATURE', reason: '示例：成熟期' },
+	{ sku: 'SKU示例2', asin: 'B0YYYYYYY', marketplaceid: 'ATVPDKIKX0DER', dimension: 'D', tagCode: 'D_PEAK', reason: '示例：旺季' }
+];
+const tplValid = {
+	A: 'A_NEW / A_GROWTH / A_MATURE / A_DECLINE / NEEDS_DATA',
+	B: 'B_OUT_OF_STOCK / B_LOW / B_HEALTHY / B_OVERSTOCK / NEEDS_DATA',
+	C: 'C_NEW_PROTECT / C_NEW_ACCELERATE / C_NEW_TEST / C_DECLINE_REVIEW / C_CONTROL / C_DEFEND / C_CLEAR / C_BALANCE / NEEDS_DATA',
+	D: 'D_PEAK / D_NORMAL / D_LOW / NEEDS_DATA',
+	F: 'F_GROWTH / F_PROFIT / F_CLEARANCE / F_HOLD / NEEDS_DATA'
+};
+
+function openImport() {
+	importVisible.value = true;
+	importRows.value = [];
+	importPreview.value = [];
+	importResult.value = null;
+}
+
+function downloadTemplate() {
+	// Sheet1 导入数据（表头 + 示例）；Sheet2 字段与合法值说明
+	const dataRows = [tplColumns.map(c => c.label)];
+	for (const ex of tplExamples) dataRows.push(tplColumns.map(c => ex[c.key] || ''));
+	const ws1 = XLSX.utils.aoa_to_sheet(dataRows);
+	ws1['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 20 }, { wch: 24 }];
+	const guide = [
+		['商品经营标签导入模板'],
+		[''],
+		['填写说明'],
+		['1. sku 必填；asin / marketplaceid / reason 可选。'],
+		['2. dimension 只能填 A / B / C / D / F 单个字母（大小写均可）。'],
+		['3. tagCode 必须与 dimension 对应；非法行会导入失败但不影响其它行。'],
+		['4. 每次最多 5000 行；导入后标签 locked=1，系统重算不会覆盖。'],
+		['5. 本操作只写本系统标签表，不写亚马逊、不下单。'],
+		[''],
+		['维度', '合法标签代码']
+	];
+	for (const k of ['A', 'B', 'C', 'D', 'F']) guide.push([k, tplValid[k]]);
+	const ws2 = XLSX.utils.aoa_to_sheet(guide);
+	ws2['!cols'] = [{ wch: 14 }, { wch: 100 }];
+	const wb = XLSX.utils.book_new();
+	XLSX.utils.book_append_sheet(wb, ws1, '标签导入');
+	XLSX.utils.book_append_sheet(wb, ws2, '填写说明');
+	const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+	saveAs(new Blob([buf], { type: 'application/octet-stream' }), '商品经营标签导入模板.xlsx');
+	ElMessage.success('模板已下载');
+}
+
+function onImportFile(file) {
+	importResult.value = null;
+	const raw = file && file.raw ? file.raw : file;
+	if (!raw) return;
+	const reader = new FileReader();
+	reader.onload = e => {
+		try {
+			const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+			const sheet = wb.Sheets[wb.SheetNames[0]];
+			const arr = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+			const rows = [];
+			const preview = [];
+			arr.forEach((r, i) => {
+				const sku = strVal(r['SKU'] ?? r['sku']);
+				if (!sku) return; // 跳过空行/SKU为空，不臆造
+				const row = {
+					sku,
+					asin: strVal(r['ASIN'] ?? r['asin']),
+					marketplaceid: strVal(r['站点ID'] ?? r['marketplaceid']),
+					dimension: strVal(r['维度(A/B/C/D/F)'] ?? r['dimension']),
+					tagCode: strVal(r['标签代码'] || r['tagCode']),
+					reason: strVal(r['备注'] || r['reason'])
+				};
+				rows.push(row);
+				preview.push(Object.assign({ row: i + 2 }, row));
+			});
+			importRows.value = rows;
+			importPreview.value = preview;
+			if (!rows.length) ElMessage.warning('未解析到有效数据行（SKU 不能为空）');
+			else ElMessage.success(`已解析 ${rows.length} 行，请确认导入`);
+		} catch (err) {
+			ElMessage.error('文件解析失败：' + (err.message || '未知错误'));
+		}
+	};
+	reader.readAsArrayBuffer(raw);
+}
+function strVal(v) { return v == null ? '' : String(v).trim(); }
+
+function doImport() {
+	if (!importRows.value.length) return;
+	importing.value = true;
+	p1StrategyApi.batchImportTags(importRows.value).then(res => {
+		const d = res.data || {};
+		importResult.value = d;
+		ElMessage.success(`导入完成：成功 ${d.success} / ${d.total} 行`);
+		loadData();
+	}).catch(e => ElMessage.error('导入失败：' + (e.message || '未知错误')))
+		.finally(() => { importing.value = false; });
+}
+
 onMounted(() => { loadData(); });
 </script>
 
@@ -265,4 +430,10 @@ onMounted(() => { loadData(); });
 .tag-edit-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .tag-edit-label { width: 70px; font-size: 13px; color: #606266; }
 .locked-tip { font-size: 12px; color: #e6a23c; }
+.imp-hint { margin-left: 10px; font-size: 12px; color: #909399; }
+.imp-steps { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.imp-arrow { color: #c0c4cc; font-size: 16px; }
+.imp-preview { margin-top: 14px; }
+.imp-preview-tip { font-size: 12px; color: #606266; margin-bottom: 6px; }
+.imp-result { margin-top: 14px; }
 </style>

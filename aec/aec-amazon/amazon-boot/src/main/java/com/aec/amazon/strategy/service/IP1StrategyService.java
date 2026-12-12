@@ -24,6 +24,13 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
      */
     Map<String, Object> saveManualTag(ProductStrategyTag tag, Long operator);
 
+    /**
+     * 批量导入经营标签：逐行复用 saveManualTag 的校验/幂等/锁定/历史口径。
+     * 单行非法只记失败原因、不影响其它行；不臆造、不补零。
+     * @return total/success/failed/details（每行 sku/dimension/tagCode/ok/reason）
+     */
+    Map<String, Object> batchImportTags(List<ProductStrategyTag> rows, Long operator);
+
     /** 查询经营主档（C/F 维目标来源，前端可维护） */
     List<Map<String, Object>> queryProfiles(String sku, Integer limit);
 

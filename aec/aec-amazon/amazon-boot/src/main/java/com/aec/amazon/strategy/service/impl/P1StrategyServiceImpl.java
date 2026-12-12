@@ -116,6 +116,51 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         return r;
     }
 
+    /**
+     * 批量导入：逐行复用单条口径（校验白名单→幂等落库→锁定→变化历史）。
+     * 单行失败只记录原因，不中断其它行；空行/非法标签不臆造、不补零。
+     * 上限 5000 行防滥用。
+     */
+    @Override
+    public Map<String, Object> batchImportTags(List<ProductStrategyTag> rows, Long operator) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        List<Map<String, Object>> details = new ArrayList<>();
+        if (rows == null || rows.isEmpty()) {
+            r.put("total", 0); r.put("success", 0); r.put("failed", 0);
+            r.put("details", details); r.put("reason", "无导入数据");
+            return r;
+        }
+        int limit = Math.min(rows.size(), 5000);
+        int success = 0, failed = 0;
+        for (int i = 0; i < limit; i++) {
+            ProductStrategyTag row = rows.get(i);
+            Map<String, Object> d = new LinkedHashMap<>();
+            d.put("row", i + 1);
+            d.put("sku", row == null ? null : row.getSku());
+            d.put("dimension", row == null ? null : row.getDimension());
+            d.put("tagCode", row == null ? null : row.getTagCode());
+            try {
+                Map<String, Object> one = saveManualTag(row, operator);
+                boolean ok = Boolean.TRUE.equals(one.get("ok"));
+                d.put("ok", ok);
+                if (!ok) d.put("reason", one.get("reason"));
+                if (ok) d.put("changed", one.get("changed"));
+                if (ok) success++; else failed++;
+            } catch (Exception e) {
+                d.put("ok", false);
+                d.put("reason", "系统异常：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                failed++;
+            }
+            details.add(d);
+        }
+        r.put("total", limit);
+        r.put("received", rows.size());
+        r.put("success", success);
+        r.put("failed", failed);
+        r.put("details", details);
+        return r;
+    }
+
     @Override
     public List<Map<String, Object>> queryProfiles(String sku, Integer limit) {
         List<Map<String, Object>> all = baseMapper.selectAllProfiles();
