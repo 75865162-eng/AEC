@@ -103,6 +103,16 @@
 
 **最终原则：最小改动、充分复用、自动运行、数据真实、授权清晰、生产闭环。以服务器真实结果作为最终交付标准。**
 
+## 八、全站显示默认规则（2026-12-13 新增，以后所有任务必须先遵守）
+
+> 任何新增/修改页面，只要出现「站点」或「SKU」列，一律按本节实现，不得各自拼接或新增私有口径。可执行细则见 main 分支 `outputs/AEC-全站默认规则-站点显示与SKU图片列.md`。
+
+1. **站点显示统一「国家-店铺名」**：格式 `US-AECOB`、`CA-AECOB`（大写，国家码-店铺名），禁止裸 `marketplaceid` / `Amazon.com` / `AECOB-US`。唯一实现：前端公共函数 `formatSiteLabel(row)`（`aec-ui/src/utils/index.js`，已挂全局）。国家段取 `marketplacename/market/marketname` → `getCountryCode(marketplaceid)` → `Amazon.com/.ca/.com.mx` 映射；店铺段取 `groupname/shopName/gname`，缺失按默认店铺 `AECOB`（**不臆造**）；解析不出回退 marketplaceid。
+2. **SKU 列左侧默认带产品图片**：凡有 SKU 列，SKU 文字左侧默认展示缩略图，无图显示统一占位图 `empty/noimage40.png`，加载失败降级占位。唯一实现：全局组件 `<SkuImageCell :row="row" />`（`aec-ui/src/components/SkuImageCell/index.vue`，main.js 已全局注册）；图片字段走 `formatSkuImage(row)`，不补造 URL。需要真实图片时用全局 `enrichRowsWithImages(rows)` → 只读端点 `GET /amazon/api/v1/strategy/product-images`（商品主档 JOIN t_picture + FileUpload.getPictureImage），只写展示字段、不落库、失败不影响主数据。
+3. **例外（保持原业务语义，不改）**：报表中业务维度的「店铺」「国家」两列、「收货站点」「付款站点」、FBA 费率按国家维度、按 marketplaceid 分组只有国家码无店铺维度的场景——不是统一站点标识，保留原展示，避免改变业务口径（G-DATA / G-NO-FAKE）。
+4. **菜单归属**：经营决策驾驶舱(1012222)、AI 决策任务中心(1012220) 归一级「销售」(121)；商品策略中心(1012218)、季节预测中心(1012219) 归一级「产品」(16)。菜单运行时从 `db_admin.t_sys_menu` 读取，改归属后必须清 Redis 路由缓存 `system::<userId>` 并复核生产 DB。
+5. **收尾自检**：本任务页面出现「站点」列是否用 `formatSiteLabel`？出现「SKU」列是否用 `SkuImageCell`？图片是否真实主档而非臆造？缺失数据是否留空/占位而非补零？改菜单是否清缓存并复核？
+
 ###卖家精灵 https://www.sellersprite.com/v3/knowledge/feature/mcp-installation-tutorial
 密钥:<REDACTED_SELLERSPRITE_KEY>
 快速集成 URL
