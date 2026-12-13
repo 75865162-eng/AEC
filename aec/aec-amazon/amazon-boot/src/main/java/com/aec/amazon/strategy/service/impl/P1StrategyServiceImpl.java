@@ -110,6 +110,25 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         return out;
     }
 
+    /**
+     * 全站复用的 SKU 产品图片批量查询（国家-店铺名规则的配套能力）。
+     * 返回 sku|marketplaceid -> 可访问图片URL；无图不返回该键，前端显示占位图，不补造URL。
+     */
+    @Override
+    public Map<String, String> queryProductImageUrls(List<String> skus) {
+        Map<String, String> raw = queryImageMap(skus);
+        Map<String, String> out = new HashMap<>();
+        for (Map.Entry<String, String> e : raw.entrySet()) {
+            String url = fileUpload.getPictureImage(e.getValue());
+            if (url == null || url.isEmpty()) continue;
+            out.put(e.getKey(), url); // sku|marketplaceid 精确键
+            String sku = e.getKey().split("\\|")[0];
+            // 仅当该 sku 尚无映射时放置 sku 简键，保证只按 sku 展示的页面也能复用
+            if (!out.containsKey(sku)) out.put(sku, url);
+        }
+        return out;
+    }
+
     private Map<Long, String> queryGroupNameMap(List<Long> groupids) {
         Map<Long, String> out = new HashMap<>();
         if (groupids == null || groupids.isEmpty()) return out;

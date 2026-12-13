@@ -10,7 +10,7 @@
 						<span v-else>{{ scopeName(s.row.scope) }}</span>
 					</template></el-table-column>
 					<el-table-column prop="msku" label="产品SKU" width="120" />
-					<el-table-column prop="marketplaceid" label="站点" width="90" />
+					<el-table-column label="站点" width="120" prop="marketplaceid"><template #default="s">{{ formatSiteLabel(s.row) }}</template></el-table-column>
 					<el-table-column label="物流渠道" width="130"><template #default="s">{{ routeName(s.row.transtype) }}</template></el-table-column>
 					<el-table-column prop="purchase_days" label="采购+生产(天)" width="110" align="right" />
 					<el-table-column prop="domestic_process_days" label="国内处理(天)" width="110" align="right" />

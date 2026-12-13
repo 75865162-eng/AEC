@@ -30,4 +30,9 @@ function saveProfile(data) {
 	return request.post('/amazon/api/v1/strategy/profile/save', data);
 }
 
-export default { queryHealth, queryTags, recalculate, saveTag, batchImportTags, queryProfiles, saveProfile };
+// 全站复用：按 SKU 批量取产品图片可访问 URL（SKU 左侧图片默认规则）
+function productImages(skus) {
+	return request.get('/amazon/api/v1/strategy/product-images', { params: { skus } });
+}
+
+export default { queryHealth, queryTags, recalculate, saveTag, batchImportTags, queryProfiles, saveProfile, productImages };

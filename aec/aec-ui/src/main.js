@@ -35,6 +35,11 @@ import FileUpload from "@/components/FileUpload/Upload.vue"
 import ImageUpload from "@/components/ImageUpload"
 // 图片预览组件
 import ImagePreview from "@/components/ImagePreview"
+// SKU 图片单元格（全站默认规则：SKU 左侧展示产品图片）
+import SkuImageCell from "@/components/SkuImageCell"
+// 全站默认规则工具：站点显示（国家-店铺名）+ SKU 图片补齐
+import { formatSiteLabel, formatSkuImage } from '@/utils/index'
+import { enrichRowsWithImages } from '@/utils/strategyDisplay'
 // 字典标签组件
 import DictTag from '@/components/DictTag'
 import mitt from 'mitt';
@@ -46,6 +51,10 @@ app.use(ElementPlus, {
 	size: 'default',
 })
 app.config.globalProperties.$require = require;
+// 全站默认规则：站点显示统一"国家-店铺名"、SKU 图片解析、批量补图
+app.config.globalProperties.formatSiteLabel = formatSiteLabel;
+app.config.globalProperties.formatSkuImage = formatSkuImage;
+app.config.globalProperties.enrichRowsWithImages = enrichRowsWithImages;
 app.config.globalProperties.listDictsByCode = listDictsByCode;
 
 app.config.globalProperties.$message.success = (msg) => {
@@ -95,6 +104,7 @@ app.component('DictTag', DictTag)
 app.component('FileUpload', FileUpload)
 app.component('ImageUpload', ImageUpload)
 app.component('ImagePreview', ImagePreview)
+app.component('SkuImageCell', SkuImageCell)
 app.component('RightToolbar', RightToolbar)
 app.component('Editor', Editor)
 app.component('Pagination', Pagination)

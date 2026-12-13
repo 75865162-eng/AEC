@@ -143,7 +143,7 @@
 				<el-table :data="importPreview" border stripe size="small" height="320">
 					<el-table-column prop="row" label="行" width="50" />
 					<el-table-column prop="sku" label="SKU" width="140" />
-					<el-table-column prop="marketplaceid" label="站点" width="110" />
+					<el-table-column label="站点" width="120" prop="marketplaceid"><template #default="s">{{ formatSiteLabel(s.row) }}</template></el-table-column>
 					<el-table-column prop="dimension" label="维度" width="70" align="center" />
 					<el-table-column prop="tagCode" label="标签代码" width="150" />
 					<el-table-column prop="reason" label="备注" min-width="140" show-overflow-tooltip />
