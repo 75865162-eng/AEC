@@ -46,6 +46,7 @@ public class DqController {
             @RequestParam(required = false) String severity,
             @RequestParam(required = false) String issueStatus,
             @RequestParam(required = false) String assignedUserId,
+            @RequestParam(required = false) String asin,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String timeFrom,
             @RequestParam(required = false) String timeTo,
@@ -58,6 +59,7 @@ public class DqController {
         q.put("severity", severity);
         q.put("issueStatus", issueStatus);
         q.put("assignedUserId", assignedUserId);
+        q.put("asin", asin);
         q.put("keyword", keyword);
         q.put("timeFrom", timeFrom);
         q.put("timeTo", timeTo);

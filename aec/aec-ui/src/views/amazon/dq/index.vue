@@ -15,6 +15,7 @@
   <el-card shadow="never" class="dq-filter">
     <el-form :inline="true" size="small">
       <el-form-item label="店铺"><el-input v-model="q.sellerAccountId" placeholder="卖家账号ID" clearable style="width:150px"/></el-form-item>
+      <el-form-item label="ASIN"><el-input v-model="q.asin" placeholder="按 ASIN 定位" clearable style="width:150px"/></el-form-item>
       <el-form-item label="Marketplace"><el-input v-model="q.marketplace" placeholder="站点ID" clearable style="width:140px"/></el-form-item>
       <el-form-item label="业务模块">
         <el-select v-model="q.domainCode" clearable placeholder="全部" style="width:130px">
@@ -94,6 +95,9 @@
         </el-table-column>
         <el-table-column label="对象" width="150" show-overflow-tooltip>
           <template #default="{row}">{{ formatSiteLabel(row) }} · {{row.objectId||'-'}}</template>
+        </el-table-column>
+        <el-table-column prop="asin" label="ASIN" width="150" show-overflow-tooltip>
+          <template #default="{row}">{{row.asin||'-'}}</template>
         </el-table-column>
         <el-table-column prop="currentValue" label="当前值" width="120" show-overflow-tooltip/>
         <el-table-column prop="affectedCount" label="影响数" width="90" sortable/>
@@ -347,7 +351,7 @@ export default {
       scanning: false,
       loading: false,
       page: 1,
-      q: { sellerAccountId:'', marketplace:'', domainCode:'', issueType:'', severity:'', issueStatus:'', assignedUserId:'', limit:500 },
+      q: { sellerAccountId:'', asin:'', marketplace:'', domainCode:'', issueType:'', severity:'', issueStatus:'', assignedUserId:'', limit:500 },
       timeRange: [],
       domains: [
         {v:'PRODUCT',l:'商品'},{v:'ORDER',l:'订单'},{v:'FINANCE',l:'财务'},{v:'PROFIT',l:'利润'},

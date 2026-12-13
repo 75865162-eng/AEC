@@ -4,7 +4,7 @@
 
     <sql id="cols">
         id,issue_key,rule_code,rule_version,tenant_id,seller_account_id,marketplace,
-        domain_code,object_type,object_id,field_code,issue_type,severity,issue_status,
+        domain_code,object_type,object_id,asin,field_code,issue_type,severity,issue_status,
         issue_title,issue_description,current_value,expected_value,affected_count,affected_amount,currency,
         first_detected_at,last_detected_at,last_verified_at,recurrence_count,assigned_user_id,repair_route,
         created_at,updated_at
@@ -20,8 +20,9 @@
             <if test="q.severity != null and q.severity != ''">AND severity = #{q.severity}</if>
             <if test="q.issueStatus != null and q.issueStatus != ''">AND issue_status = #{q.issueStatus}</if>
             <if test="q.assignedUserId != null and q.assignedUserId != ''">AND assigned_user_id = #{q.assignedUserId}</if>
+            <if test="q.asin != null and q.asin != ''">AND asin = #{q.asin}</if>
             <if test="q.keyword != null and q.keyword != ''">
-                AND (object_id LIKE CONCAT('%',#{q.keyword},'%') OR issue_title LIKE CONCAT('%',#{q.keyword},'%'))
+                AND (object_id LIKE CONCAT('%',#{q.keyword},'%') OR asin LIKE CONCAT('%',#{q.keyword},'%') OR issue_title LIKE CONCAT('%',#{q.keyword},'%'))
             </if>
             <if test="q.timeFrom != null and q.timeFrom != ''">AND last_detected_at &gt;= #{q.timeFrom}</if>
             <if test="q.timeTo != null and q.timeTo != ''">AND last_detected_at &lt;= #{q.timeTo}</if>
@@ -55,12 +56,12 @@
     <insert id="upsertIssue">
         INSERT INTO db_amazon.t_dq_issue
           (issue_key,rule_code,rule_version,tenant_id,seller_account_id,marketplace,domain_code,
-           object_type,object_id,field_code,issue_type,severity,issue_status,issue_title,issue_description,
+           object_type,object_id,asin,field_code,issue_type,severity,issue_status,issue_title,issue_description,
            current_value,expected_value,affected_count,affected_amount,currency,
            first_detected_at,last_detected_at,recurrence_count,created_at,updated_at)
         VALUES
           (#{i.issueKey},#{i.ruleCode},#{i.ruleVersion},#{i.tenantId},#{i.sellerAccountId},#{i.marketplace},#{i.domainCode},
-           #{i.objectType},#{i.objectId},#{i.fieldCode},#{i.issueType},#{i.severity},#{i.issueStatus},#{i.issueTitle},#{i.issueDescription},
+           #{i.objectType},#{i.objectId},#{i.asin},#{i.fieldCode},#{i.issueType},#{i.severity},#{i.issueStatus},#{i.issueTitle},#{i.issueDescription},
            #{i.currentValue},#{i.expectedValue},#{i.affectedCount},#{i.affectedAmount},#{i.currency},
            #{i.firstDetectedAt},#{i.lastDetectedAt},0,NOW(),NOW())
         ON DUPLICATE KEY UPDATE

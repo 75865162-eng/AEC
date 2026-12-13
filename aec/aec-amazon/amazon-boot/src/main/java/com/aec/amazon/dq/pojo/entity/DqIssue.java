@@ -25,6 +25,7 @@ public class DqIssue {
     private String domainCode;
     private String objectType;
     private String objectId;
+    private String asin; // 商品域问题的 ASIN，便于按 ASIN 定位；源表无 ASIN 时为 null
     private String fieldCode;
     private String issueType;
     private String severity;

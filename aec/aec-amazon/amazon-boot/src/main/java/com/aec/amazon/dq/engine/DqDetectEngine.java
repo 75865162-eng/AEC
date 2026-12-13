@@ -66,9 +66,11 @@ public class DqDetectEngine {
         for (Map<String, Object> row : rows) {
             DqIssue issue = buildBase(rule);
             String objectId = str(row.get("object_id"));
+            String asin = str(row.get("asin"));
             String marketplace = str(row.get("marketplace"));
             String currentValue = str(row.get("current_value"));
             issue.setObjectId(objectId);
+            issue.setAsin(asin);
             issue.setMarketplace(marketplace);
             issue.setCurrentValue(currentValue);
             issue.setIssueKey(md5(joinKey(issue)));
