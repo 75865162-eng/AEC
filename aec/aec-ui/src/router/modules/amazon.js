@@ -1,5 +1,11 @@
 /** When your routing erp is too long, you can split it into small modules **/
 export default [
+  {
+  	path:"amazon/dq/center",
+  	name:'data_health_center',
+  	meta:{ title:'数据质量与状态监测中心' },
+  	component:()=>import("@/views/amazon/dq/index.vue")
+  },
  {
  		path:"shipmentdetails",
  		name:'shipmentdetails',

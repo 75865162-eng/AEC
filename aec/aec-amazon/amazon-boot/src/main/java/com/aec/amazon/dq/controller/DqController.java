@@ -1,0 +1,107 @@
+package com.aec.amazon.dq.controller;
+
+import com.aec.amazon.dq.pojo.entity.DqIssue;
+import com.aec.amazon.dq.pojo.entity.DqRule;
+import com.aec.amazon.dq.service.IDqService;
+import com.aec.common.result.Result;
+import io.swagger.annotations.Api;
+import io.swagger.annotations.ApiOperation;
+import org.springframework.web.bind.annotation.*;
+
+import jakarta.annotation.Resource;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 全站数据质量与状态监测中心（Data Health Center）接口。
+ * 第一阶段：只读扫描 + 问题工作台；状态流转仅改问题自身状态，不改任何业务数据。
+ */
+@Api(tags = "数据质量与状态监测中心")
+@RestController
+@RequestMapping("/api/v1/dq")
+public class DqController {
+
+    @Resource
+    private IDqService dqService;
+
+    @ApiOperation("全站健康总览")
+    @GetMapping("/overview")
+    public Result<Map<String, Object>> overview() {
+        return Result.success(dqService.overview());
+    }
+
+    @ApiOperation("问题工作台（多条件筛选）")
+    @GetMapping("/issues")
+    public Result<List<DqIssue>> issues(
+            @RequestParam(required = false) String sellerAccountId,
+            @RequestParam(required = false) String marketplace,
+            @RequestParam(required = false) String domainCode,
+            @RequestParam(required = false) String issueType,
+            @RequestParam(required = false) String severity,
+            @RequestParam(required = false) String issueStatus,
+            @RequestParam(required = false) String assignedUserId,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String timeFrom,
+            @RequestParam(required = false) String timeTo,
+            @RequestParam(required = false, defaultValue = "500") Integer limit) {
+        Map<String, Object> q = new HashMap<>();
+        q.put("sellerAccountId", sellerAccountId);
+        q.put("marketplace", marketplace);
+        q.put("domainCode", domainCode);
+        q.put("issueType", issueType);
+        q.put("severity", severity);
+        q.put("issueStatus", issueStatus);
+        q.put("assignedUserId", assignedUserId);
+        q.put("keyword", keyword);
+        q.put("timeFrom", timeFrom);
+        q.put("timeTo", timeTo);
+        q.put("limit", limit);
+        return Result.success(dqService.queryIssues(q));
+    }
+
+    @ApiOperation("问题证据明细（可追溯到源头）")
+    @GetMapping("/issues/{issueKey}/evidence")
+    public Result<List<Map<String, Object>>> evidence(@PathVariable String issueKey) {
+        return Result.success(dqService.queryEvidence(issueKey));
+    }
+
+    @ApiOperation("检测规则清单")
+    @GetMapping("/rules")
+    public Result<List<DqRule>> rules(
+            @RequestParam(required = false) String domainCode,
+            @RequestParam(required = false) Integer enabled) {
+        return Result.success(dqService.queryRules(domainCode, enabled));
+    }
+
+    @ApiOperation("触发检测（人工/定时；只读扫描）")
+    @GetMapping("/scan")
+    public Result<Map<String, Object>> scan(
+            @RequestParam(required = false, defaultValue = "MANUAL") String scanType,
+            @RequestParam(required = false) String ruleCode) {
+        return Result.success(dqService.runScan(scanType, ruleCode));
+    }
+
+    @ApiOperation("公式与指标字典")
+    @GetMapping("/formulas")
+    public Result<List<Map<String, Object>>> formulas(@RequestParam(required = false) String domainCode) {
+        return Result.success(dqService.queryFormulas(domainCode));
+    }
+
+    @ApiOperation("API到数据库链路监测")
+    @GetMapping("/sync-chain")
+    public Result<List<Map<String, Object>>> syncChain(
+            @RequestParam(required = false) String taskName,
+            @RequestParam(required = false, defaultValue = "100") Integer limit) {
+        return Result.success(dqService.querySyncChain(taskName, limit));
+    }
+
+    @ApiOperation("问题状态流转（修复任务；仅改问题状态，不改业务数据）")
+    @PostMapping("/issues/{issueKey}/status")
+    public Result<Integer> updateStatus(
+            @PathVariable String issueKey,
+            @RequestParam String status,
+            @RequestParam(required = false) String assignedUserId) {
+        return Result.success(dqService.updateIssueStatus(issueKey, status, assignedUserId));
+    }
+}

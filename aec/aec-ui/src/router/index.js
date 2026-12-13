@@ -18,7 +18,15 @@ const routes = [
       {
         path: 'home',
         name: 'Home',
-		meta:{ keepAlive: true },
+		meta:{ keepAlive: true, title:'首页' },
+        // 首页替换为全站数据质量与状态监测中心（Data Health Center）
+        component: ()=>import("@/views/amazon/dq/index.vue")
+      },
+      {
+        path: 'home-sales',
+        name: 'HomeSales',
+		meta:{ keepAlive: true, title:'销售看板(原首页)' },
+        // 原销售看板保留入口，可回退
         component: ()=>import("@/views/dashboard/index.vue")
       },
 	  {
