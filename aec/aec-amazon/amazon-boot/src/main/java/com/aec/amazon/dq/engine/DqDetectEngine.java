@@ -74,7 +74,9 @@ public class DqDetectEngine {
             issue.setIssueKey(md5(joinKey(issue)));
             issue.setFirstDetectedAt(now);
             issue.setLastDetectedAt(now);
-            issue.setIssueTitle(rule.getRuleName() + (objectId.isEmpty() ? "" : " · " + objectId));
+            // 防御：object_id 可能为 NULL（如商品关键字段全缺失的场景），str() 返回 null，
+            // 直接 isEmpty() 会抛 NPE 被外层 runScan 静默吞掉导致整条规则失败。
+            issue.setIssueTitle(rule.getRuleName() + (objectId == null || objectId.isEmpty() ? "" : " · " + objectId));
             issue.setAffectedCount(1); // 每条检测行对应一个受影响对象；聚合统计由 count_sql 另算
             issueMapper.upsertIssue(issue);
             // 证据：保存该行原始数据（去除计算别名外保留全部列），可追溯到具体业务记录

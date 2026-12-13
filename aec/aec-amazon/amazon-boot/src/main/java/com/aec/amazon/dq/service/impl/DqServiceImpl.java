@@ -7,6 +7,8 @@ import com.aec.amazon.dq.pojo.entity.DqRule;
 import com.aec.amazon.dq.service.IDqService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import jakarta.annotation.Resource;
 import java.util.*;
@@ -14,6 +16,8 @@ import java.util.*;
 /** 数据质量监测服务实现（只读为主，状态流转需权限由 Controller 层保证）。 */
 @Service
 public class DqServiceImpl implements IDqService {
+
+    private static final Logger log = LoggerFactory.getLogger(DqServiceImpl.class);
 
     @Resource
     private DqIssueMapper issueMapper;
@@ -72,12 +76,16 @@ public class DqServiceImpl implements IDqService {
         if (ruleCode != null && !ruleCode.isEmpty()) { sql.append(" AND rule_code=?"); args.add(ruleCode); }
         List<DqRule> rules = jdbcTemplate.query(sql.toString(), (rs, n) -> mapRule(rs), args.toArray());
         int totalFound = 0, ruleRun = 0, ruleFailed = 0;
+        List<String> failedRules = new ArrayList<>();
         for (DqRule r : rules) {
             try {
                 totalFound += detectEngine.runRule(r);
                 ruleRun++;
             } catch (Exception e) {
                 ruleFailed++;
+                // 可观测性：规则失败必须留痕，禁止静默吞异常导致"启用却扫不出"的黑洞。
+                log.error("[DHC] 规则扫描失败 ruleCode={} ruleName={} err={}", r.getRuleCode(), r.getRuleName(), e.toString(), e);
+                failedRules.add(r.getRuleCode());
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -85,6 +93,7 @@ public class DqServiceImpl implements IDqService {
         out.put("rulesEnabled", rules.size());
         out.put("rulesRan", ruleRun);
         out.put("rulesFailed", ruleFailed);
+        out.put("failedRules", failedRules);
         out.put("issuesFound", totalFound);
         out.put("elapsedMs", System.currentTimeMillis() - start);
         return out;
