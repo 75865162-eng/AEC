@@ -20,8 +20,7 @@ CREATE TABLE IF NOT EXISTS db_amazon.t_dq_issue (
   `marketplace` VARCHAR(32) DEFAULT NULL COMMENT '站点(marketplaceid)',
   `domain_code` VARCHAR(32) DEFAULT NULL COMMENT '业务域: PRODUCT/ORDER/FINANCE/PROFIT/ADV/INVENTORY/LOGISTICS/PURCHASE/FORECAST',
   `object_type` VARCHAR(64) DEFAULT NULL COMMENT '对象类型: SKU/ASIN/ORDER/SETTLEMENT/CAMPAIGN...',
-  `object_id` VARCHAR(128) DEFAULT NULL COMMENT '对象标识(真实业务主键, 通常为SKU)',
-  `asin` VARCHAR(64) DEFAULT NULL COMMENT 'ASIN(商品域问题定位用; 源表无ASIN时保持NULL不臆造)',
+  `object_id` VARCHAR(128) DEFAULT NULL COMMENT '对象标识(真实业务主键)',
   `field_code` VARCHAR(64) DEFAULT NULL COMMENT '问题字段',
   `issue_type` VARCHAR(32) NOT NULL COMMENT 'MISSING/INVALID/OUT_OF_RANGE/DUPLICATE/RELATION_ERROR/STALE/RECONCILIATION/FORMULA_ERROR/SYNC_ERROR/SEMANTIC_ERROR',
   `severity` VARCHAR(8) NOT NULL COMMENT 'P0/P1/P2/P3',
@@ -45,7 +44,6 @@ CREATE TABLE IF NOT EXISTS db_amazon.t_dq_issue (
   UNIQUE KEY `uk_issue_key` (`issue_key`),
   KEY `idx_status_severity` (`issue_status`,`severity`),
   KEY `idx_domain_type` (`domain_code`,`object_type`),
-  KEY `idx_asin` (`asin`),
   KEY `idx_marketplace` (`marketplace`),
   KEY `idx_rule` (`rule_code`,`rule_version`),
   KEY `idx_detected` (`last_detected_at`)
@@ -193,7 +191,7 @@ SET @r1=(SELECT COUNT(*) FROM db_amazon.t_dq_rule WHERE rule_code='PRODUCT_KEY_M
 INSERT INTO db_amazon.t_dq_rule
  (`rule_code`,`rule_version`,`rule_name`,`domain_code`,`issue_type`,`severity`,`check_sql`,`count_sql`,`evidence_sql`,`repair_route`,`enabled`,`remark`,`created_at`,`updated_at`)
 SELECT 'PRODUCT_KEY_MISSING','v1.0','商品ASIN/SKU/站点关联完整性','PRODUCT','MISSING','P1',
- 'SELECT sku AS object_id, asin AS asin, marketplaceid AS marketplace FROM db_amazon.t_product_info WHERE sku IS NULL OR sku = '''' OR asin IS NULL OR asin = '''' OR marketplaceid IS NULL OR marketplaceid = ''''',
+ 'SELECT sku AS object_id, marketplaceid AS marketplace FROM db_amazon.t_product_info WHERE sku IS NULL OR sku = '''' OR asin IS NULL OR asin = '''' OR marketplaceid IS NULL OR marketplaceid = ''''',
  'SELECT COUNT(*) FROM db_amazon.t_product_info WHERE sku IS NULL OR sku = '''' OR asin IS NULL OR asin = '''' OR marketplaceid IS NULL OR marketplaceid = ''''',
  'SELECT id, sku, asin, marketplaceid, amazonAuthId, createdate FROM db_amazon.t_product_info WHERE sku IS NULL OR sku = '''' OR asin IS NULL OR asin = '''' OR marketplaceid IS NULL OR marketplaceid = ''''',
  '/amazon/product/list',0,'商品主数据关键字段缺失; 站点显示按 国家-店铺名 规则',NOW(),NOW()
