@@ -1025,7 +1025,7 @@ public class MaterialServiceImpl extends  ServiceImpl<MaterialMapper,Material> i
 				BigDecimal length = new BigDecimal(map.get("length").toString());
 				String widthunits=map.get("wunit").toString();
 				BigDecimal width = new BigDecimal(map.get("width").toString());
-				String heightunits=map.get("lenunit").toString();
+				String heightunits=map.get("hunit").toString();
 				BigDecimal height =new BigDecimal(map.get("height").toString());
 				String weightunits=map.get("weunit").toString();
 				BigDecimal weight = new BigDecimal(map.get("weight").toString());
@@ -1076,6 +1076,9 @@ public class MaterialServiceImpl extends  ServiceImpl<MaterialMapper,Material> i
 					entity.setWeight(weight);
 					entity.setWeightUnits(weightunits);
 					dimensionsInfoService.save(entity);
+					// 新增尺寸后必须回写物料主档,否则 SKU 详情按 pkgdimensions 读取不到尺寸
+					material.setPkgdimensions(entity.getId());
+					this.baseMapper.updateById(material);
 				}
 			}else {
 				errorList.add(map);
