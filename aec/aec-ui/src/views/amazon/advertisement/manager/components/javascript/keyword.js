@@ -323,16 +323,49 @@ export function handleExpandChange(state,row,treeNode,resolve){
  }
 
 // 列表异步补拉建议竞价（只读）：为当前页关键词行填充 suggestedBid。
-// 复用 loadSuggestedkeywords 的解析逻辑；失败保留空值，绝不补零。
+// 采用单次批量请求（Amazon /sp/targets/keywords/recommendations 支持 targets 数组），
+// 响应按 keyword 匹配回填；失败/无值保持空，绝不补零。不写 Amazon、不改竞价。
 export function batchLoadSuggestedBids(records){
 	 if(!records || !records.length) return;
-	 records.forEach(row=>{
-		 if(!row || !row.keywordId) return;
-		 // 已有值或正在加载则跳过，避免重复请求
-		 if(row.suggestLoading || row.suggestedBid) return;
-		 row.suggestLoading=true;
-		 loadSuggestedkeywords(row,()=>{ row.suggestLoading=false; });
-	 });
+	 // 列表行字段来自 getKeywordList：含 keywordText/campaignId/adGroupId/profileid，无 keywordId（仅有 id）
+	 var spRows=records.filter(row=>row && row.keywordText && String(row.campaignType||'').toLowerCase()=='sp');
+	 if(!spRows.length) return;
+	 spRows.forEach(row=>{ row.suggestLoading=true; });
+	 var profileid=spRows[0].profileid;
+	 var campaignId=spRows[0].campaignId;
+	 var adGroupId=spRows[0].adGroupId;
+	 var targets=spRows.map(row=>({keyword:row.keywordText,matchType:(row.matchType||'').toUpperCase(),userselectedKeyword:true}));
+	 var param={recommendationType:'KEYWORDS_FOR_ADGROUP',campaignId:campaignId,adGroupId:adGroupId,locale:'zh_CN',targets:targets,maxRecommendations:0};
+	 advKeywordsApi.getSuggestedkeywords(profileid,'sp',param).then((res)=>{
+		 try{
+			 var data=(res && res.data)?(typeof res.data==='string'?JSON.parse(res.data):res.data):{};
+			 var list=(data && data.keywordTargetList)||[];
+			 // 按 keyword 建索引（同词不同匹配类型取首条有 bid 的）
+			 var byKw={};
+			 list.forEach(item=>{
+				 if(!item || !item.keyword) return;
+				 var bid=null,rs=null,re=null;
+				 (item.bidInfo||[]).forEach(info=>{
+					 if(info.bid!=null && bid==null) bid=parseFloat(info.bid)/100.0;
+					 if(info.suggestedBid){
+						 if(info.suggestedBid.rangeStart!=null && rs==null) rs=parseFloat(info.suggestedBid.rangeStart)/100.0;
+						 if(info.suggestedBid.rangeEnd!=null && re==null) re=parseFloat(info.suggestedBid.rangeEnd)/100.0;
+					 }
+				 });
+				 byKw[item.keyword]={bid:bid,rangeStart:rs,rangeEnd:re};
+			 });
+			 spRows.forEach(row=>{
+				 row.suggestLoading=false;
+				 var hit=byKw[row.keywordText];
+				 if(hit && (hit.bid!=null || hit.rangeStart!=null)){
+					 row.suggestedBid={bid:hit.bid,rangeStart:hit.rangeStart,rangeEnd:hit.rangeEnd};
+				 }else{
+					 row.suggestedBid=null;
+					 row.suggestText='暂无建议竞价';
+				 }
+			 });
+		 }catch(e){ spRows.forEach(row=>{ row.suggestLoading=false; row.suggestedBid=null; }); }
+	 }).catch(()=>{ spRows.forEach(row=>{ row.suggestLoading=false; row.suggestedBid=null; }); });
 }
 
 // Excel 批量导入关键词（P1-2）：组装 FormData 调后端，成功后刷新列表
