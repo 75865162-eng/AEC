@@ -31491,7 +31491,7 @@ INSERT IGNORE INTO `t_sys_menu` (`id`, `name`, `parent_id`, `apppath`, `path`, `
 	(94, '物料需求', 6, NULL, NULL, NULL, NULL, '', 715, 1, '/v2purchaseplan/view.do', b'1', NULL, NULL, NULL, 'b3d41e98-edda-11eb-a2c5-00e04c023f0e'),
 	(96, '出入库明细', 3003, NULL, '/erp/inventory/record', 'erp/warehouse/record/index', NULL, '', 353, 1, '', b'1', NULL, NULL, NULL, 'b569bcbb-9115-11e7-8bdb-00e04c023f0e'),
 	(97, 'FBA费用', 9, NULL, '/amazon/report/fbafee', 'amazon/report/fba_fee/index', NULL, '', 318, 1, NULL, b'1', NULL, NULL, NULL, '3a089e9e-ab14-11e6-bab5-00e04c023f0e'),
-	(98, '产品管理', 126, NULL, '/erp/product/localproduct', 'erp/baseinfo/material/index', NULL, '', 51, 1, '/pages/inventory/material/material_list.jsp', b'1', NULL, NULL, NULL, 'b97ed6fc-2211-49b8-b641-20e0043200ad'),
+	(98, '本地产品', 126, NULL, '/erp/product/localproduct', 'erp/baseinfo/material/index', NULL, '', 51, 1, '/pages/inventory/material/material_list.jsp', b'1', NULL, NULL, NULL, 'b97ed6fc-2211-49b8-b641-20e0043200ad'),
 	(99, 'FBA费设置', 22, NULL, '/fbafee/detail', 'amazon/profit/fbafee/index', NULL, '', 16, 1, NULL, b'1', NULL, '2026-07-09 17:02:16', NULL, 'bb93896c-c592-11e6-bab5-00e04c023f0e'),
 	(100, '店铺管理', 5, NULL, '/amazon/storeAuth', 'amazon/storeAuth/index', NULL, '', 612, 1, '/pages/shop/shop.jsp', b'1', NULL, NULL, NULL, 'bd48cc5e-ab14-11e6-bab5-00e04c023f0e'),
 	(101, '流量报表', 9, NULL, '/amazon/report/pageview', 'amazon/report/pageview/index', NULL, '', 325, 1, NULL, b'1', NULL, NULL, NULL, '3a089e9e-ab14-11e6-bab5-00e04c023f0e'),

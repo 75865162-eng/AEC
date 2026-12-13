@@ -26,6 +26,9 @@
 					<el-option label="LOW" value="LOW" />
 				</el-select>
 			</el-form-item>
+			<el-form-item label="国家">
+				<Market ref="marketRef" @change="onMarketChange" />
+			</el-form-item>
 			<el-form-item label="SKU"><el-input v-model="form.sku" clearable placeholder="SKU" style="width:150px" /></el-form-item>
 			<el-form-item><el-button @click="loadForecasts">查询预测</el-button></el-form-item>
 		</el-form>
@@ -102,22 +105,31 @@
 <script>
 import api from '@/api/amazon/profit/p1ForecastApi';
 import { getCountryCode } from '@/utils/index';
+import Market from '@/components/header/market.vue';
 
 export default {
 	name: 'SeasonalityCenter',
+	components: { Market },
 	data() {
 		return {
 			loading: false,
-			form: { mode: 'BASE_MONTH', targetMonth: new Date().getMonth() + 1, confidence: '', sku: '' },
+			form: { mode: 'BASE_MONTH', targetMonth: new Date().getMonth() + 1, confidence: '', sku: '', marketplaceid: '' },
 			rows: [],
 			recalcStat: null
 		};
 	},
-	mounted() { this.loadForecasts(); },
+	mounted() {
+		if (this.$refs.marketRef) this.$refs.marketRef.show(null, true);
+		this.loadForecasts();
+	},
 	methods: {
+		onMarketChange(val) {
+			this.form.marketplaceid = typeof val === 'string' ? val : (val && val.marketplaceid) || '';
+			this.loadForecasts();
+		},
 		loadForecasts() {
 			this.loading = true;
-			api.queryForecasts({ sku: this.form.sku, confidence: this.form.confidence, limit: 300 })
+			api.queryForecasts({ sku: this.form.sku, confidence: this.form.confidence, marketplaceid: this.form.marketplaceid || undefined, limit: 300 })
 				.then(res => { this.rows = res.data || []; })
 				.finally(() => { this.loading = false; });
 		},

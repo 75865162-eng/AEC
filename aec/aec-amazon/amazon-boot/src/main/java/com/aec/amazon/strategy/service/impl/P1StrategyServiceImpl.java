@@ -42,11 +42,12 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     private FileUpload fileUpload;
 
     @Override
-    public List<ProductInventoryHealth> queryHealth(String sku, String status, Integer riskLevel, Integer limit) {
+    public List<ProductInventoryHealth> queryHealth(String sku, String status, Integer riskLevel, String marketplaceid, Integer limit) {
         LambdaQueryWrapper<ProductInventoryHealth> qw = new LambdaQueryWrapper<>();
         qw.eq(sku != null && !sku.isEmpty(), ProductInventoryHealth::getSku, sku);
         qw.eq(status != null && !status.isEmpty(), ProductInventoryHealth::getHealthStatus, status);
         qw.eq(riskLevel != null, ProductInventoryHealth::getRiskLevel, riskLevel);
+        qw.eq(marketplaceid != null && !marketplaceid.isEmpty(), ProductInventoryHealth::getMarketplaceid, marketplaceid);
         qw.orderByAsc(ProductInventoryHealth::getRiskLevel);
         if (limit != null && limit > 0) qw.last("LIMIT " + limit);
         List<ProductInventoryHealth> list = this.list(qw);
@@ -452,8 +453,8 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
 
     // ===== 需求预测 =====
     @Override
-    public List<ProductDemandForecast> queryForecasts(String sku, String confidence, Integer limit) {
-        List<ProductDemandForecast> list = baseMapper.selectForecasts(sku, confidence, limit);
+    public List<ProductDemandForecast> queryForecasts(String sku, String confidence, String marketplaceid, Integer limit) {
+        List<ProductDemandForecast> list = baseMapper.selectForecasts(sku, confidence, marketplaceid, limit);
         fillDisplayFieldsForForecast(list);
         return list;
     }

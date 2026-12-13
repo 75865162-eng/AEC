@@ -33,8 +33,9 @@ public class P1StrategyController {
             @RequestParam(required = false) String sku,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer riskLevel,
+            @RequestParam(required = false) String marketplaceid,
             @RequestParam(required = false, defaultValue = "200") Integer limit) {
-        return Result.success(p1StrategyService.queryHealth(sku, status, riskLevel, limit));
+        return Result.success(p1StrategyService.queryHealth(sku, status, riskLevel, marketplaceid, limit));
     }
 
     @ApiOperation("查询经营标签")
@@ -86,8 +87,9 @@ public class P1StrategyController {
     public Result<List<ProductDemandForecast>> forecasts(
             @RequestParam(required = false) String sku,
             @RequestParam(required = false) String confidence,
+            @RequestParam(required = false) String marketplaceid,
             @RequestParam(required = false, defaultValue = "200") Integer limit) {
-        return Result.success(p1StrategyService.queryForecasts(sku, confidence, limit));
+        return Result.success(p1StrategyService.queryForecasts(sku, confidence, marketplaceid, limit));
     }
 
     @ApiOperation("重算需求预测（默认dryRun只算不写）")

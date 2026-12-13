@@ -62,6 +62,7 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
     // ===== 需求预测：查询 + 幂等写 =====
     List<ProductDemandForecast> selectForecasts(@Param("sku") String sku,
                                                 @Param("confidence") String confidence,
+                                                @Param("marketplaceid") String marketplaceid,
                                                 @Param("limit") Integer limit);
     int upsertForecast(@Param("f") ProductDemandForecast f);
 

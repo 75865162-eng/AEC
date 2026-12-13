@@ -1,6 +1,9 @@
 <template>
 	<div class="main-sty">
 		<el-form :inline="true" :model="form" size="small" class="filter-bar">
+			<el-form-item label="国家">
+				<Market ref="marketRef" @change="onMarketChange" />
+			</el-form-item>
 			<el-form-item label="SKU"><el-input v-model="form.sku" placeholder="SKU" clearable style="width:160px" /></el-form-item>
 			<el-form-item label="库存状态">
 				<el-select v-model="form.status" placeholder="全部" clearable style="width:140px">
@@ -178,8 +181,14 @@ import { saveAs } from 'file-saver';
 import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 import p1ForecastApi from '@/api/amazon/profit/p1ForecastApi';
 import { getCountryCode } from '@/utils/index';
+import Market from '@/components/header/market.vue';
 
-const form = reactive({ sku: '', status: '', dimension: '' });
+const marketRef = ref();
+const form = reactive({ sku: '', status: '', dimension: '', marketplaceid: '' });
+function onMarketChange(val) {
+  form.marketplaceid = typeof val === 'string' ? val : (val && val.marketplaceid) || '';
+  loadData();
+}
 const rows = ref([]);
 const total = ref(0);
 const loading = ref(false);
@@ -286,7 +295,7 @@ function loadData() {
 	loading.value = true;
 	const tagDim = form.dimension || undefined;
 	Promise.all([
-		p1StrategyApi.queryHealth({ sku: form.sku || undefined, status: form.status || undefined, limit: 1000 }),
+		p1StrategyApi.queryHealth({ sku: form.sku || undefined, status: form.status || undefined, marketplaceid: form.marketplaceid || undefined, limit: 1000 }),
 		p1StrategyApi.queryTags({ dimension: tagDim, limit: 10000 }),
 		p1ForecastApi.queryWeights()
 	]).then(([hres, tres, wres]) => {
@@ -494,7 +503,10 @@ function doImport() {
 		.finally(() => { importing.value = false; });
 }
 
-onMounted(() => { loadData(); });
+onMounted(() => {
+	if (marketRef.value) marketRef.value.show(null, true);
+	loadData();
+});
 </script>
 
 <style scoped>

@@ -13,7 +13,7 @@ import java.util.Map;
 public interface IP1StrategyService extends IService<ProductInventoryHealth> {
 
     /** 查询库存健康结果 */
-    List<ProductInventoryHealth> queryHealth(String sku, String status, Integer riskLevel, Integer limit);
+    List<ProductInventoryHealth> queryHealth(String sku, String status, Integer riskLevel, String marketplaceid, Integer limit);
 
     /** 查询经营标签 */
     List<ProductStrategyTag> queryTags(String sku, String dimension, Integer limit);
@@ -45,7 +45,7 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
 
     // ===== 需求预测 =====
     /** 查询需求预测 */
-    List<ProductDemandForecast> queryForecasts(String sku, String confidence, Integer limit);
+    List<ProductDemandForecast> queryForecasts(String sku, String confidence, String marketplaceid, Integer limit);
 
     /**
      * 从补货销量窗口重算需求预测（两模式+置信度+低基数保护）。

@@ -100,7 +100,7 @@ import materialApi from '@/api/erp/material/materialApi.js';
 				  }else if(type=="package"){
 					 redirectToList(router,"/erp/material/package",'包材管理');
 				  }else{
-				     redirectToList(router,"/erp/product/localproduct",'产品管理');
+				     redirectToList(router,"/erp/product/localproduct",'本地产品');
 				 }
 		 	//emitter.emit("removeTab", 100);
 		 }

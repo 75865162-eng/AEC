@@ -41,17 +41,11 @@
 			  </div>
 	          <div class='sku'>{{scope.row.sku}}
 	            <copy class="" @click.stop="CopyText(scope.row.sku)" title='复制SKU' theme="outline" size="14" fill="#666" :strokeWidth="3"/>
-              <span class="font-extraSmall" style="padding-left: 10px;">{{scope.row.brand}}</span>
+	              <span class="font-extraSmall" style="padding-left: 10px;">{{scope.row.brand}}</span>
 	          </div>
-
+	          <div v-if="scope.row.upc" class="font-extraSmall">条码:{{scope.row.upc}}</div>
 	      </template>
 	    </el-table-column>
-		<el-table-column prop="createdate"  label="生效日期"  width="135" sortable="custom" >
-					 <template #default="scope">
-						<div>{{dateFormat(scope.row.createdate)}}</div>
-						<div v-if="scope.row.upc" class="font-extraSmall">条码:{{scope.row.upc}}</div>
-					 </template>
-				</el-table-column>
 	   <el-table-column prop="category"  label="品类" width="135" sortable="custom" >
 			 <template #default="scope">
 				<div>{{NullTransform(scope.row.category)}}</div>
