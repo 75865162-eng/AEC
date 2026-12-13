@@ -3,6 +3,7 @@ package com.aec.amazon.dq.controller;
 import com.aec.amazon.dq.pojo.entity.DqIssue;
 import com.aec.amazon.dq.pojo.entity.DqRule;
 import com.aec.amazon.dq.service.IDqService;
+import com.aec.amazon.dq.service.DqRepairService;
 import com.aec.common.result.Result;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -24,6 +25,10 @@ public class DqController {
 
     @Resource
     private IDqService dqService;
+    @Resource
+    private DqRepairService dqRepairService;
+    @Resource
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @ApiOperation("全站健康总览")
     @GetMapping("/overview")
@@ -124,5 +129,31 @@ public class DqController {
             @RequestParam String status,
             @RequestParam(required = false) String assignedUserId) {
         return Result.success(dqService.updateIssueStatus(issueKey, status, assignedUserId));
+    }
+
+    @ApiOperation("补录能力：某规则码是否支持首页补录、可补字段、目标表")
+    @GetMapping("/repair-capability")
+    public Result<Map<String, Object>> repairCapability(@RequestParam String ruleCode) {
+        return Result.success(dqRepairService.repairCapability(ruleCode));
+    }
+
+    /**
+     * 首页补录闭环：按 issueKey 定位真实问题对象，把值补录到真实源表，写审计留痕。
+     * 前端不能伪造对象/租户/站点；操作人记录留痕。未知规则或无源表定位一律拒绝。
+     */
+    @ApiOperation("首页补录缺失内容（写真实源表 + 审计留痕）")
+    @PostMapping("/repair")
+    public Result<Map<String, Object>> repair(
+            @RequestParam String issueKey,
+            @RequestBody(required = false) Map<String, Object> values,
+            @RequestParam(required = false) String operator) {
+        return Result.success(dqRepairService.repair(issueKey, values, operator));
+    }
+
+    @ApiOperation("补录审计留痕（按问题）")
+    @GetMapping("/repair-log")
+    public Result<List<Map<String, Object>>> repairLog(@RequestParam String issueKey) {
+        return Result.success(jdbcTemplate.queryForList(
+                "SELECT * FROM db_amazon.t_dq_repair_log WHERE issue_key=? ORDER BY created_at DESC, id DESC", issueKey));
     }
 }

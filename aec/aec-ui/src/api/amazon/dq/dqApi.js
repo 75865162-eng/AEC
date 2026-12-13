@@ -31,5 +31,17 @@ function updateStatus(issueKey, status, assignedUserId) {
 		params: { status, assignedUserId }
 	});
 }
+// 首页补录闭环
+function repairCapability(ruleCode) {
+	return request.get('/amazon/api/v1/dq/repair-capability', { params: { ruleCode } });
+}
+function repair(issueKey, values, operator) {
+	return request.post('/amazon/api/v1/dq/repair', values || {}, {
+		params: { issueKey, operator }
+	});
+}
+function repairLog(issueKey) {
+	return request.get('/amazon/api/v1/dq/repair-log', { params: { issueKey } });
+}
 
-export default { overview, issues, evidence, rules, scan, formulas, syncChain, refreshSyncChain, updateStatus };
+export default { overview, issues, evidence, rules, scan, formulas, syncChain, refreshSyncChain, updateStatus, repairCapability, repair, repairLog };

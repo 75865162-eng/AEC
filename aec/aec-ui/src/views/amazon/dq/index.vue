@@ -179,15 +179,26 @@
     <!-- 7. 问题修复任务 -->
     <el-tab-pane label="修复任务" name="repair">
       <el-alert type="warning" show-icon :closable="false" style="margin-bottom:10px"
-        title="第一阶段仅做问题状态流转与跳转既有修复入口，不在本中心直接修改财务/库存/交易数据；高风险修复须人工确认。"/>
+        title="补录直接写入各问题的真实源表（季节权重/成本源表/商品主数据/广告重拉），仅记录操作人并写审计留痕；采购成本补录后自动重算利润。"/>
+      <div style="margin-bottom:10px;display:flex;align-items:center;gap:10px">
+        <el-button type="primary" size="small" :disabled="!repairableIssues.length" @click="startRepairLoop">
+          逐条补录（{{ repairableIssues.length }} 条待处理）
+        </el-button>
+        <span style="color:#909399;font-size:12px">按问题对象补录到真实源表；已补录 {{ resolvedCount }} 条</span>
+      </div>
       <el-table :data="issues.filter(r=>r.issueStatus!=='RESOLVED')" size="small" border max-height="560">
         <el-table-column prop="severity" label="级别" width="70" :formatter="sevFmt"/>
-        <el-table-column prop="issueTitle" label="问题" min-width="240" show-overflow-tooltip/>
-        <el-table-column prop="assignedUserId" label="责任人" width="120"/>
-        <el-table-column prop="issueStatus" label="状态" width="110"/>
+        <el-table-column prop="issueTitle" label="问题" min-width="220" show-overflow-tooltip/>
+        <el-table-column prop="issueStatus" label="状态" width="100"/>
+        <el-table-column label="补录" width="110">
+          <template #default="{row}">
+            <el-tag v-if="repairSupported(row.ruleCode)" type="success" size="small">可补录</el-tag>
+            <el-tag v-else type="info" size="small">仅跳转</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column fixed="right" label="流转" width="220">
           <template #default="{row}">
-            <el-button link type="primary" @click="changeStatus(row,'IN_PROGRESS')">处理中</el-button>
+            <el-button link type="primary" @click="openRepairDrawer(row)">补录</el-button>
             <el-button link type="success" @click="changeStatus(row,'RESOLVED')">已解决</el-button>
             <el-button link @click="openRepair(row)">去修复</el-button>
           </template>
@@ -230,6 +241,86 @@
     </el-table>
     <div v-if="!evRows.length" class="dq-empty">暂无证据明细</div>
   </el-drawer>
+
+  <!-- 补录抽屉：逐条补完缺失内容 -->
+  <el-drawer v-model="repairVisible" size="50%" :title="'补录缺失 · '+(repairCurrent&&repairCurrent.issueTitle||'')"
+    :before-close="onRepairClose">
+    <template v-if="repairCurrent">
+      <div class="ev-meta">
+        <p><b>规则：</b>{{repairCurrent.ruleCode}}　<b>级别：</b>{{repairCurrent.severity}}　<b>对象：</b>{{ formatSiteLabel(repairCurrent) }} · {{repairCurrent.objectId||'-'}}</p>
+        <p><b>当前值：</b>{{repairCurrent.currentValue||'缺失'}}　<b>期望：</b>{{repairCurrent.expectedValue||'-'}}</p>
+        <p><b>进度：</b>{{repairIndex+1}} / {{repairLoopList.length}}　<span style="color:#909399">操作人：{{repairOperator||'未填写'}}</span></p>
+      </div>
+      <el-form :inline="true" size="small" style="margin:10px 0">
+        <el-form-item label="操作人"><el-input v-model="repairOperator" placeholder="姓名/工号" style="width:160px"/></el-form-item>
+      </el-form>
+
+      <el-alert v-if="repairCap && repairCap.mode==='REPULL'" type="info" show-icon :closable="false" style="margin-bottom:10px"
+        title="该问题为数据过期，需重新拉取广告报表（异步入库），不是字段补录。"/>
+      <el-alert v-else-if="!repairCap || !repairCap.supported" type="warning" show-icon :closable="false" style="margin-bottom:10px"
+        title="该类型暂不支持首页补录，请使用「去修复」跳转既有入口。"/>
+
+      <!-- 字段补录表单 -->
+      <div v-if="repairCap && repairCap.mode==='FIELD'">
+        <el-alert v-if="repairCurrent.ruleCode==='PROFIT_COST_MISSING'" type="warning" show-icon :closable="false" style="margin-bottom:10px"
+          title="采购成本写入结算成本源表(local_fifo_cost)，提交后自动重算利润；成本须为真实值，禁止补 0 造数。"/>
+        <el-form size="small" label-width="90px">
+          <template v-if="repairCurrent.ruleCode==='SEASON_WEIGHT_RANGE'">
+            <el-form-item v-for="m in 12" :key="m" :label="'w'+m">
+              <el-input-number v-model="repairForm['w'+m]" :min="10" :max="100" :controls="false" placeholder="留空不改(10-100)" style="width:200px"/>
+            </el-form-item>
+            <el-alert type="info" :closable="false" title="仅填写需要修正的月份；留空的月份保持原值。"/>
+          </template>
+          <template v-else-if="repairCurrent.ruleCode==='PROFIT_COST_MISSING'">
+            <el-form-item label="采购成本"><el-input-number v-model="repairForm.purchaseCost" :min="0" :precision="4" :controls="false" placeholder="真实采购成本(原币)" style="width:220px"/></el-form-item>
+          </template>
+          <template v-else-if="repairCurrent.ruleCode==='PRODUCT_KEY_MISSING'">
+            <el-form-item label="SKU"><el-input v-model="repairForm.sku" placeholder="真实SKU" style="width:220px"/></el-form-item>
+            <el-form-item label="ASIN"><el-input v-model="repairForm.asin" placeholder="真实ASIN" style="width:220px"/></el-form-item>
+            <el-form-item label="站点ID"><el-input v-model="repairForm.marketplaceid" placeholder="marketplaceid" style="width:220px"/></el-form-item>
+          </template>
+        </el-form>
+      </div>
+
+      <!-- 广告重拉表单 -->
+      <div v-else-if="repairCap && repairCap.mode==='REPULL'">
+        <el-form size="small" label-width="90px">
+          <el-form-item label="广告授权ID"><el-input v-model="repairForm.authid" placeholder="authid（广告授权ID）" style="width:240px"/></el-form-item>
+          <el-form-item label="开始日期"><el-input v-model="repairForm.start" placeholder="yyyy-MM-dd（可选）" style="width:200px"/></el-form-item>
+          <el-form-item label="结束日期"><el-input v-model="repairForm.end" placeholder="yyyy-MM-dd（可选）" style="width:200px"/></el-form-item>
+        </el-form>
+      </div>
+
+      <!-- 补录结果 -->
+      <el-alert v-if="repairResult" :type="repairResult.ok?'success':'error'" show-icon :closable="false" style="margin:10px 0">
+        <template #title>{{ repairResult.ok ? '补录成功' : ('补录失败：'+(repairResult.reason||'未知原因')) }}</template>
+        <div v-if="repairResult.ok" style="font-size:12px;margin-top:4px">
+          目标：{{repairResult.targetTable||'—'}}<span v-if="repairResult.after">　补录后：{{repairResult.after}}</span>
+          <span v-if="repairResult.note">　{{repairResult.note}}</span>
+        </div>
+      </el-alert>
+
+      <!-- 审计留痕 -->
+      <el-divider content-position="left">补录留痕</el-divider>
+      <el-table :data="repairLogs" size="small" border v-if="repairLogs.length">
+        <el-table-column prop="created_at" label="时间" width="150"/>
+        <el-table-column prop="operator" label="操作人" width="100"/>
+        <el-table-column prop="result" label="结果" width="80"/>
+        <el-table-column prop="before_value" label="前值" min-width="120" show-overflow-tooltip/>
+        <el-table-column prop="after_value" label="后值" min-width="120" show-overflow-tooltip/>
+      </el-table>
+      <div v-else class="dq-empty">暂无留痕</div>
+    </template>
+
+    <div style="margin-top:16px;display:flex;justify-content:space-between">
+      <el-button :disabled="repairIndex<=0" @click="prevRepair">上一条</el-button>
+      <el-space>
+        <el-button type="primary" :loading="repairSubmitting"
+          :disabled="!repairCap || !repairCap.supported" @click="submitRepair">提交补录</el-button>
+        <el-button type="success" :disabled="!repairResult || !repairResult.ok" @click="nextRepair">下一条</el-button>
+      </el-space>
+    </div>
+  </el-drawer>
 </div>
 </template>
 
@@ -259,7 +350,19 @@ export default {
       syncRefreshing: false,
       evidenceVisible: false,
       current: null,
-      evRows: []
+      evRows: [],
+      // 补录闭环
+      repairVisible: false,
+      repairIndex: 0,
+      repairCurrent: null,
+      repairCap: null,
+      repairForm: {},
+      repairOperator: '',
+      repairResult: null,
+      repairLogs: [],
+      repairSubmitting: false,
+      repairCapCache: {},
+      repairLoopList: []
     };
   },
   computed: {
@@ -271,6 +374,13 @@ export default {
         {label:'未闭环', value: o.openIssues||0, cls:'dq-warn', sub:'OPEN 状态'},
         {label:'P0 严重', value: o.p0Issues||0, cls:'dq-danger', sub:'影响财务/利润/链路'}
       ];
+    },
+    // 待补录问题（未闭环；支持补录的优先，全部列出去掉纯跳转的由表单提示）
+    repairableIssues() {
+      return (this.issues || []).filter(r => r.issueStatus !== 'RESOLVED');
+    },
+    resolvedCount() {
+      return (this.issues || []).filter(r => r.issueStatus === 'RESOLVED').length;
     }
   },
   created() { this.loadAll(); },
@@ -338,6 +448,89 @@ export default {
         this.$message.success('状态已更新为 '+status);
         this.loadAll();
       }).catch(e => this.$message.error(e.message||'更新失败'));
+    },
+    // ===== 补录闭环 =====
+    repairSupported(ruleCode) {
+      if (this.repairCapCache[ruleCode] != null) return this.repairCapCache[ruleCode];
+      return ['SEASON_WEIGHT_RANGE','PROFIT_COST_MISSING','PRODUCT_KEY_MISSING','AD_REPORT_STALE'].indexOf(ruleCode) >= 0;
+    },
+    startRepairLoop() {
+      if (!this.repairableIssues.length) return;
+      // 固化本次补录队列，避免提交后 loadAll 刷新导致索引漂移
+      this.repairLoopList = this.repairableIssues.slice();
+      this.repairIndex = 0;
+      this.openRepairDrawer(this.repairLoopList[0], 0);
+    },
+    openRepairDrawer(row, forceIndex) {
+      const list = this.repairableIssues;
+      if (!this.repairLoopList.length) this.repairLoopList = list.slice();
+      let idx = (forceIndex != null) ? forceIndex
+              : list.findIndex(r => (r.issueKey||r.issue_key) === (row.issueKey||row.issue_key));
+      if (idx < 0) idx = 0;
+      this.repairIndex = idx;
+      this.repairCurrent = row;
+      this.repairResult = null;
+      this.repairLogs = [];
+      this.repairForm = {};
+      this.repairVisible = true;
+      this.loadRepairCap(row);
+    },
+    loadRepairCap(row) {
+      const rule = row.ruleCode;
+      if (this.repairCapCache[rule] != null) {
+        // 缓存里只存 supported 布尔，能力详情仍拉取
+      }
+      dqApi.repairCapability(rule).then(r => {
+        const cap = r.data || {};
+        this.repairCap = cap;
+        this.repairCapCache[rule] = !!cap.supported;
+      }).catch(()=>{ this.repairCap = { supported:false, mode:'REDIRECT' }; });
+      dqApi.repairLog(row.issueKey || row.issue_key).then(r => { this.repairLogs = r.data || []; }).catch(()=>{});
+    },
+    submitRepair() {
+      if (!this.repairCurrent) return;
+      const key = this.repairCurrent.issueKey || this.repairCurrent.issue_key;
+      // 清理空值（el-input-number 空为 null，后端白名单已过滤，这里再过滤一次）
+      const values = {};
+      Object.keys(this.repairForm || {}).forEach(k => {
+        const v = this.repairForm[k];
+        if (v !== null && v !== undefined && v !== '') values[k] = v;
+      });
+      this.repairSubmitting = true;
+      this.repairResult = null;
+      dqApi.repair(key, values, this.repairOperator).then(r => {
+        this.repairResult = r.data || {};
+        if (this.repairResult.ok) {
+          this.$message.success('补录成功');
+          this.loadAll();
+        } else {
+          this.$message.error(this.repairResult.reason || '补录失败');
+        }
+        return dqApi.repairLog(key);
+      }).then(r => { this.repairLogs = r.data || []; }).catch(e => {
+        this.$message.error((e && e.message) || '补录失败');
+      }).finally(()=>{ this.repairSubmitting = false; });
+    },
+    nextRepair() {
+      const list = this.repairLoopList;
+      if (this.repairIndex < list.length - 1) {
+        this.repairIndex += 1;
+        this.openRepairDrawer(list[this.repairIndex], this.repairIndex);
+      } else {
+        this.$message.success('已补完本轮待处理问题');
+        this.repairVisible = false;
+      }
+    },
+    prevRepair() {
+      const list = this.repairLoopList;
+      if (this.repairIndex > 0) {
+        this.repairIndex -= 1;
+        this.openRepairDrawer(list[this.repairIndex], this.repairIndex);
+      }
+    },
+    onRepairClose(done) {
+      this.repairVisible = false;
+      if (typeof done === 'function') done();
     },
     sevFmt(row) { return row.severity; }
   }

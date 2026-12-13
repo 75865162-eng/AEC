@@ -1,0 +1,305 @@
+package com.aec.amazon.dq.service.impl;
+
+import com.aec.amazon.adv.api.AmazonAdvFeignClient;
+import com.aec.common.result.Result;
+import com.aec.amazon.dq.mapper.DqIssueMapper;
+import com.aec.amazon.dq.pojo.entity.DqIssue;
+import com.aec.amazon.dq.service.DqRepairService;
+import com.aec.amazon.profit.service.IProfitV2Service;
+import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
+import com.aec.amazon.strategy.service.IP1StrategyService;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import jakarta.annotation.Resource;
+import java.math.BigDecimal;
+import java.util.*;
+
+/**
+ * DHC 首页补录闭环实现。
+ *
+ * 纪律（G-NO-FAKE / 最小改动）：
+ *  - 只按 issueKey 定位的真实问题对象补录，前端不能伪造对象/租户/站点；
+ *  - 只写 real 源表（季节权重表 / 结算成本源表 / 商品主数据表），不写派生结果表；
+ *  - 数值用字符串解析为 BigDecimal/Integer，非法值直接拒绝，不补 0；
+ *  - 每次补录前后值 + 操作人写入 t_dq_repair_log 审计；失败也留痕；
+ *  - 未知规则/无源表定位一律拒绝，返回明确 reason，绝不臆造。
+ */
+@Service
+public class DqRepairServiceImpl implements DqRepairService {
+
+    @Resource private DqIssueMapper issueMapper;
+    @Resource private JdbcTemplate jdbcTemplate;
+    @Resource private IP1StrategyService p1StrategyService;
+    @Resource private IProfitV2Service profitV2Service;
+    @Resource private AmazonAdvFeignClient amazonAdvFeignClient;
+
+    /** 字段白名单：规则码 -> 允许补录的真实字段（防止前端塞任意列）。 */
+    private static final Map<String, Set<String>> FIELD_WHITELIST = Map.of(
+            "SEASON_WEIGHT_RANGE", Set.of("w1","w2","w3","w4","w5","w6","w7","w8","w9","w10","w11","w12","asin"),
+            "PROFIT_COST_MISSING", Set.of("purchaseCost"),
+            "PRODUCT_KEY_MISSING", Set.of("sku","asin","marketplaceid"),
+            "AD_REPORT_STALE", Set.of("start","end")
+    );
+
+    @Override
+    public Map<String, Object> repairCapability(String ruleCode) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (ruleCode == null) { out.put("supported", false); out.put("mode", "REDIRECT"); out.put("reason", "未指定规则"); return out; }
+        Set<String> fields = FIELD_WHITELIST.get(ruleCode);
+        if (fields == null) {
+            out.put("supported", false); out.put("mode", "REDIRECT");
+            out.put("reason", "该类型暂无首页补录能力，请走既有修复入口");
+            return out;
+        }
+        out.put("supported", true);
+        out.put("ruleCode", ruleCode);
+        out.put("mode", "AD_REPORT_STALE".equals(ruleCode) ? "REPULL" : "FIELD");
+        out.put("fields", new ArrayList<>(fields));
+        out.put("targetTable", targetTable(ruleCode));
+        return out;
+    }
+
+    @Override
+    public Map<String, Object> repair(String issueKey, Map<String, Object> values, String operator) {
+        long t0 = System.currentTimeMillis();
+        String op = (operator == null || operator.trim().isEmpty()) ? "unknown" : operator.trim();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", false);
+        out.put("issueKey", issueKey);
+
+        if (issueKey == null || issueKey.trim().isEmpty()) {
+            out.put("reason", "issueKey 不能为空");
+            return out;
+        }
+        // 1) 按 issueKey 定位真实问题（前端无法伪造对象）
+        DqIssue issue = issueMapper.selectOne(new LambdaQueryWrapper<DqIssue>().eq(DqIssue::getIssueKey, issueKey));
+        if (issue == null) { out.put("reason", "问题不存在或已被清除"); return out; }
+        String rule = issue.getRuleCode();
+        Set<String> allow = FIELD_WHITELIST.get(rule);
+        if (allow == null) { out.put("reason", "规则 " + rule + " 不支持首页补录"); audit(issue, "", "", "", op, "FAILED", "规则不支持补录"); return out; }
+
+        // 2) 过滤非法字段
+        Map<String, Object> clean = new LinkedHashMap<>();
+        if (values != null) {
+            for (Map.Entry<String, Object> e : values.entrySet()) {
+                if (e.getKey() != null && allow.contains(e.getKey()) && e.getValue() != null && !String.valueOf(e.getValue()).trim().isEmpty()) {
+                    clean.put(e.getKey(), e.getValue());
+                }
+            }
+        }
+        if (clean.isEmpty() && !"AD_REPORT_STALE".equals(rule)) {
+            out.put("reason", "没有可补录的有效字段"); return out;
+        }
+
+        try {
+            switch (rule) {
+                case "SEASON_WEIGHT_RANGE" -> repairSeason(issue, clean, op, out);
+                case "PROFIT_COST_MISSING" -> repairPurchaseCost(issue, clean, op, out);
+                case "PRODUCT_KEY_MISSING" -> repairProductKey(issue, clean, op, out);
+                case "AD_REPORT_STALE" -> repullAdReport(issue, clean, op, out);
+                default -> { out.put("ok", false); out.put("reason", "规则 " + rule + " 未实现补录"); }
+            }
+        } catch (Exception ex) {
+            out.put("ok", false);
+            out.put("reason", "补录异常: " + String.valueOf(ex.getMessage()));
+            audit(issue, "", "", "", op, "FAILED", truncate(String.valueOf(ex.getMessage()), 900));
+        }
+        out.put("elapsedMs", System.currentTimeMillis() - t0);
+        return out;
+    }
+
+    // ===== 季节权重：写 product_seasonality_weights，复用 saveWeight 校验 =====
+    private void repairSeason(DqIssue issue, Map<String, Object> v, String op, Map<String, Object> out) {
+        String sku = issue.getObjectId();
+        String market = issue.getMarketplace();
+        if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU 对象，无法补录权重"); return; }
+        ProductSeasonalityWeights w = p1StrategyService.getWeight(sku, market);
+        boolean isNew = (w == null);
+        if (isNew) {
+            w = new ProductSeasonalityWeights();
+            w.setSku(sku);
+            w.setMarketplaceid(market);
+            w.setSellerAccountId(parseLong(issue.getSellerAccountId()));
+        }
+        String before = isNew ? null : weightsSnapshot(w);
+        // 仅覆盖本次提交的字段，其余保留原值
+        for (Map.Entry<String, Object> e : v.entrySet()) {
+            Integer val = toInt(e.getValue());
+            if (val == null) { out.put("ok", false); out.put("reason", "字段 " + e.getKey() + " 不是合法整数"); return; }
+            switch (e.getKey()) {
+                case "w1" -> w.setW1(val); case "w2" -> w.setW2(val); case "w3" -> w.setW3(val);
+                case "w4" -> w.setW4(val); case "w5" -> w.setW5(val); case "w6" -> w.setW6(val);
+                case "w7" -> w.setW7(val); case "w8" -> w.setW8(val); case "w9" -> w.setW9(val);
+                case "w10" -> w.setW10(val); case "w11" -> w.setW11(val); case "w12" -> w.setW12(val);
+                case "asin" -> w.setAsin(String.valueOf(e.getValue()));
+                default -> { /* 白名单已过滤 */ }
+            }
+        }
+        w.setSource("MANUAL");
+        w.setReason("DHC 首页补录 by " + op);
+        Map<String, Object> r = p1StrategyService.saveWeight(w);
+        boolean ok = Boolean.TRUE.equals(r.get("ok"));
+        String after = weightsSnapshot(w);
+        audit(issue, "w1..w12", before, after, op, ok ? "SUCCESS" : "FAILED", "source=MANUAL");
+        if (ok) {
+            issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+            out.put("ok", true); out.put("targetTable", "product_seasonality_weights");
+            out.put("before", before); out.put("after", after); out.put("version", r.get("version"));
+        } else {
+            out.put("reason", r.get("reason"));
+        }
+    }
+
+    // ===== 采购成本：写源表 t_amz_settlement_summary_sku_month.local_fifo_cost + 触发重算 =====
+    private void repairPurchaseCost(DqIssue issue, Map<String, Object> v, String op, Map<String, Object> out) {
+        String sku = issue.getObjectId();
+        String market = issue.getMarketplace();
+        if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU 对象，无法补录采购成本"); return; }
+        Object raw = v.get("purchaseCost");
+        BigDecimal cost = toDecimal(raw);
+        if (cost == null || cost.signum() < 0) { out.put("ok", false); out.put("reason", "采购成本必须是非负数值"); return; }
+
+        // 定位源表记录：按 sku + marketplaceName 精确匹配；object_id 不允许拼接进 SQL（用参数）
+        StringBuilder where = new StringBuilder(" sku = ? ");
+        List<Object> args = new ArrayList<>();
+        args.add(sku);
+        if (market != null && !market.trim().isEmpty()) {
+            where.append(" AND marketplaceName = ? ");
+            args.add(market);
+        }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, local_fifo_cost FROM db_amazon.t_amz_settlement_summary_sku_month WHERE " + where + " LIMIT 200",
+                args.toArray());
+        if (rows.isEmpty()) { out.put("reason", "结算成本源表未找到该 SKU/站点的记录，禁止盲写派生表"); return; }
+        String before = rows.get(0).get("local_fifo_cost") == null ? null : String.valueOf(rows.get(0).get("local_fifo_cost"));
+        int n = jdbcTemplate.update(
+                "UPDATE db_amazon.t_amz_settlement_summary_sku_month SET local_fifo_cost = ? WHERE " + where,
+                prepend(cost, args));
+        String extra = "rows=" + n + ";marketplace=" + str(market);
+        if (n <= 0) { audit(issue, "local_fifo_cost", before, cost.toPlainString(), op, "FAILED", extra); out.put("reason", "源表更新影响0行"); return; }
+        // 触发利润重算（成本源变了必须重算派生表，否则数据不一致）
+        Map<String, Object> recalc = profitV2Service.recalculate(false, null);
+        audit(issue, "local_fifo_cost", before, cost.toPlainString(), op, "SUCCESS", extra + ";recalc=" + brief(recalc));
+        issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+        out.put("ok", true); out.put("targetTable", "t_amz_settlement_summary_sku_month.local_fifo_cost");
+        out.put("before", before); out.put("after", cost.toPlainString());
+        out.put("updatedRows", n); out.put("recalc", brief(recalc));
+    }
+
+    // ===== 商品主数据：按真实主键 id 更新 sku/asin/marketplaceid =====
+    private void repairProductKey(DqIssue issue, Map<String, Object> v, String op, Map<String, Object> out) {
+        String objId = issue.getObjectId();
+        Long id;
+        try { id = Long.valueOf(objId); }
+        catch (Exception e) { out.put("reason", "商品对象标识不是真实主键ID，禁止补录（object_id=" + str(objId) + "）"); return; }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, sku, asin, marketplaceid FROM db_amazon.t_product_info WHERE id = ?", id);
+        if (rows.isEmpty()) { out.put("reason", "商品主数据未找到该ID，禁止盲写"); return; }
+        Map<String, Object> cur = rows.get(0);
+        StringBuilder set = new StringBuilder();
+        List<Object> args = new ArrayList<>();
+        StringBuilder beforeB = new StringBuilder();
+        for (Map.Entry<String, Object> e : v.entrySet()) {
+            String col = e.getKey(); // 白名单已是真实列名
+            if (set.length() > 0) set.append(", ");
+            set.append(col).append(" = ?");
+            args.add(String.valueOf(e.getValue()));
+            if (beforeB.length() > 0) beforeB.append(",");
+            beforeB.append(col).append("=").append(str(cur.get(col)));
+        }
+        args.add(id);
+        String before = beforeB.toString();
+        int n = jdbcTemplate.update("UPDATE db_amazon.t_product_info SET " + set + " WHERE id = ?", args.toArray());
+        audit(issue, String.join(",", v.keySet()), before, String.valueOf(v), op, n > 0 ? "SUCCESS" : "FAILED", "byId=" + id);
+        if (n > 0) {
+            issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+            out.put("ok", true); out.put("targetTable", "t_product_info");
+            out.put("before", before); out.put("after", String.valueOf(v)); out.put("updatedRows", n);
+        } else {
+            out.put("reason", "商品主数据更新影响0行");
+        }
+    }
+
+    // ===== 广告报表过期：通过 Feign 触发既有重新拉起端点 =====
+    private void repullAdReport(DqIssue issue, Map<String, Object> v, String op, Map<String, Object> out) {
+        String authid = v.get("authid") == null ? null : String.valueOf(v.get("authid"));
+        String start = v.get("start") == null ? null : String.valueOf(v.get("start"));
+        String end = v.get("end") == null ? null : String.valueOf(v.get("end"));
+        if (authid == null || authid.trim().isEmpty()) {
+            out.put("reason", "重新拉取广告报表需要 authid（广告授权ID）"); return;
+        }
+        try {
+            Result<?> r = amazonAdvFeignClient.requestReportByDate(authid, start, end);
+            boolean ok = Result.isSuccess(r);
+            audit(issue, "report", null, "authid=" + authid + ",start=" + start + ",end=" + end, op,
+                    ok ? "SUCCESS" : "FAILED", "feign=advschedule/requestReportByDate");
+            if (ok) {
+                issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+                out.put("ok", true); out.put("mode", "REPULL");
+                out.put("note", "已触发广告报表重新拉取；数据入库为异步，请稍后复检");
+            } else {
+                out.put("reason", "广告服务返回失败: " + (r == null ? "null" : r.getMsg()));
+            }
+        } catch (Exception ex) {
+            out.put("reason", "调用广告服务失败: " + String.valueOf(ex.getMessage()));
+            audit(issue, "report", null, "", op, "FAILED", truncate(String.valueOf(ex.getMessage()), 900));
+        }
+    }
+
+    // ===== 审计留痕 =====
+    private void audit(DqIssue issue, String fields, String before, String after, String op, String result, String extra) {
+        try {
+            jdbcTemplate.update(
+                "INSERT INTO db_amazon.t_dq_repair_log (issue_key, rule_code, target_table, target_field, object_type, object_id, marketplace, before_value, after_value, extra, operator, result, error_message, created_at) "
+                        + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())",
+                issue.getIssueKey(), issue.getRuleCode(), targetTable(issue.getRuleCode()), truncate(fields, 128),
+                issue.getObjectType(), issue.getObjectId(), issue.getMarketplace(),
+                truncate(before, 1000), truncate(after, 1000), truncate(extra, 1000),
+                op, result, "SUCCESS".equals(result) ? null : truncate(after, 1000));
+        } catch (Exception ignore) {
+            // 审计失败不阻断业务补录，但正常情况下表已由 migration 015 建立
+        }
+    }
+
+    private static String targetTable(String rule) {
+        if (rule == null) return "";
+        return switch (rule) {
+            case "SEASON_WEIGHT_RANGE" -> "product_seasonality_weights";
+            case "PROFIT_COST_MISSING" -> "t_amz_settlement_summary_sku_month.local_fifo_cost";
+            case "PRODUCT_KEY_MISSING" -> "t_product_info";
+            case "AD_REPORT_STALE" -> "adv-report-repull";
+            default -> "";
+        };
+    }
+
+    private static String issueKey(DqIssue i) { return i.getIssueKey(); }
+    private static String weightsSnapshot(ProductSeasonalityWeights w) {
+        return "w1=" + w.getW1() + ",w2=" + w.getW2() + ",w3=" + w.getW3() + ",w4=" + w.getW4()
+                + ",w5=" + w.getW5() + ",w6=" + w.getW6() + ",w7=" + w.getW7() + ",w8=" + w.getW8()
+                + ",w9=" + w.getW9() + ",w10=" + w.getW10() + ",w11=" + w.getW11() + ",w12=" + w.getW12();
+    }
+    private static Object[] prepend(Object first, List<Object> rest) {
+        Object[] a = new Object[rest.size() + 1];
+        a[0] = first;
+        for (int i = 0; i < rest.size(); i++) a[i + 1] = rest.get(i);
+        return a;
+    }
+    private static String str(Object o) { return o == null ? "" : String.valueOf(o); }
+    private static String truncate(String s, int max) { return s == null ? null : (s.length() > max ? s.substring(0, max) : s); }
+    private static Long parseLong(Object o) { try { return Long.valueOf(String.valueOf(o)); } catch (Exception e) { return null; } }
+    private static Integer toInt(Object o) {
+        if (o instanceof Number) return ((Number) o).intValue();
+        try { return Integer.valueOf(String.valueOf(o).trim()); } catch (Exception e) { return null; }
+    }
+    private static BigDecimal toDecimal(Object o) {
+        if (o instanceof BigDecimal) return (BigDecimal) o;
+        if (o instanceof Number) return BigDecimal.valueOf(((Number) o).doubleValue());
+        try { return new BigDecimal(String.valueOf(o).trim()); } catch (Exception e) { return null; }
+    }
+    private static String brief(Map<String, Object> m) {
+        if (m == null) return "";
+        return "written=" + str(m.get("written")) + ",scanned=" + str(m.get("scanned"));
+    }
+}
