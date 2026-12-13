@@ -8,6 +8,7 @@
 <script>
 import { skuImageCache, requestSkuImage } from '@/utils/skuImageStore';
 import { formatSkuImage } from '@/utils/index';
+import emptyImg from '@/assets/image/empty/noimage40.png';
 
 /**
  * 独立「图片列」单元格：左侧/单独列展示 SKU 对应的商品图片。
@@ -23,7 +24,7 @@ export default {
 		width: { type: Number, default: 34 }
 	},
 	data() {
-		return { broken: false, emptyImg: require('@/assets/image/empty/noimage40.png'), cache: skuImageCache };
+		return { broken: false, emptyImg, cache: skuImageCache };
 	},
 	watch: {
 		skuText() { this.broken = false; }
