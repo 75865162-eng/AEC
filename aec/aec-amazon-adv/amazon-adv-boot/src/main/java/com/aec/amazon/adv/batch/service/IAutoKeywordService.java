@@ -19,6 +19,12 @@ public interface IAutoKeywordService {
     /** 手动/定时触发：执行单条规则扫描并加词。operator=null 时用系统身份 */
     Map<String, Object> executeRule(Long ruleId, UserInfo operator);
 
+    /** 只读扫描：返回全部候选词及状态，供前端候选清单展示 */
+    Map<String, Object> previewRule(Long ruleId, UserInfo operator);
+
+    /** 手动执行候选清单中选中的词；仍受全局 dryRun 开关约束 */
+    Map<String, Object> executeCandidates(Long ruleId, List<String> candidateKeys, UserInfo operator);
+
     /** 定时入口：扫描所有 ENABLED 规则 */
     Map<String, Object> executeAll();
 

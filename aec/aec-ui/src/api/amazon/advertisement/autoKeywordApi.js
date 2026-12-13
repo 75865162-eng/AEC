@@ -17,8 +17,14 @@ function remove(id) {
 function execute(ruleId) {
 	return request.post('/amazonadv/api/v1/autoKeyword/execute', null, { params: { ruleId } });
 }
+function preview(ruleId) {
+	return request.post('/amazonadv/api/v1/autoKeyword/preview', null, { params: { ruleId } });
+}
+function executeCandidates(ruleId, candidateKeys) {
+	return request.post('/amazonadv/api/v1/autoKeyword/executeCandidates', { ruleId, candidateKeys });
+}
 function logs(params) {
 	return request.get('/amazonadv/api/v1/autoKeyword/logs', { params });
 }
 
-export default { list, get, save, remove, execute, logs };
+export default { list, get, save, remove, execute, preview, executeCandidates, logs };

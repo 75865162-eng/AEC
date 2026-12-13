@@ -16,7 +16,7 @@
         <el-button @click="openLogs()">执行日志</el-button>
       </el-row>
       <el-alert type="info" :closable="false" show-icon style="margin-top:8px"
-        title="受控只读模式：「立即扫描」仅做候选扫描与预演，不会向亚马逊写入任何关键词（dryRun）。" />
+        title="受控模式：「立即扫描」只生成候选清单；勾选候选后可手动执行。是否真正写入亚马逊由服务端 dryRun 开关决定。" />
     </div>
 
     <el-row>
@@ -25,12 +25,17 @@
         <template #field>
           <el-table-column prop="id" label="ID" width="80" />
           <el-table-column prop="ruleName" label="规则名称" min-width="160" show-overflow-tooltip />
-          <el-table-column prop="profileid" label="广告档案" width="150" />
-          <el-table-column label="目标" min-width="200">
+          <el-table-column label="广告档案" min-width="180" show-overflow-tooltip>
             <template #default="s">
-              <span v-if="s.row.campaignid">活动 {{ s.row.campaignid }}</span>
+              <span>{{ profileLabel(s.row.profileid) }}</span>
+              <span style="color:#909399;font-size:12px"> #{{ s.row.profileid }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="目标" min-width="260" show-overflow-tooltip>
+            <template #default="s">
+              <span v-if="s.row.campaignid">{{ campaignLabel(s.row.campaignid) }}</span>
               <span v-else>全部活动</span>
-              <span v-if="s.row.adgroupid"> / 广告组 {{ s.row.adgroupid }}</span>
+              <span v-if="s.row.adgroupid"> / {{ adgroupLabel(s.row.adgroupid) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="转化门槛" width="160">
@@ -51,7 +56,7 @@
           <el-table-column label="操作" width="220" fixed="right">
             <template #default="s">
               <el-button link type="primary" @click="openEdit(s.row)">编辑</el-button>
-              <el-button link type="success" @click="runRule(s.row)">立即扫描</el-button>
+              <el-button link type="success" :loading="state.candidateLoading" @click="runRule(s.row)">立即扫描</el-button>
               <el-button link type="warning" @click="toggle(s.row)">{{ s.row.ruleState==='ENABLED'?'停用':'启用' }}</el-button>
               <el-button link type="danger" @click="delRule(s.row)">删除</el-button>
             </template>
@@ -66,14 +71,23 @@
         <el-form-item label="规则名称" required>
           <el-input v-model="state.form.ruleName" placeholder="例如：高转化搜索词转精准" />
         </el-form-item>
-        <el-form-item label="广告档案ID" required>
-          <el-input v-model="state.form.profileid" placeholder="从上方广告组选择器带入，或手动填写" />
+        <el-form-item label="广告档案" required>
+          <el-select v-model="state.form.profileid" filterable allow-create default-first-option clearable
+            placeholder="选择真实档案名称，或手动输入ID" style="width:100%" @change="onFormProfileChange">
+            <el-option v-for="item in state.profileOptions" :key="item.id" :label="item.label" :value="String(item.id)" />
+          </el-select>
         </el-form-item>
-        <el-form-item label="目标活动ID">
-          <el-input v-model="state.form.campaignid" placeholder="留空=该档案全部活动" />
+        <el-form-item label="目标活动">
+          <el-select v-model="state.form.campaignid" filterable allow-create default-first-option clearable
+            placeholder="留空=该档案全部活动" style="width:100%" @change="onFormCampaignChange">
+            <el-option v-for="item in state.campaignOptions" :key="item.id" :label="item.label" :value="String(item.id)" />
+          </el-select>
         </el-form-item>
-        <el-form-item label="目标广告组ID">
-          <el-input v-model="state.form.adgroupid" placeholder="留空=活动下全部广告组" />
+        <el-form-item label="目标广告组">
+          <el-select v-model="state.form.adgroupid" filterable allow-create default-first-option clearable
+            placeholder="留空=活动下全部广告组" style="width:100%">
+            <el-option v-for="item in state.adgroupOptions" :key="item.id" :label="item.label" :value="String(item.id)" />
+          </el-select>
         </el-form-item>
         <el-form-item label="最小点击数">
           <el-input-number v-model="state.form.minClicks" :min="1" :max="10000" />
@@ -104,6 +118,50 @@
       <template #footer>
         <el-button @click="state.dialogVisible=false">取消</el-button>
         <el-button type="primary" :loading="state.saving" @click="submitRule">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 候选词清单 -->
+    <el-dialog v-model="state.candidateVisible" title="自动加词候选清单" width="1400px">
+      <el-alert v-if="state.candidateSummary" type="success" :closable="false" show-icon style="margin-bottom:10px"
+        :title="'规则「'+(state.candidateSummary.ruleName||'')+'」扫描完成：候选 '+state.candidateSummary.candidates
+          +' 个，可加 '+state.candidateSummary.eligible+' 个，跳过 '+state.candidateSummary.skipped
+          +' 个；'+(state.candidateDryRun?'当前服务端为预演模式，手动执行不会写入亚马逊':'当前服务端允许写入亚马逊，请谨慎勾选')" />
+      <el-table :data="state.candidates" size="small" border max-height="520"
+        @selection-change="onCandidateSelectionChange">
+        <el-table-column type="selection" width="50" :selectable="canSelectCandidate" />
+        <el-table-column prop="queryText" label="候选词" min-width="180" show-overflow-tooltip />
+        <el-table-column label="广告活动 / 广告组" min-width="280" show-overflow-tooltip>
+          <template #default="s">
+            <span>{{ s.row.campaignName || campaignLabel(s.row.campaignid) || ('活动 '+s.row.campaignid) }}</span>
+            <span style="color:#909399"> / </span>
+            <span>{{ s.row.adgroupName || adgroupLabel(s.row.adgroupid) || ('广告组 '+s.row.adgroupid) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="clicks" label="点击" width="80" />
+        <el-table-column prop="conversions" label="转化" width="80" />
+        <el-table-column label="花费" width="100">
+          <template #default="s">{{ s.row.cost == null ? 'N/A' : s.row.cost }}</template>
+        </el-table-column>
+        <el-table-column label="销售额" width="110">
+          <template #default="s">{{ s.row.sales == null ? 'N/A' : s.row.sales }}</template>
+        </el-table-column>
+        <el-table-column prop="acosText" label="ACOS" width="90" />
+        <el-table-column prop="bid" label="竞价" width="80" />
+        <el-table-column label="状态" width="110">
+          <template #default="s">
+            <el-tag :type="candidateStatusType(s.row.status)">{{ candidateStatusLabel(s.row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="reason" label="原因" min-width="220" show-overflow-tooltip />
+      </el-table>
+      <template #footer>
+        <el-button @click="state.candidateVisible=false">关闭</el-button>
+        <el-button type="primary" :loading="state.executingCandidates"
+          :disabled="state.selectedCandidateKeys.length===0"
+          @click="executeSelectedCandidates">
+          {{ state.candidateDryRun ? '手动执行选中（预演）' : '手动执行选中' }}
+        </el-button>
       </template>
     </el-dialog>
 
@@ -144,11 +202,18 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import AdGroup from '@/components/header/ad_group.vue';
 import GlobalTable from "@/components/Table/GlobalTable/index.vue";
 import autoKeywordApi from '@/api/amazon/advertisement/autoKeywordApi.js';
+import advertApi from '@/api/amazon/advertisement/report/advertApi.js';
+import advAdgroupApi from '@/api/amazon/advertisement/report/advAdgroupApi.js';
 
 const globalTable = ref();
 const state = reactive({
   queryParams: { profileid: '', ruleState: '' },
   ruleStateFilter: '',
+  groupId: '',
+  profileLabel: '',
+  profileOptions: [],
+  campaignOptions: [],
+  adgroupOptions: [],
   tableData: { records: [], total: 0 },
   dialogVisible: false,
   editId: null,
@@ -156,6 +221,14 @@ const state = reactive({
   logVisible: false,
   logAction: '',
   logs: [],
+  candidateVisible: false,
+  candidateLoading: false,
+  executingCandidates: false,
+  candidateSummary: null,
+  candidateDryRun: true,
+  candidateRule: null,
+  candidates: [],
+  selectedCandidateKeys: [],
   form: {
     ruleName: '', profileid: '', campaignid: '', adgroupid: '',
     minClicks: 5, minConversions: 1, maxAcosPct: 0,
@@ -166,6 +239,11 @@ const state = reactive({
 
 function changeGroup(data) {
   state.queryParams.profileid = data.profileid;
+  state.groupId = data.groupid || sessionStorage.getItem('ad_group_com_groupid') || '';
+  const p = data.profile || {};
+  state.profileLabel = p.name || p.sellerid || p.market || '';
+  loadProfileOptions();
+  loadCampaignOptions(state.queryParams.profileid, true);
   handleQuery();
 }
 function handleQuery() {
@@ -176,8 +254,79 @@ function loadTableData(param) {
   autoKeywordApi.list(state.queryParams.profileid, state.queryParams.ruleState).then(res => {
     state.tableData.records = res.data || [];
     state.tableData.total = res.data ? res.data.length : 0;
+    loadNamesForRules(state.tableData.records);
   }).catch(() => { state.tableData.records = []; state.tableData.total = 0; });
 }
+
+function currentGroupId() {
+  return state.groupId || sessionStorage.getItem('ad_group_com_groupid') || '';
+}
+function mergeOptions(target, incoming) {
+  const map = {};
+  target.forEach(item => { map[String(item.id)] = item; });
+  (incoming || []).forEach(item => { if (item && item.id != null) map[String(item.id)] = item; });
+  target.splice(0, target.length);
+  Object.keys(map).forEach(id => target.push(map[id]));
+}
+function loadProfileOptions() {
+  const groupid = currentGroupId();
+  if (!groupid) return;
+  advertApi.loadProfile({ groupid }).then(res => {
+    const options = (res.data || []).filter(p => p && p.id != null).map(p => ({
+      id: String(p.id),
+      label: [p.name || p.market || '', p.sellerid || ''].filter(Boolean).join(' / ') + '（' + p.id + '）'
+    }));
+    mergeOptions(state.profileOptions, options);
+  }).catch(() => {});
+}
+function loadCampaignOptions(profileid, merge) {
+  if (!profileid) { if (!merge) state.campaignOptions = []; return; }
+  advertApi.loadCampaignsNotArchived({
+    groupid: currentGroupId(), profileid, campaignType: 'SP', campaignStatus: 'enabled', pagesize: 500
+  }).then(res => {
+    const data = res.data || {};
+    const records = Array.isArray(data) ? data : (data.records || []);
+    const options = records.filter(c => c && c.campaignid != null).map(c => ({
+      id: String(c.campaignid), label: (c.name || ('活动 ' + c.campaignid)) + '（' + c.campaignid + '）'
+    }));
+    if (merge) mergeOptions(state.campaignOptions, options); else state.campaignOptions = options;
+  }).catch(() => { if (!merge) state.campaignOptions = []; });
+}
+function loadAdgroupOptions(profileid, campaignid, merge) {
+  if (!profileid || !campaignid) { if (!merge) state.adgroupOptions = []; return; }
+  advAdgroupApi.loadAdGroup({ profileid, campaignsid: campaignid, campaignType: 'SP' }).then(res => {
+    const options = (res.data || []).filter(g => g && g.adgroupid != null).map(g => ({
+      id: String(g.adgroupid), label: (g.name || ('广告组 ' + g.adgroupid)) + '（' + g.adgroupid + '）'
+    }));
+    if (merge) mergeOptions(state.adgroupOptions, options); else state.adgroupOptions = options;
+  }).catch(() => { if (!merge) state.adgroupOptions = []; });
+}
+function loadNamesForRules(records) {
+  (records || []).forEach(r => {
+    if (r.profileid && r.campaignid) loadCampaignOptions(String(r.profileid), true);
+    if (r.profileid && r.campaignid && r.adgroupid) loadAdgroupOptions(String(r.profileid), String(r.campaignid), true);
+  });
+}
+function optionLabel(options, id) {
+  if (id == null || id === '') return '';
+  const item = options.find(o => String(o.id) === String(id));
+  return item ? item.label : '';
+}
+function profileLabel(id) {
+  const label = optionLabel(state.profileOptions, id);
+  if (label) return label;
+  if (String(id) === String(state.queryParams.profileid) && state.profileLabel) return state.profileLabel + '（' + id + '）';
+  return String(id || '');
+}
+function campaignLabel(id) { return optionLabel(state.campaignOptions, id) || String(id || ''); }
+function adgroupLabel(id) { return optionLabel(state.adgroupOptions, id) || String(id || ''); }
+function onFormProfileChange(val) {
+  state.form.campaignid = '';
+  state.form.adgroupid = '';
+  loadCampaignOptions(val, false);
+  state.adgroupOptions = [];
+}
+function onFormCampaignChange(val) { state.form.adgroupid = ''; loadAdgroupOptions(state.form.profileid, val, false); }
 
 function resetForm() {
   state.editId = null;
@@ -188,7 +337,12 @@ function resetForm() {
     cron: '0 0 6 * * ?', enabled: true
   };
 }
-function openAdd() { resetForm(); state.dialogVisible = true; }
+function openAdd() {
+  resetForm();
+  loadProfileOptions();
+  loadCampaignOptions(state.form.profileid, false);
+  state.dialogVisible = true;
+}
 function openEdit(row) {
   state.editId = row.id;
   state.form = {
@@ -202,6 +356,9 @@ function openEdit(row) {
     maxAddPerRun: row.maxAddPerRun, cron: row.cron || '0 0 6 * * ?',
     enabled: row.ruleState === 'ENABLED'
   };
+  loadProfileOptions();
+  loadCampaignOptions(state.form.profileid, false);
+  loadAdgroupOptions(state.form.profileid, state.form.campaignid, false);
   state.dialogVisible = true;
 }
 function submitRule() {
@@ -240,17 +397,53 @@ function delRule(row) {
   }).catch(() => {});
 }
 function runRule(row) {
-  ElMessageBox.confirm('预演扫描规则「' + row.ruleName + '」？（受控只读：不会向亚马逊写入关键词）', '提示', { type: 'info' }).then(() => {
-    ElMessage.info('正在扫描，请稍候…');
-    autoKeywordApi.execute(row.id).then(res => {
+  state.candidateLoading = true;
+  autoKeywordApi.preview(row.id).then(res => {
+    const d = res.data || {};
+    state.candidateRule = row;
+    state.candidateSummary = d;
+    state.candidateDryRun = !!d.dryRun;
+    state.candidates = d.rows || [];
+    state.selectedCandidateKeys = [];
+    state.candidateVisible = true;
+    handleQuery();
+  }).catch(e => ElMessage.error('扫描失败：' + (e.msg || e.message || '')))
+    .finally(() => { state.candidateLoading = false; });
+}
+function canSelectCandidate(row) { return row.status === 'ELIGIBLE'; }
+function onCandidateSelectionChange(rows) {
+  state.selectedCandidateKeys = (rows || []).map(r => r.candidateKey);
+}
+function candidateStatusLabel(status) {
+  const map = {
+    ELIGIBLE: '可加', SKIP_ACOS: 'ACOS超限', SKIP_ADDED: '已加过',
+    SKIP_DUP: '已存在', SKIP_BATCH: '重复', SKIP_INVALID: '无效'
+  };
+  return map[status] || status;
+}
+function candidateStatusType(status) {
+  if (status === 'ELIGIBLE') return 'success';
+  if (status === 'SKIP_INVALID') return 'danger';
+  return 'info';
+}
+function executeSelectedCandidates() {
+  if (!state.candidateRule || state.selectedCandidateKeys.length === 0) return;
+  const msg = state.candidateDryRun
+    ? '确认手动执行选中的 ' + state.selectedCandidateKeys.length + ' 个候选词？当前为预演模式，不会写入亚马逊。'
+    : '确认手动执行选中的 ' + state.selectedCandidateKeys.length + ' 个候选词？将向亚马逊写入精准关键词。';
+  ElMessageBox.confirm(msg, '提示', { type: state.candidateDryRun ? 'info' : 'warning' }).then(() => {
+    state.executingCandidates = true;
+    autoKeywordApi.executeCandidates(state.candidateRule.id, state.selectedCandidateKeys).then(res => {
       const d = res.data || {};
       if (d.dryRun) {
-        ElMessage.success('预演完成：候选 ' + (d.candidates||0) + ' 个，可加 ' + (d.preview||0) + ' 个，跳过 ' + (d.skipped||0) + ' 个；未写入亚马逊');
+        ElMessage.success('手动预演完成：' + (d.preview||0) + ' 个词，未写入亚马逊');
       } else {
-        ElMessage.success('扫描完成：本次添加 ' + (d.added||0) + ' 个词，跳过 ' + (d.skipped||0) + ' 个');
+        ElMessage.success('手动执行完成：已加 ' + (d.added||0) + ' 个词，跳过 ' + (d.skipped||0) + ' 个');
       }
+      runRule(state.candidateRule);
       handleQuery();
-    }).catch(e => ElMessage.error('扫描失败：' + (e.msg || e.message || '')));
+    }).catch(e => ElMessage.error('手动执行失败：' + (e.msg || e.message || '')))
+      .finally(() => { state.executingCandidates = false; });
   }).catch(() => {});
 }
 function openLogs(row) {
