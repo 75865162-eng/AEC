@@ -118,6 +118,10 @@
 			  </template>
 		  </el-table-column>
 		  <el-table-column prop="warehouse"  v-if="queryParam.groupby.indexOf('warehouse')>=0"  fixed="left" label="FBA仓库" min-width="120"  sortable="custom" />
+<!-- aec-sku-imgcol -->
+		  <el-table-column v-if="queryParam.groupby.indexOf('sku')>=0" label="图片" width="60" align="center">
+		    <template #default="scope"><SkuThumb :row="scope.row" /></template>
+		  </el-table-column>
 		  <el-table-column prop="sku"        v-if="queryParam.groupby.indexOf('sku')>=0"  fixed="left" label="SKU" min-width="120"  sortable="custom" />
 		   <el-table-column prop="shipmentid"        v-if="queryParam.groupby.indexOf('shipmentid')>=0"  fixed="left" label="货件" min-width="140"  sortable="custom" />
 		   <el-table-column   label="发货信息" >

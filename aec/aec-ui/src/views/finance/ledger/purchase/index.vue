@@ -160,6 +160,10 @@
       </el-table-column>
       <el-table-column label="供应商" prop="supplierName"   show-overflow-tooltip />
       <el-table-column label="物料名称" prop="materialName" width="150" show-overflow-tooltip />
+<!-- aec-sku-imgcol -->
+      <el-table-column label="图片" width="60" align="center">
+        <template #default="scope"><SkuThumb :row="scope.row" /></template>
+      </el-table-column>
       <el-table-column label="SKU" prop="materialSku" width="120" />
       <el-table-column label="订单金额" prop="orderAmount" width="120" align="right">
         <template #default="{ row }">

@@ -50,6 +50,10 @@
 						{{scope.row.keywordType}}
 				   </template>
 			 </el-table-column>
+<!-- aec-sku-imgcol -->
+			 <el-table-column label="图片" width="60" align="center">
+			   <template #default="scope"><SkuThumb :row="scope.row" /></template>
+			 </el-table-column>
 			 <el-table-column    label="SKU" prop="advertisedSku"  width="140" >
 			 	   <template #default="scope">
 			 			{{scope.row.advertisedSku}}

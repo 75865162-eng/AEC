@@ -17,6 +17,10 @@
 						<el-tag v-if="scope.row.auditstatus==4" effect="plain" type="success" >已取消</el-tag>
 					</template>
 				</el-table-column>
+<!-- aec-sku-imgcol -->
+				<el-table-column label="图片" width="60" align="center">
+				  <template #default="scope"><SkuThumb :row="scope.row" /></template>
+				</el-table-column>
 				<el-table-column label="SKU" prop="sku"/>
 				<el-table-column label="数量" prop="amount"/>
 				<el-table-column label="申请人" prop="creator"/>

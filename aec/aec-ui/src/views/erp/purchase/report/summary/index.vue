@@ -38,6 +38,10 @@
 			 :defaultSort="{ prop: 'pprice', order: 'descending' }"  @loadTable="loadTableData" :stripe="true"  
 			 style="width: 100%;margin-bottom:16px;">
 				<template #field>
+<!-- aec-sku-imgcol -->
+				<el-table-column v-if="queryParams.ftype=='sku'" label="图片" width="60" align="center">
+				  <template #default="scope"><SkuThumb :row="scope.row" /></template>
+				</el-table-column>
 				<el-table-column v-if="queryParams.ftype=='sku'" fixed="left" prop="sku" label="SKU" width="170" sortable="custom" ></el-table-column>
 				<el-table-column v-else prop="supplier" label="供应商" fixed="left" width="170" sortable="custom" ></el-table-column>
 					

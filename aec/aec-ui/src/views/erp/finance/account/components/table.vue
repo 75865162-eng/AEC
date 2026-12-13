@@ -47,6 +47,10 @@
 								<el-table-column label="时间"  prop="createtime" />
 							<el-table-column label="收支项" prop="name" />
 							<el-table-column label="关联单号" prop="number" />
+<!-- aec-sku-imgcol -->
+							<el-table-column label="图片" width="60" align="center">
+							  <template #default="scope"><SkuThumb :row="scope.row" /></template>
+							</el-table-column>
 							<el-table-column label="关联SKU" prop="sku" />
 							<el-table-column label="金额(￥)" prop="amount">
 									<template #default="scope">

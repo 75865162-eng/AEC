@@ -46,6 +46,10 @@
       <el-tab-pane label="汇总账" name="summary">
         <el-table v-loading="loading" :data="summaryData" style="width: 100%" @selection-change="handleSelectionChange">
           <el-table-column type="selection" width="55" align="center" />
+<!-- aec-sku-imgcol -->
+          <el-table-column label="图片" width="60" align="center">
+            <template #default="scope"><SkuThumb :row="scope.row" /></template>
+          </el-table-column>
           <el-table-column label="SKU" prop="sku" width="120" fixed="left">
             <template #default="{ row }">
               <el-link type="primary" @click="handleViewDetail(row)">{{ row.sku }}</el-link>
@@ -123,6 +127,10 @@
               <el-link type="primary" @click="handleViewDoc(row)">{{ row.sourceDocNumber }}</el-link>
             </template>
           </el-table-column>
+<!-- aec-sku-imgcol -->
+          <el-table-column label="图片" width="60" align="center">
+            <template #default="scope"><SkuThumb :row="scope.row" /></template>
+          </el-table-column>
           <el-table-column label="SKU" prop="sku" width="120" />
           <el-table-column label="物料名称" prop="materialName"   show-overflow-tooltip />
           <el-table-column label="仓库" prop="warehouseName" width="120" />
@@ -189,6 +197,10 @@
         </el-alert>
 
         <el-table v-loading="loading" :data="checkData" style="width: 100%">
+<!-- aec-sku-imgcol -->
+          <el-table-column label="图片" width="60" align="center">
+            <template #default="scope"><SkuThumb :row="scope.row" /></template>
+          </el-table-column>
           <el-table-column label="SKU" prop="sku" width="120" />
           <el-table-column label="物料名称" prop="materialName"   show-overflow-tooltip />
           <el-table-column label="仓库" prop="warehouseName" width="120" />

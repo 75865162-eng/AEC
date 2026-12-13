@@ -89,6 +89,9 @@
         <el-table-column prop="issueTitle" label="问题" min-width="220" show-overflow-tooltip/>
         <el-table-column prop="domainCode" label="模块" width="100"/>
         <el-table-column prop="issueType" label="类型" width="140"/>
+        <el-table-column label="图片" width="64" align="center">
+          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
+        </el-table-column>
         <el-table-column label="对象" width="150" show-overflow-tooltip>
           <template #default="{row}">{{ formatSiteLabel(row) }} · {{row.objectId||'-'}}</template>
         </el-table-column>
@@ -111,6 +114,9 @@
       <el-alert type="info" show-icon :closable="false" style="margin-bottom:10px"
         title="展示每条问题的 current/expected/来源/是否落库；依据来自证据明细，可追溯到原始业务记录。"/>
       <el-table :data="issues.slice(0,100)" size="small" border max-height="560">
+        <el-table-column label="图片" width="64" align="center">
+          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
+        </el-table-column>
         <el-table-column prop="issueTitle" label="问题" min-width="200" show-overflow-tooltip/>
         <el-table-column prop="fieldCode" label="字段" width="140"/>
         <el-table-column prop="currentValue" label="当前值" width="140" show-overflow-tooltip/>
@@ -187,6 +193,9 @@
         <span style="color:#909399;font-size:12px">按问题对象补录到真实源表；已补录 {{ resolvedCount }} 条</span>
       </div>
       <el-table :data="issues.filter(r=>r.issueStatus!=='RESOLVED')" size="small" border max-height="560">
+        <el-table-column label="图片" width="64" align="center">
+          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
+        </el-table-column>
         <el-table-column prop="severity" label="级别" width="70" :formatter="sevFmt"/>
         <el-table-column prop="issueTitle" label="问题" min-width="220" show-overflow-tooltip/>
         <el-table-column prop="issueStatus" label="状态" width="100"/>
@@ -235,6 +244,9 @@
     </div>
     <el-divider content-position="left">原始受影响记录</el-divider>
     <el-table :data="evRows" size="small" border>
+      <el-table-column label="图片" width="64" align="center">
+        <template #default="{row}"><SkuThumb :row="row" :sku-fields="['ref_object_id','sku','objectId']" /></template>
+      </el-table-column>
       <el-table-column prop="ref_object_id" label="对象" width="150"/>
       <el-table-column prop="raw_source" label="来源" width="180" show-overflow-tooltip/>
       <el-table-column prop="raw_value" label="原始数据" min-width="300" show-overflow-tooltip/>

@@ -151,6 +151,10 @@
 	<GlobalTable  
 	  ref="skuglobalTable" :tableData="skutableData"   height="calc(100vh - 260px)" @loadTable="skuloadTableData" :stripe="true"  style="width: 100%;margin-bottom:16px;">
 		 <template #field>
+<!-- aec-sku-imgcol -->
+		 <el-table-column label="图片" width="60" align="center">
+		   <template #default="scope"><SkuThumb :row="scope.row" /></template>
+		 </el-table-column>
 		 <el-table-column prop="sku"    sortable="custom"  label="SKU"  ></el-table-column>
 		 <el-table-column prop="ShipmentId"   sortable="custom"   label="货件编码" width="150" >
 		 			 <template #default="scope">
