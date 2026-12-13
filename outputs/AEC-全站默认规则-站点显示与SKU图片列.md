@@ -30,6 +30,13 @@
 - `经营决策驾驶舱`、`AI 决策任务中心` 归属一级「销售」(`parent_id=121`)；`商品策略中心`、`季节预测中心` 归属一级「产品」(`parent_id=16`)。
 - 菜单为运行时从 `db_admin.t_sys_menu` 动态读取；改归属后必须清理 Redis 路由缓存 `system::<userId>`（保留其它 system 缓存）。
 
+## 规则四：amzn.gr. 开头的 SKU 永不拉取、永不入库（2026-12-14 永久规则）
+
+- **硬性要求**：任何来源、任何模块，SKU（含 sku/msku/SellerSKU/fnsku 等）以 `amzn.gr.` 开头（大小写不敏感）一律不入库、不落库、不展示。这是 amazon.gr（希腊站）残留的虚拟物流 SKU，早已不在 listing/pricing 中，会随官方报告反复拉回污染数据。
+- **已落实防线**：① 报告拉取公共入口 `ReportServiceImpl.download()` 用 `SkuFilteringBufferedReader` 包裹 reader（覆盖 39+ 报告解析器）；② 商品同步 `ProductBatchSyncServiceImpl.syncOne()` 拿到 sku 后显式过滤。
+- **判断口径**：字段值以 `amzn.gr.` 开头即命中；文本中偶然出现（描述、邮箱域名）不误伤。
+- **新增同步代码**：不走报告解析器的拉取路径，写入前必须显式过滤该前缀。详见 `outputs/AEC-长期规则-amzn.gr开头SKU永不拉取.md`。
+
 ---
 
 ## 落地检查清单（每个任务收尾自检）
@@ -38,3 +45,4 @@
 3. 图片是否来自真实主档（补图端点）而非臆造 URL？
 4. 缺失数据是否留空/占位，而非补零/补造（G-DATA / G-NO-FAKE）？
 5. 若改菜单 → 是否同步清路由缓存并复核生产 DB？
+6. 若涉及数据拉取/同步 → 是否过滤了 `amzn.gr.` 开头的 SKU（规则四）？
