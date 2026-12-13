@@ -124,10 +124,10 @@ public class DqServiceImpl implements IDqService {
             String docId = str(r.get("reportDocumentId"));
             String status = str(r.get("report_processing_status"));
             String syncKey = md5(join("|", reportType, seller, market, reqId));
-            java.util.Date requestTime = (java.util.Date) r.get("endDate");
-            if (requestTime == null) requestTime = (java.util.Date) r.get("startDate");
+            java.util.Date requestTime = toDate(r.get("endDate"));
+            if (requestTime == null) requestTime = toDate(r.get("startDate"));
             // 最近成功：仅 DONE 状态取 availableDate 作为真实成功时间；其余保持 NULL
-            java.util.Date lastSuccess = "DONE".equalsIgnoreCase(status) ? (java.util.Date) r.get("availableDate") : null;
+            java.util.Date lastSuccess = "DONE".equalsIgnoreCase(status) ? toDate(r.get("availableDate")) : null;
             // 错误日志：仅 FATAL/CANCELLED 视为错误原文；DONE/处理中保留 NULL（不凭 log 内容臆断失败）
             String error = ("FATAL".equalsIgnoreCase(status) || "CANCELLED".equalsIgnoreCase(status))
                     ? truncate(str(r.get("log")), 1000) : null;
@@ -195,5 +195,21 @@ public class DqServiceImpl implements IDqService {
         } catch (Exception e) {
             return Integer.toHexString(s.hashCode());
         }
+    }
+
+    /** JDBC 驱动可能返回 Date/Timestamp/LocalDateTime/LocalDate/字符串，统一转 java.util.Date 供 SQL 参数绑定。 */
+    private static java.util.Date toDate(Object o) {
+        if (o == null) return null;
+        if (o instanceof java.util.Date) return (java.util.Date) o;
+        if (o instanceof java.time.LocalDateTime) {
+            return java.util.Date.from(((java.time.LocalDateTime) o)
+                    .atZone(java.time.ZoneId.systemDefault()).toInstant());
+        }
+        if (o instanceof java.time.LocalDate) {
+            return java.util.Date.from(((java.time.LocalDate) o)
+                    .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+        }
+        if (o instanceof java.time.Instant) return java.util.Date.from((java.time.Instant) o);
+        return null; // 未知类型视为无时间，不臆造
     }
 }
