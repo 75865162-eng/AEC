@@ -390,9 +390,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             try {
                 amzAdvKeywordsService.amzCreateKeywords(user, String.valueOf(rule.getProfileid()), toCreate);
                 for (AutoKeywordLog lg : pendingLogs) {
-                    lg.setAction("ADDED");
                     lg.setReason("手动执行候选词：" + lg.getReason());
-                    logMapper.insertSelective(lg);
+                    upsertManualAudit(lg, "ADDED");
                 }
                 added = toCreate.size();
                 AutoKeywordRule upd = new AutoKeywordRule();
@@ -402,9 +401,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             } catch (Exception ex) {
                 log.error("[auto-keyword] 规则{}手动执行候选词失败: {}", ruleId, ex.getMessage(), ex);
                 for (AutoKeywordLog lg : pendingLogs) {
-                    lg.setAction("FAILED");
                     lg.setReason("手动执行写Amazon失败：" + ex.getMessage());
-                    try { logMapper.insertSelective(lg); } catch (Exception ignore) {}
+                    upsertManualAudit(lg, "FAILED");
                 }
                 throw new BaseException("写Amazon失败：" + ex.getMessage());
             }
@@ -420,6 +418,20 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         res.put("skipped", skipped + (wanted.size() - toCreate.size()));
         res.put("execTime", execTime);
         return res;
+    }
+
+    /** 手动执行审计幂等：已有 PREVIEW/FAILED 记录时更新为最终动作，不因唯一键回滚真实写入 */
+    private void upsertManualAudit(AutoKeywordLog lg, String action) {
+        try {
+            lg.setAction(action);
+            if (logMapper.insertIgnore(lg) == 0) {
+                logMapper.updateAudit(lg);
+            }
+        } catch (Exception auditEx) {
+            // 亚马逊已写入成功后，审计异常不能再触发事务回滚；记录日志供排查。
+            log.warn("[auto-keyword] 手动执行审计写入失败 rule={} queryid={}: {}",
+                    lg.getRuleId(), lg.getQueryid(), auditEx.getMessage());
+        }
     }
 
     private AutoKeywordRule getEnabledRule(Long ruleId) {
