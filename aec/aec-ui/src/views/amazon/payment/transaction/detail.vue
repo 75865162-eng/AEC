@@ -31,6 +31,10 @@
     <el-table-column prop="transaction_type" label="交易类型" width="110" />
     <el-table-column prop="description" label="交易描述" width="200" show-overflow-tooltip />
     <el-table-column prop="order_id" label="订单号" width="140" show-overflow-tooltip />
+<!-- aec-sku-imgcol -->
+    <el-table-column label="图片" width="60" align="center">
+      <template #default="scope"><SkuThumb :row="scope.row" /></template>
+    </el-table-column>
     <el-table-column prop="sku" label="SKU" width="130" show-overflow-tooltip />
     <el-table-column prop="quantity" label="数量" width="70" align="right" />
     <el-table-column prop="fulfillment" label="履约" width="70" />

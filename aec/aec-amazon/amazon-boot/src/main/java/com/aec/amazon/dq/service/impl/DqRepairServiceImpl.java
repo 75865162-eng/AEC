@@ -166,7 +166,8 @@ public class DqRepairServiceImpl implements DqRepairService {
         List<Object> args = new ArrayList<>();
         args.add(sku);
         if (market != null && !market.trim().isEmpty()) {
-            where.append(" AND marketplaceName = ? ");
+            // 源表真实列名为 marketplace_name（下划线），历史误写 marketplaceName 导致补录报 Unknown column。
+            where.append(" AND marketplace_name = ? ");
             args.add(market);
         }
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(

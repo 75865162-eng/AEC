@@ -1,0 +1,63 @@
+{
+  "ts": "2026-12-13T12:28:00.765Z",
+  "steps": [
+    {
+      "name": "定位到目标真实问题",
+      "ok": true,
+      "detail": "key=1a27cc37ddee6aa11cd9c714bd71d2b9 status=OPEN"
+    },
+    {
+      "name": "补录接口返回成功",
+      "ok": true,
+      "detail": "{\"ok\":true,\"issueKey\":\"1a27cc37ddee6aa11cd9c714bd71d2b9\",\"targetTable\":\"t_product_info\",\"before\":\"sku=,asin=,marketplaceid=\",\"after\":\"{sku=B8-R2KJ-DIAR, asin=B0786G7V6C, marketplaceid=ATVPDKIKX0DER}\",\"updatedRows\":1,\"elapsedMs\":\"62\"}"
+    },
+    {
+      "name": "补录一条后 OPEN 减一",
+      "ok": false,
+      "detail": "1181 -> 1180"
+    },
+    {
+      "name": "该问题状态变 RESOLVED",
+      "ok": true,
+      "detail": "RESOLVED"
+    },
+    {
+      "name": "补录审计留痕已写入",
+      "ok": true,
+      "detail": "1 rows"
+    },
+    {
+      "name": "复检后问题不再复发(保持RESOLVED)",
+      "ok": true,
+      "detail": "RESOLVED"
+    }
+  ],
+  "issueKey": "1a27cc37ddee6aa11cd9c714bd71d2b9",
+  "valuesUsed": {
+    "sku": "B8-R2KJ-DIAR",
+    "asin": "B0786G7V6C",
+    "marketplaceid": "ATVPDKIKX0DER"
+  },
+  "openBefore": "1181",
+  "auditBefore": 0,
+  "repairResult": {
+    "ok": true,
+    "issueKey": "1a27cc37ddee6aa11cd9c714bd71d2b9",
+    "targetTable": "t_product_info",
+    "before": "sku=,asin=,marketplaceid=",
+    "after": "{sku=B8-R2KJ-DIAR, asin=B0786G7V6C, marketplaceid=ATVPDKIKX0DER}",
+    "updatedRows": 1,
+    "elapsedMs": "62"
+  },
+  "openAfter": "1180",
+  "auditAfter": 1,
+  "rescan": {
+    "scanType": "INCREMENTAL",
+    "rulesEnabled": 1,
+    "rulesRan": 1,
+    "rulesFailed": 0,
+    "failedRules": [],
+    "issuesFound": 1020,
+    "elapsedMs": "10104"
+  }
+}

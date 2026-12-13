@@ -16,6 +16,10 @@
 	   style="width: 100%;margin-bottom:16px;">
 		   <template #field>
 	     <el-table-column   type="selection" width="38" />
+<!-- aec-sku-imgcol -->
+	    <el-table-column label="图片" width="60" align="center">
+	      <template #default="scope"><SkuThumb :row="scope.row" /></template>
+	    </el-table-column>
 	    <el-table-column   prop="sku" min-width="200" label="名称/SKU" sortable="custom" show-overflow-tooltip>
 	       <template #default="scope">
 	          <div class='name'>{{scope.row.name}}</div>

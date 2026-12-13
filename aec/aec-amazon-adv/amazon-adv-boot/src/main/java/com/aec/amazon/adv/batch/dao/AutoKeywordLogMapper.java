@@ -16,7 +16,8 @@ import com.aec.amazon.base.BaseMapper;
 public interface AutoKeywordLogMapper extends BaseMapper<AutoKeywordLog> {
 
     @Select("SELECT COUNT(*) FROM t_amz_adv_auto_keyword_log " +
-            "WHERE profileid=#{profileid} AND adgroupid=#{adgroupid} AND queryid=#{queryid}")
+            "WHERE profileid=#{profileid} AND adgroupid=#{adgroupid} AND queryid=#{queryid} " +
+            "AND action='ADDED'")
     int countAdded(@Param("profileid") BigInteger profileid,
                    @Param("adgroupid") BigInteger adgroupid,
                    @Param("queryid") BigInteger queryid);

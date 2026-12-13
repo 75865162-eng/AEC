@@ -127,6 +127,10 @@ public class ProductBatchSyncServiceImpl implements IProductBatchSyncService {
         if (sku == null || sku.trim().isEmpty()) {
             return new boolean[]{false, false, false};
         }
+        // 【2026-12-14】防御：amzn.gr. 开头的希腊站虚拟物流 SKU 一律不入库（历史残留残缺商品）。
+        if (sku.trim().toLowerCase().startsWith("amzn.gr.")) {
+            return new boolean[]{false, false, false};
+        }
         JsonArray summaries = item.has("summaries") && item.get("summaries").isJsonArray()
                 ? item.getAsJsonArray("summaries") : new JsonArray();
         // 取当前站点的 summary

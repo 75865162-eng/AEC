@@ -31,6 +31,10 @@
 				<el-descriptions-item label="采购单ID">{{ currentPlan.purchase_form_id || '未关联' }}</el-descriptions-item>
 			</el-descriptions>
 			<el-table :data="currentPlan.items || []" border size="small" style="margin-top:10px">
+<!-- aec-sku-imgcol -->
+				<el-table-column label="图片" width="60" align="center">
+				  <template #default="scope"><SkuThumb :row="scope.row" /></template>
+				</el-table-column>
 				<el-table-column prop="msku" label="SKU" width="120" />
 				<el-table-column prop="suggest_qty" label="建议量" width="80" align="right" />
 				<el-table-column label="计划量" width="110" align="right">
@@ -64,6 +68,10 @@
 		<el-table :data="logs" border size="small">
 			<el-table-column prop="opttime" label="时间" width="150" />
 			<el-table-column prop="action" label="操作" width="150" />
+<!-- aec-sku-imgcol -->
+			<el-table-column label="图片" width="60" align="center">
+			  <template #default="scope"><SkuThumb :row="scope.row" /></template>
+			</el-table-column>
 			<el-table-column prop="msku" label="SKU" width="120" />
 			<el-table-column prop="after_value" label="变更后" />
 			<el-table-column prop="reason" label="原因" />

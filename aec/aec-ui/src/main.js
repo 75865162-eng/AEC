@@ -37,6 +37,8 @@ import ImageUpload from "@/components/ImageUpload"
 import ImagePreview from "@/components/ImagePreview"
 // SKU 图片单元格（全站默认规则：SKU 左侧展示产品图片）
 import SkuImageCell from "@/components/SkuImageCell"
+// 独立「图片列」单元格（列表页单独一列展示 SKU 对应商品图片）
+import SkuThumb from "@/components/SkuThumb"
 // 全站默认规则工具：站点显示（国家-店铺名）+ SKU 图片补齐
 import { formatSiteLabel, formatSkuImage } from '@/utils/index'
 import { enrichRowsWithImages } from '@/utils/strategyDisplay'
@@ -105,6 +107,7 @@ app.component('FileUpload', FileUpload)
 app.component('ImageUpload', ImageUpload)
 app.component('ImagePreview', ImagePreview)
 app.component('SkuImageCell', SkuImageCell)
+app.component('SkuThumb', SkuThumb)
 app.component('RightToolbar', RightToolbar)
 app.component('Editor', Editor)
 app.component('Pagination', Pagination)

@@ -20,6 +20,10 @@
 						<el-table-column prop="campaignName" label="广告组" width="180"    sortable="custom" />
 						<el-table-column prop="adGroupName" label="广告组" width="180"    sortable="custom" />
 						
+												<!-- aec-sku-imgcol -->
+						<el-table-column v-if="wardatatype!='keywords'" label="图片" width="60" align="center">
+						  <template #default="scope"><SkuThumb :row="scope.row" /></template>
+						</el-table-column>
 						<el-table-column v-if="wardatatype=='keywords'"     sortable="custom"  prop="keywordText" label="关键词" width="160" >
 						  <template #default="scope">
 							  <div>{{scope.row.keywordText}}</div> 

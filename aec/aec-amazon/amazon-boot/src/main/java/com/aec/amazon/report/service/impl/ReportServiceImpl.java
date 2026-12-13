@@ -203,7 +203,10 @@ public abstract class ReportServiceImpl  implements IReportService {
 				  try{
 					  InputStreamReader inputStreamReader = new InputStreamReader(finalInputStream, finalCharset);
 					  closeThis = inputStreamReader;
-					  BufferedReader reader = new BufferedReader(inputStreamReader);
+					  // 【2026-12-14】统一过滤 amzn.gr. 开头的希腊站虚拟物流 SKU 数据行：
+					  // 这批残缺商品早已不在 listing/pricing，随报告拉回会反复污染库存/订单/财务库，
+					  // 在入库最上游的公共读取层丢弃，一处覆盖所有 readLine() 报告解析器。
+					  BufferedReader reader = new com.aec.amazon.report.util.SkuFilteringBufferedReader(inputStreamReader);
 					  record.setReportProcessingStatus("treat");
 					  record.setIsrun(true);
 					  iReportRequestRecordService.updateById(record);

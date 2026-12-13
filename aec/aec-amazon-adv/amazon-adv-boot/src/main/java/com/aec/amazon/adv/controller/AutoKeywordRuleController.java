@@ -56,10 +56,28 @@ public class AutoKeywordRuleController {
     }
 
     // ---------- 执行 ----------
-    /** 手动执行单条规则（前端"立即扫描"按钮） */
+    /** 手动执行单条规则（保留原有批量扫描入口） */
     @PostMapping("/execute")
     public Result<Map<String, Object>> execute(@RequestParam Long ruleId) {
         return Result.success(service.executeRule(ruleId, currentUser()));
+    }
+
+    /** 只读扫描：生成候选清单，不写亚马逊 */
+    @PostMapping("/preview")
+    public Result<Map<String, Object>> preview(@RequestParam Long ruleId) {
+        return Result.success(service.previewRule(ruleId, currentUser()));
+    }
+
+    /** 手动执行候选清单中选中的词 */
+    @SuppressWarnings("unchecked")
+    @PostMapping("/executeCandidates")
+    public Result<Map<String, Object>> executeCandidates(@RequestBody Map<String, Object> body) {
+        Object rid = body == null ? null : body.get("ruleId");
+        Long ruleId = rid instanceof Number ? ((Number) rid).longValue()
+                : (rid == null ? null : Long.valueOf(String.valueOf(rid)));
+        Object keysObj = body == null ? null : body.get("candidateKeys");
+        List<String> keys = keysObj instanceof List ? (List<String>) keysObj : new java.util.ArrayList<String>();
+        return Result.success(service.executeCandidates(ruleId, keys, currentUser()));
     }
 
     /** 定时总入口：Quartz jobPath 指向此接口，无登录态；service 内部用系统身份 */

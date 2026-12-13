@@ -306,6 +306,247 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         return res;
     }
 
+    /**
+     * 只读扫描：返回全部候选词及状态，不写 Amazon、不写审计日志、不更新 lastRunTime。
+     * 前端据此展示候选清单，并让用户勾选候选后调用 executeCandidates 手动执行。
+     */
+    @Override
+    public Map<String, Object> previewRule(Long ruleId, UserInfo operator) {
+        AutoKeywordRule rule = getEnabledRule(ruleId);
+        int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
+        List<Map<String, Object>> rows = scanRows(rule, Math.max(50, maxAdd * SCAN_MULTIPLIER));
+        Date scanTime = new Date();
+
+        List<Map<String, Object>> views = new ArrayList<Map<String, Object>>();
+        Map<String, Integer> counts = new HashMap<String, Integer>();
+        java.util.Set<String> batchSeen = new java.util.HashSet<String>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> view = candidateView(rule, row);
+            String status = classifyCandidate(rule, row, batchSeen, view);
+            view.put("status", status);
+            view.put("reason", statusReason(status, view));
+            counts.put(status, (counts.get(status) == null ? 0 : counts.get(status)) + 1);
+            views.add(view);
+        }
+
+        int eligible = counts.get("ELIGIBLE") == null ? 0 : counts.get("ELIGIBLE");
+        Map<String, Object> res = new HashMap<String, Object>();
+        res.put("ok", true);
+        res.put("dryRun", dryRun);
+        res.put("ruleId", ruleId);
+        res.put("ruleName", rule.getRuleName());
+        res.put("profileid", String.valueOf(rule.getProfileid()));
+        res.put("candidates", views.size());
+        res.put("eligible", eligible);
+        res.put("preview", Math.min(eligible, maxAdd));
+        res.put("skipped", views.size() - eligible);
+        res.put("counts", counts);
+        res.put("scanTime", scanTime);
+        res.put("rows", views);
+        return res;
+    }
+
+    /**
+     * 手动执行候选清单中选中的词。重新扫描并按候选 key 匹配，所有阈值和去重条件重新校验，
+     * 不使用前端传来的点击/转化/ACOS 数值；手动执行始终真实写入 Amazon 对应广告组。
+     * 全局 dryRun 仅约束定时 executeRule/executeAll，不影响手动勾选执行。
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> executeCandidates(Long ruleId, List<String> candidateKeys, UserInfo operator) {
+        AutoKeywordRule rule = getEnabledRule(ruleId);
+        if (candidateKeys == null || candidateKeys.isEmpty()) throw new BaseException("请先勾选候选词");
+        int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
+        if (candidateKeys.size() > maxAdd) {
+            throw new BaseException("本次最多执行 " + maxAdd + " 个词，请减少勾选");
+        }
+        UserInfo user = (operator != null) ? operator : systemUser();
+
+        java.util.Set<String> wanted = new java.util.LinkedHashSet<String>(candidateKeys);
+        List<Map<String, Object>> rows = scanRows(rule, Math.max(50, maxAdd * SCAN_MULTIPLIER));
+        java.util.Set<String> batchSeen = new java.util.HashSet<String>();
+        Map<String, Map<String, Object>> eligibleByKey = new java.util.LinkedHashMap<String, Map<String, Object>>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> view = candidateView(rule, row);
+            String status = classifyCandidate(rule, row, batchSeen, view);
+            if ("ELIGIBLE".equals(status)) {
+                eligibleByKey.put(String.valueOf(view.get("candidateKey")), view);
+            }
+        }
+
+        Date execTime = new Date();
+        JSONArray toCreate = new JSONArray();
+        List<AutoKeywordLog> pendingLogs = new ArrayList<AutoKeywordLog>();
+        int skipped = 0;
+        for (String key : wanted) {
+            Map<String, Object> view = eligibleByKey.get(key);
+            if (view == null) { skipped++; continue; }
+            toCreate.add(buildKeyword(view, rule));
+            pendingLogs.add(buildLog(view, rule, execTime));
+        }
+
+        int added = 0;
+        if (toCreate.size() > 0) {
+            try {
+                amzAdvKeywordsService.amzCreateKeywords(user, String.valueOf(rule.getProfileid()), toCreate);
+                for (AutoKeywordLog lg : pendingLogs) {
+                    lg.setAction("ADDED");
+                    lg.setReason("手动执行候选词：" + lg.getReason());
+                    logMapper.insertSelective(lg);
+                }
+                added = toCreate.size();
+                AutoKeywordRule upd = new AutoKeywordRule();
+                upd.setId(ruleId);
+                upd.setLastRunTime(execTime);
+                ruleMapper.updateByPrimaryKeySelective(upd);
+            } catch (Exception ex) {
+                log.error("[auto-keyword] 规则{}手动执行候选词失败: {}", ruleId, ex.getMessage(), ex);
+                for (AutoKeywordLog lg : pendingLogs) {
+                    lg.setAction("FAILED");
+                    lg.setReason("手动执行写Amazon失败：" + ex.getMessage());
+                    try { logMapper.insertSelective(lg); } catch (Exception ignore) {}
+                }
+                throw new BaseException("写Amazon失败：" + ex.getMessage());
+            }
+        }
+
+        Map<String, Object> res = new HashMap<String, Object>();
+        res.put("ok", true);
+        res.put("dryRun", false);
+        res.put("ruleId", ruleId);
+        res.put("requested", wanted.size());
+        res.put("added", added);
+        res.put("preview", 0);
+        res.put("skipped", skipped + (wanted.size() - toCreate.size()));
+        res.put("execTime", execTime);
+        return res;
+    }
+
+    private AutoKeywordRule getEnabledRule(Long ruleId) {
+        if (ruleId == null) throw new BaseException("规则ID不能为空");
+        AutoKeywordRule rule = ruleMapper.selectByPrimaryKey(ruleId);
+        if (rule == null) throw new BaseException("规则不存在");
+        if (!"ENABLED".equalsIgnoreCase(String.valueOf(rule.getRuleState()))) {
+            throw new BaseException("规则未启用");
+        }
+        return rule;
+    }
+
+    private List<Map<String, Object>> scanRows(AutoKeywordRule rule, int limit) {
+        int lookback = rule.getLookbackDays() == null ? 30 : rule.getLookbackDays();
+        int minClicks = rule.getMinClicks() == null ? 5 : rule.getMinClicks();
+        int minConv = rule.getMinConversions() == null ? 1 : rule.getMinConversions();
+        return ruleMapper.scanCandidates(rule.getProfileid(), rule.getCampaignid(), rule.getAdgroupid(),
+                lookback, minClicks, minConv, limit);
+    }
+
+    /** 把扫描行转成前端可直接展示的候选（ID/金额一律字符串，避免精度丢失） */
+    private Map<String, Object> candidateView(AutoKeywordRule rule, Map<String, Object> row) {
+        BigInteger queryid = toBigInt(row.get("queryid"));
+        BigInteger campaignid = toBigInt(row.get("campaignid"));
+        BigInteger adgroupid = toBigInt(row.get("adgroupid"));
+        String queryText = str(row.get("queryText"));
+        String key = (queryid == null ? "q-" + queryText : String.valueOf(queryid))
+                + "|" + (campaignid == null ? "" : String.valueOf(campaignid))
+                + "|" + (adgroupid == null ? "" : String.valueOf(adgroupid));
+        BigDecimal defaultBid = rule.getDefaultBid() == null ? new BigDecimal("0.30") : rule.getDefaultBid();
+        Map<String, Object> view = new HashMap<String, Object>();
+        view.put("candidateKey", key);
+        view.put("queryid", queryid == null ? null : String.valueOf(queryid));
+        view.put("queryText", queryText);
+        view.put("campaignid", campaignid == null ? null : String.valueOf(campaignid));
+        view.put("campaignName", str(row.get("campaignName")));
+        view.put("adgroupid", adgroupid == null ? null : String.valueOf(adgroupid));
+        view.put("adgroupName", str(row.get("adgroupName")));
+        view.put("clicks", toInt(row.get("clicks")));
+        view.put("impressions", toInt(row.get("impressions")));
+        view.put("conversions", toInt(row.get("conversions")));
+        view.put("cost", str(row.get("cost")));
+        view.put("sales", str(row.get("sales")));
+        BigDecimal acos = calcAcos(row);
+        view.put("acosText", acos == null ? "N/A" : pct(acos));
+        view.put("bid", defaultBid.toPlainString());
+        view.put("matchType", "EXACT");
+        return view;
+    }
+
+    /** 候选状态判定，与 executeRule 的阈值、去重口径保持一致 */
+    private String classifyCandidate(AutoKeywordRule rule, Map<String, Object> row,
+                                     java.util.Set<String> batchSeen, Map<String, Object> view) {
+        String queryText = str(view.get("queryText"));
+        BigInteger campaignid = toBigInt(row.get("campaignid"));
+        BigInteger adgroupid = toBigInt(row.get("adgroupid"));
+        BigInteger queryid = toBigInt(row.get("queryid"));
+        if (queryText == null || queryText.trim().isEmpty() || campaignid == null || adgroupid == null) {
+            return "SKIP_INVALID";
+        }
+        BigDecimal acos = calcAcos(row);
+        BigDecimal maxAcos = rule.getMaxAcos();
+        if (maxAcos != null && acos != null && acos.compareTo(maxAcos) > 0) return "SKIP_ACOS";
+        if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) return "SKIP_ADDED";
+        if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText.trim(), "EXACT") > 0) {
+            return "SKIP_DUP";
+        }
+        if (!batchSeen.add(String.valueOf(view.get("candidateKey")))) return "SKIP_BATCH";
+        return "ELIGIBLE";
+    }
+
+    private String statusReason(String status, Map<String, Object> view) {
+        if ("SKIP_INVALID".equals(status)) return "缺少搜索词或广告活动/广告组，无法加词";
+        if ("SKIP_ACOS".equals(status)) return "ACOS " + view.get("acosText") + " 超过规则上限";
+        if ("SKIP_ADDED".equals(status)) return "该词已由自动加词日志记录";
+        if ("SKIP_DUP".equals(status)) return "广告组已存在该精准词";
+        if ("SKIP_BATCH".equals(status)) return "本批次重复候选";
+        return "符合规则阈值，可手动执行";
+    }
+
+    private BigDecimal calcAcos(Map<String, Object> row) {
+        BigDecimal cost = toDec(row.get("cost"));
+        BigDecimal sales = toDec(row.get("sales"));
+        if (cost == null || sales == null || sales.compareTo(BigDecimal.ZERO) <= 0) return null;
+        return cost.divide(sales, 4, BigDecimal.ROUND_HALF_UP);
+    }
+
+    private JSONObject buildKeyword(Map<String, Object> view, AutoKeywordRule rule) {
+        JSONObject kw = new JSONObject();
+        kw.put("keywordtext", String.valueOf(view.get("queryText")).trim());
+        kw.put("matchtype", "EXACT");
+        kw.put("bid", new BigDecimal(String.valueOf(view.get("bid"))));
+        kw.put("campaignid", new BigInteger(String.valueOf(view.get("campaignid"))));
+        kw.put("adgroupid", new BigInteger(String.valueOf(view.get("adgroupid"))));
+        kw.put("state", "ENABLED");
+        return kw;
+    }
+
+    private AutoKeywordLog buildLog(Map<String, Object> view, AutoKeywordRule rule, Date execTime) {
+        AutoKeywordLog lg = new AutoKeywordLog();
+        lg.setRuleId(rule.getId());
+        lg.setProfileid(rule.getProfileid());
+        lg.setQueryid(toBigInt(view.get("queryid")));
+        lg.setQueryText(String.valueOf(view.get("queryText")));
+        lg.setCampaignid(toBigInt(view.get("campaignid")));
+        lg.setAdgroupid(toBigInt(view.get("adgroupid")));
+        lg.setKeywordText(String.valueOf(view.get("queryText")));
+        lg.setMatchType("EXACT");
+        lg.setBid(new BigDecimal(String.valueOf(view.get("bid"))));
+        lg.setClicks(toInt(view.get("clicks")));
+        lg.setCost(toDec(view.get("cost")));
+        lg.setSales(toDec(view.get("sales")));
+        lg.setConversions(toInt(view.get("conversions")));
+        lg.setAcos(calcAcosFromView(view));
+        lg.setExecTime(execTime);
+        lg.setReason("点击" + view.get("clicks") + " 转化" + view.get("conversions")
+                + " ACOS" + view.get("acosText"));
+        return lg;
+    }
+
+    private BigDecimal calcAcosFromView(Map<String, Object> view) {
+        String t = String.valueOf(view.get("acosText"));
+        if (t == null || "N/A".equals(t) || !t.endsWith("%")) return null;
+        try { return new BigDecimal(t.substring(0, t.length() - 1)).divide(new BigDecimal("100"), 4, BigDecimal.ROUND_HALF_UP); }
+        catch (Exception e) { return null; }
+    }
+
     private void writeSkipLog(AutoKeywordRule rule, BigInteger queryid, String queryText,
                               BigInteger campaignid, BigInteger adgroupid, Map<String, Object> row,
                               BigDecimal acos, String action, String reason, Date execTime) {
