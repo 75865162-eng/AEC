@@ -539,19 +539,19 @@ CREATE TABLE IF NOT EXISTS `t_sys_agent_learning_feedback` (
 -- =============================================
 
 -- 工具选择纠正：查询ERP物料必须用material_list
-INSERT INTO `t_sys_agent_learning` (`learn_type`, `learn_key`, `content`, `confidence`, `status`, `source_type`, `effective_scope`, `applicable_tools`, `trigger_patterns`, `verified`, `remark`) VALUES
+INSERT IGNORE `t_sys_agent_learning` (`learn_type`, `learn_key`, `content`, `confidence`, `status`, `source_type`, `effective_scope`, `applicable_tools`, `trigger_patterns`, `verified`, `remark`) VALUES
 ('tool_routing', 'tool_routing:erp_material_query', '{"intent_pattern":"查询ERP物料/产品/商品信息","wrong_tool":"amz_query_product_info_list,amz_query_product_list,amz_query_product_by_sku","correct_tool":"material_list","reason":"ERP物料查询必须使用material_list，amz_开头的工具仅用于Amazon商品查询"}', 0.99, 'active', 'admin_input', 'global', '["material_list"]', '["物料","产品","商品","SKU查询","ERP商品"]', 1, 'ERP域与Amazon域工具选择规则，管理员验证通过');
 
 -- 参数纠正：material_list查询正常物料必须传isDelete=0
-INSERT INTO `t_sys_agent_learning` (`learn_type`, `learn_key`, `content`, `confidence`, `status`, `source_type`, `effective_scope`, `applicable_tools`, `trigger_patterns`, `verified`, `remark`) VALUES
+INSERT IGNORE `t_sys_agent_learning` (`learn_type`, `learn_key`, `content`, `confidence`, `status`, `source_type`, `effective_scope`, `applicable_tools`, `trigger_patterns`, `verified`, `remark`) VALUES
 ('param_correction', 'param_correction:material_list_isdelete', '{"tool_name":"material_list","param_name":"isDelete","correct_param":"0","wrong_param":"不传或为空","reason":"查询正常物料时必须传isDelete=0，否则可能返回空数据或归档数据"}', 0.99, 'active', 'admin_input', 'global', '["material_list"]', '["查询物料","物料列表","产品查询"]', 1, 'material_list的isDelete参数默认值问题');
 
 -- 工具选择纠正：查询ERP库存必须用inv_list
-INSERT INTO `t_sys_agent_learning` (`learn_type`, `learn_key`, `content`, `confidence`, `status`, `source_type`, `effective_scope`, `applicable_tools`, `trigger_patterns`, `verified`, `remark`) VALUES
+INSERT IGNORE `t_sys_agent_learning` (`learn_type`, `learn_key`, `content`, `confidence`, `status`, `source_type`, `effective_scope`, `applicable_tools`, `trigger_patterns`, `verified`, `remark`) VALUES
 ('tool_routing', 'tool_routing:erp_inventory_query', '{"intent_pattern":"查询ERP库存信息","wrong_tool":"amz_query_fba_inventory","correct_tool":"inv_list","reason":"ERP库存查询使用inv_list，amz_query_fba_inventory仅用于Amazon FBA库存查询"}', 0.99, 'active', 'admin_input', 'global', '["inv_list","inv_list_turnover"]', '["库存","ERP库存","仓库库存"]', 1, 'ERP库存与FBA库存工具选择规则');
 
 -- 工具选择纠正：查询采购单必须用purchase_list
-INSERT INTO `t_sys_agent_learning` (`learn_type`, `learn_key`, `content`, `confidence`, `status`, `source_type`, `effective_scope`, `applicable_tools`, `trigger_patterns`, `verified`, `remark`) VALUES
+INSERT IGNORE `t_sys_agent_learning` (`learn_type`, `learn_key`, `content`, `confidence`, `status`, `source_type`, `effective_scope`, `applicable_tools`, `trigger_patterns`, `verified`, `remark`) VALUES
 ('tool_routing', 'tool_routing:erp_purchase_query', '{"intent_pattern":"查询采购单信息","wrong_tool":"amz_开头的工具","correct_tool":"purchase_list","reason":"采购单查询必须使用purchase_list，这是ERP域工具"}', 0.99, 'active', 'admin_input', 'global', '["purchase_list","purchase_list_details"]', '["采购","采购单","供应商采购"]', 1, 'ERP采购域工具选择规则');
 
 -- -- t_sys_app_store_company.sql --
@@ -2224,7 +2224,7 @@ CREATE TABLE IF NOT EXISTS `t_sys_tool_agent_context` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent上下文配置表';
 
 -- 初始化业务域配置
-INSERT INTO `t_sys_tool_agent_context` (`context_type`, `context_key`, `content`, `sort_order`, `remark`) VALUES
+INSERT IGNORE `t_sys_tool_agent_context` (`context_type`, `context_key`, `content`, `sort_order`, `remark`) VALUES
 ('business_domain', 'amazon_domain', '{"name":"Amazon域","scope":"所有 amz_ 开头的工具、settlement/shipment/advert 等工具","uniqueness":"groupid + marketplaceid + sku 唯一","required_params":["groupid","marketplaceid"],"param_dependency":"必须先获取groupid（amz_query_amazon_group），再获取marketplaceid（amz_query_market_by_group），才能查询业务数据","key_facts":["groupid = Amazon店铺分组ID，是Amazon域的核心参数","marketplaceid = Amazon站点/国家ID，由groupid派生","一个groupid下有多个marketplaceid（如US/DE/JP等站点）","数据唯一性：groupid + marketplaceid + sku 三者组合才能唯一定位一条Amazon数据","同一个SKU在不同店铺分组/站点下是不同的数据"]}', 1, 'Amazon业务域规则'),
 
 ('business_domain', 'erp_domain', '{"name":"ERP域","scope":"所有 erp_ 开头的工具，以及 material_/inv_/warehouse_/purchase_/shipment_ 等工具","required_params":[],"auto_injected_params":["shopid"],"param_dependency":"shopid 由系统自动注入（即客户登录上下文），用户无需手动传参","uniqueness_rules":{"物料/商品":"shopid + sku 唯一。SKU在整个租户内唯一，贯穿ERP所有功能模块（库存、采购、发货、盘点、组装等）","所有表单":"shopid + number 唯一。采购单号、入库单号、发货单号、盘点单号等表单编号都在租户内唯一"},"key_facts":["shopid 是客户登录的租户上下文，由系统自动注入，用户无需关心","SKU 是ERP系统的核心标识，shopid + sku 唯一定位一个物料","SKU 贯穿ERP所有功能：库存(inv_list)、采购(purchase_list)、发货(shipment_plan_list)、盘点(stockTaking_list)、组装(assembly_list)等","所有表单使用 shopid + number（表单编号）唯一","查询物料只需传 search(SKU或名称)，shopid由系统自动注入","查询ERP库存/采购/发货等不需要groupid和marketplaceid","warehouseid 是ERP库存查询的仓库维度参数","supplierid 是供应商维度参数"]}', 2, 'ERP业务域规则'),
@@ -2232,7 +2232,7 @@ INSERT INTO `t_sys_tool_agent_context` (`context_type`, `context_key`, `content`
 ('business_domain', 'cross_domain', '{"name":"跨域关联","description":"Amazon商品与ERP物料通过SKU关联，Listing的msku对应ERP的SKU","typical_flow":"Amazon订单中的SKU → ERP物料查询(material_list) → ERP库存(inv_list) → 采购(purchase_list)"}', 3, '跨域关联规则');
 
 -- 初始化实体关联关系
-INSERT INTO `t_sys_tool_agent_context` (`context_type`, `context_key`, `content`, `sort_order`, `remark`) VALUES
+INSERT IGNORE `t_sys_tool_agent_context` (`context_type`, `context_key`, `content`, `sort_order`, `remark`) VALUES
 ('entity_relation', 'group→marketplace', '{"from":"店铺分组(AmazonGroup)","to":"站点/国家(Marketplace)","relation":"一个店铺分组下有多个站点","link_field":"groupid","query_tool":"amz_query_market_by_group","description":"几乎所有Amazon接口都需要先获取groupid"}', 1, NULL),
 ('entity_relation', 'marketplace→country', '{"from":"站点(Marketplace)","to":"国家(Country)","relation":"每个站点对应一个国家","link_field":"marketplaceid","description":"站点ID即国家站点ID，含country代码和currency币种"}', 2, NULL),
 ('entity_relation', 'product→listing', '{"from":"商品(Product)","to":"Listing","relation":"一个商品对应多个站点的Listing","link_field":"asin","description":"商品有pid和sku，Listing有asin和msku"}', 3, NULL),
@@ -2244,7 +2244,7 @@ INSERT INTO `t_sys_tool_agent_context` (`context_type`, `context_key`, `content`
 ('entity_relation', 'material→all_erp', '{"from":"物料(Material)","to":"采购单/库存/订单","relation":"物料是ERP的核心实体，shopid+sku唯一，贯穿所有ERP功能","link_field":"sku/materialid","query_tool":"material_list"}', 9, NULL);
 
 -- 初始化常见查询流程
-INSERT INTO `t_sys_tool_agent_context` (`context_type`, `context_key`, `content`, `sort_order`, `remark`) VALUES
+INSERT IGNORE `t_sys_tool_agent_context` (`context_type`, `context_key`, `content`, `sort_order`, `remark`) VALUES
 ('common_flow', 'sales_query', '{"name":"查询某店铺某站点的销售数据","description":"需要先获取店铺分组ID和站点ID，再查询销售图表","steps":[{"step":1,"tool":"amz_query_amazon_group","purpose":"获取groupid列表"},{"step":2,"tool":"amz_query_market_by_group","input_from_step":1,"input_field":"groupid","purpose":"获取站点列表"},{"step":3,"tool":"amz_query_chart_sales","input_fields":["groupid","marketplaceid"],"purpose":"查询销售趋势数据"}]}', 1, NULL),
 ('common_flow', 'product_inventory_profit', '{"name":"查询某商品的库存和利润","description":"商品信息→FBA库存→利润详情","steps":[{"step":1,"tool":"amz_query_product_info_list","purpose":"搜索商品，获取pid和sku"},{"step":2,"tool":"amz_query_fba_inventory","input_field":"sku","purpose":"查询FBA库存"},{"step":3,"tool":"amz_query_profit_detail","input_field":"pid","purpose":"查询利润详情"}]}', 2, NULL),
 ('common_flow', 'erp_material_stock', '{"name":"查询ERP物料和库存","description":"直接用SKU查询，不需要groupid","steps":[{"step":1,"tool":"material_list","purpose":"用SKU或名称搜索物料"},{"step":2,"tool":"inv_list","purpose":"查询ERP库存"}]}', 3, NULL),
@@ -2961,7 +2961,7 @@ USE `db_amazon`;
 
 -- 导出  事件 db_amazon.autoRefreshInsert 结构
 DELIMITER //
-CREATE EVENT `autoRefreshInsert` ON SCHEDULE EVERY 1 DAY STARTS '2025-04-08 17:47:39' ON COMPLETION NOT PRESERVE ENABLE DO BEGIN
+CREATE EVENT IF NOT EXISTS `autoRefreshInsert` ON SCHEDULE EVERY 1 DAY STARTS '2025-04-08 17:47:39' ON COMPLETION NOT PRESERVE ENABLE DO BEGIN
 -- 插入新产品的刷新记录（三种类型）
 INSERT ignore into t_amz_product_refresh_type (pid, amazonauthid, type, refresh_time)
 SELECT i.id, i.amazonauthid, t.type, str_to_date('1949-10-01 00:00:00', '%Y-%m-%d %H:%i:%s')
@@ -3033,7 +3033,7 @@ SET o.`owner`=m.`owner`
 WHERE o.`owner` IS NULL AND m.`owner` IS NOT NULL ;
 
 
-INSERT INTO  `t_product_in_opt` (	`pid` ,	`msku`,	`owner`)
+INSERT IGNORE  `t_product_in_opt` (	`pid` ,	`msku`,	`owner`)
 SELECT i.id,m.sku,m.`owner`
 FROM t_product_info i
 LEFT JOIN t_amazon_auth a ON a.id=i.amazonAuthId
@@ -3070,7 +3070,7 @@ DELIMITER ;
 
 -- 导出  事件 db_amazon.opt_owner 结构
 DELIMITER //
-CREATE EVENT `opt_owner` ON SCHEDULE EVERY 1 DAY STARTS '2025-04-08 17:49:39' ON COMPLETION NOT PRESERVE ENABLE DO BEGIN
+CREATE EVENT IF NOT EXISTS `opt_owner` ON SCHEDULE EVERY 1 DAY STARTS '2025-04-08 17:49:39' ON COMPLETION NOT PRESERVE ENABLE DO BEGIN
 
 		
 UPDATE t_erp_ship_inbounditem t
@@ -3129,7 +3129,7 @@ SET  s.boxnum=(SELECT COUNT(0) FROM t_erp_ship_v2_inboundshipment_box b WHERE  b
 WHERE v.shipment_confirmation_id=s.ShipmentId AND s.boxnum IS NULL     AND v.opttime>DATE_SUB(NOW(),INTERVAL 30 DAY);
 
 delete from t_holiday;
-INSERT INTO t_holiday
+INSERT IGNORE t_holiday
 SELECT id,shopid,	`day`,week_name, `type`,DAYOFWEEK(`day`) 	`week`,creator create_by,createtime create_time,
 operator update_by,opttime update_time FROM (
 SELECT id,shopid,concat(YEAR,case when MONTH>9 then '-' ELSE '-0' end, MONTH,
@@ -13576,7 +13576,7 @@ USE `db_amazon_adv`;
 
 -- 导出  事件 db_amazon_adv.db_timeout_process_kill 结构
 DELIMITER //
-CREATE EVENT `db_timeout_process_kill` ON SCHEDULE EVERY 1 DAY STARTS '2024-06-14 16:44:41' ON COMPLETION PRESERVE ENABLE DO BEGIN
+CREATE EVENT IF NOT EXISTS `db_timeout_process_kill` ON SCHEDULE EVERY 1 DAY STARTS '2024-06-14 16:44:41' ON COMPLETION PRESERVE ENABLE DO BEGIN
 
 
 declare v_sql varchar(500);
@@ -13606,7 +13606,7 @@ until no_more_long_running_trx end repeat;
 
 close c_tid;
 
-INSERT  into t_amazon_group
+INSERT IGNORE into t_amazon_group
 SELECT g.* FROM db_plum.t_amazon_group g
 LEFT JOIN t_amazon_group m ON m.id=g.id
 WHERE m.id IS NULL;
@@ -13634,7 +13634,7 @@ DELIMITER ;
 
 -- 导出  事件 db_amazon_adv.delete_long_data 结构
 DELIMITER //
-CREATE EVENT `delete_long_data` ON SCHEDULE EVERY 1 DAY STARTS '2024-06-14 16:45:01' ON COMPLETION PRESERVE ENABLE DO BEGIN
+CREATE EVENT IF NOT EXISTS `delete_long_data` ON SCHEDULE EVERY 1 DAY STARTS '2024-06-14 16:45:01' ON COMPLETION PRESERVE ENABLE DO BEGIN
 
 
 delete from t_amz_adv_report_request WHERE requesttime<DATE_SUB(NOW(),INTERVAL 65 DAY) AND opttime<DATE_SUB(NOW(),INTERVAL 65 DAY);
@@ -13668,8 +13668,8 @@ DELIMITER ;
 
 -- 导出  事件 db_amazon_adv.groupSync 结构
 DELIMITER //
-CREATE EVENT `groupSync` ON SCHEDULE EVERY 1 MINUTE STARTS '2025-02-17 11:22:13' ON COMPLETION NOT PRESERVE ENABLE DO BEGIN
-insert into db_amazon_adv.t_amazon_group
+CREATE EVENT IF NOT EXISTS `groupSync` ON SCHEDULE EVERY 1 MINUTE STARTS '2025-02-17 11:22:13' ON COMPLETION NOT PRESERVE ENABLE DO BEGIN
+INSERT IGNORE into db_amazon_adv.t_amazon_group
 SELECT g.* FROM db_amazon.t_amazon_group g
 LEFT JOIN db_amazon_adv.t_amazon_group g2 ON g2.id=g.id
 WHERE g2.id IS null;
@@ -13697,7 +13697,7 @@ DELIMITER ;
 
 -- 导出  事件 db_amazon_adv.syncData 结构
 DELIMITER //
-CREATE EVENT `syncData` ON SCHEDULE EVERY 1 DAY STARTS '2024-06-14 16:45:40' ON COMPLETION PRESERVE ENABLE DO BEGIN
+CREATE EVENT IF NOT EXISTS `syncData` ON SCHEDULE EVERY 1 DAY STARTS '2024-06-14 16:45:40' ON COMPLETION PRESERVE ENABLE DO BEGIN
 
 update t_amz_adv_auth a
 LEFT JOIN (SELECT advauthid FROM t_amz_adv_profile GROUP BY advauthid) v ON v.advauthid=a.id
@@ -20387,7 +20387,7 @@ CREATE TABLE IF NOT EXISTS `t_erp_customer` (
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
 
 -- -- t_erp_customer_account.sql --
-CREATE TABLE `t_erp_customer_account` (
+CREATE TABLE IF NOT EXISTS `t_erp_customer_account` (
   `id` BIGINT(20) UNSIGNED NOT NULL COMMENT 'ID',
   `customer_id` BIGINT(20) UNSIGNED NOT NULL COMMENT '供应商ID',
   `company_name` CHAR(50) NULL DEFAULT NULL COMMENT '公司名称' COLLATE 'utf8mb4_bin',
@@ -28370,7 +28370,7 @@ CREATE TABLE IF NOT EXISTS `gen_table_column` (
 
 -- 导出  事件 db_finance.refreshData 结构
 DELIMITER //
-CREATE EVENT `refreshData` ON SCHEDULE EVERY 1 DAY STARTS '2026-06-17 09:35:41' ON COMPLETION PRESERVE ENABLE DO BEGIN
+CREATE EVENT IF NOT EXISTS `refreshData` ON SCHEDULE EVERY 1 DAY STARTS '2026-06-17 09:35:41' ON COMPLETION PRESERVE ENABLE DO BEGIN
 UPDATE db_finance.fin_currency c
 INNER JOIN db_amazon.t_exchangerate r ON c.code = r.name
 SET c.rate = ROUND(r.price / 100, 4)
