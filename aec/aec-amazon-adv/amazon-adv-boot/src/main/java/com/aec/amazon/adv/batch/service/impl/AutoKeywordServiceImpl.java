@@ -348,7 +348,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
 
     /**
      * 手动执行候选清单中选中的词。重新扫描并按候选 key 匹配，所有阈值和去重条件重新校验，
-     * 不使用前端传来的点击/转化/ACOS 数值；仅当全局 dryRun=false 时才写 Amazon。
+     * 不使用前端传来的点击/转化/ACOS 数值；手动执行始终真实写入 Amazon 对应广告组。
+     * 全局 dryRun 仅约束定时 executeRule/executeAll，不影响手动勾选执行。
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -384,47 +385,38 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             pendingLogs.add(buildLog(view, rule, execTime));
         }
 
-        int added = 0, preview = 0;
+        int added = 0;
         if (toCreate.size() > 0) {
-            if (dryRun) {
-                preview = toCreate.size();
+            try {
+                amzAdvKeywordsService.amzCreateKeywords(user, String.valueOf(rule.getProfileid()), toCreate);
                 for (AutoKeywordLog lg : pendingLogs) {
-                    lg.setAction("PREVIEW");
-                    lg.setReason("手动执行预演(dryRun，未写Amazon)：" + lg.getReason());
+                    lg.setAction("ADDED");
+                    lg.setReason("手动执行候选词：" + lg.getReason());
+                    logMapper.insertSelective(lg);
+                }
+                added = toCreate.size();
+                AutoKeywordRule upd = new AutoKeywordRule();
+                upd.setId(ruleId);
+                upd.setLastRunTime(execTime);
+                ruleMapper.updateByPrimaryKeySelective(upd);
+            } catch (Exception ex) {
+                log.error("[auto-keyword] 规则{}手动执行候选词失败: {}", ruleId, ex.getMessage(), ex);
+                for (AutoKeywordLog lg : pendingLogs) {
+                    lg.setAction("FAILED");
+                    lg.setReason("手动执行写Amazon失败：" + ex.getMessage());
                     try { logMapper.insertSelective(lg); } catch (Exception ignore) {}
                 }
-            } else {
-                try {
-                    amzAdvKeywordsService.amzCreateKeywords(user, String.valueOf(rule.getProfileid()), toCreate);
-                    for (AutoKeywordLog lg : pendingLogs) {
-                        lg.setAction("ADDED");
-                        lg.setReason("手动执行候选词：" + lg.getReason());
-                        logMapper.insertSelective(lg);
-                    }
-                    added = toCreate.size();
-                    AutoKeywordRule upd = new AutoKeywordRule();
-                    upd.setId(ruleId);
-                    upd.setLastRunTime(execTime);
-                    ruleMapper.updateByPrimaryKeySelective(upd);
-                } catch (Exception ex) {
-                    log.error("[auto-keyword] 规则{}手动执行候选词失败: {}", ruleId, ex.getMessage(), ex);
-                    for (AutoKeywordLog lg : pendingLogs) {
-                        lg.setAction("FAILED");
-                        lg.setReason("手动执行写Amazon失败：" + ex.getMessage());
-                        try { logMapper.insertSelective(lg); } catch (Exception ignore) {}
-                    }
-                    throw new BaseException("写Amazon失败：" + ex.getMessage());
-                }
+                throw new BaseException("写Amazon失败：" + ex.getMessage());
             }
         }
 
         Map<String, Object> res = new HashMap<String, Object>();
         res.put("ok", true);
-        res.put("dryRun", dryRun);
+        res.put("dryRun", false);
         res.put("ruleId", ruleId);
         res.put("requested", wanted.size());
         res.put("added", added);
-        res.put("preview", preview);
+        res.put("preview", 0);
         res.put("skipped", skipped + (wanted.size() - toCreate.size()));
         res.put("execTime", execTime);
         return res;

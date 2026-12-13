@@ -15,8 +15,8 @@
         <el-button type="primary" @click="openAdd">新建自动加词规则</el-button>
         <el-button @click="openLogs()">执行日志</el-button>
       </el-row>
-      <el-alert type="info" :closable="false" show-icon style="margin-top:8px"
-        title="受控模式：「立即扫描」只生成候选清单；勾选候选后可手动执行。是否真正写入亚马逊由服务端 dryRun 开关决定。" />
+      <el-alert type="warning" :closable="false" show-icon style="margin-top:8px"
+        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会真实新增 EXACT 关键词到对应广告组。定时扫描仍保持只预演。" />
     </div>
 
     <el-row>
@@ -123,10 +123,10 @@
 
     <!-- 候选词清单 -->
     <el-dialog v-model="state.candidateVisible" title="自动加词候选清单" width="1400px">
-      <el-alert v-if="state.candidateSummary" type="success" :closable="false" show-icon style="margin-bottom:10px"
+      <el-alert v-if="state.candidateSummary" type="warning" :closable="false" show-icon style="margin-bottom:10px"
         :title="'规则「'+(state.candidateSummary.ruleName||'')+'」扫描完成：候选 '+state.candidateSummary.candidates
           +' 个，可加 '+state.candidateSummary.eligible+' 个，跳过 '+state.candidateSummary.skipped
-          +' 个；'+(state.candidateDryRun?'当前服务端为预演模式，手动执行不会写入亚马逊':'当前服务端允许写入亚马逊，请谨慎勾选')" />
+          +' 个；勾选「可加」后手动执行会真实写入亚马逊对应广告组（EXACT）'" />
       <el-table :data="state.candidates" size="small" border max-height="520"
         @selection-change="onCandidateSelectionChange">
         <el-table-column type="selection" width="50" :selectable="canSelectCandidate" />
@@ -157,10 +157,10 @@
       </el-table>
       <template #footer>
         <el-button @click="state.candidateVisible=false">关闭</el-button>
-        <el-button type="primary" :loading="state.executingCandidates"
+        <el-button type="danger" :loading="state.executingCandidates"
           :disabled="state.selectedCandidateKeys.length===0"
           @click="executeSelectedCandidates">
-          {{ state.candidateDryRun ? '手动执行选中（预演）' : '手动执行选中' }}
+          手动执行选中（写入亚马逊）
         </el-button>
       </template>
     </el-dialog>
@@ -402,7 +402,7 @@ function runRule(row) {
     const d = res.data || {};
     state.candidateRule = row;
     state.candidateSummary = d;
-    state.candidateDryRun = !!d.dryRun;
+    state.candidateDryRun = false;
     state.candidates = d.rows || [];
     state.selectedCandidateKeys = [];
     state.candidateVisible = true;
@@ -428,18 +428,12 @@ function candidateStatusType(status) {
 }
 function executeSelectedCandidates() {
   if (!state.candidateRule || state.selectedCandidateKeys.length === 0) return;
-  const msg = state.candidateDryRun
-    ? '确认手动执行选中的 ' + state.selectedCandidateKeys.length + ' 个候选词？当前为预演模式，不会写入亚马逊。'
-    : '确认手动执行选中的 ' + state.selectedCandidateKeys.length + ' 个候选词？将向亚马逊写入精准关键词。';
-  ElMessageBox.confirm(msg, '提示', { type: state.candidateDryRun ? 'info' : 'warning' }).then(() => {
+  const msg = '确认手动写入选中的 ' + state.selectedCandidateKeys.length + ' 个候选词？将向亚马逊对应广告组新增 EXACT 关键词。';
+  ElMessageBox.confirm(msg, '高危操作确认', { type: 'warning', confirmButtonText: '确认写入', cancelButtonText: '取消' }).then(() => {
     state.executingCandidates = true;
     autoKeywordApi.executeCandidates(state.candidateRule.id, state.selectedCandidateKeys).then(res => {
       const d = res.data || {};
-      if (d.dryRun) {
-        ElMessage.success('手动预演完成：' + (d.preview||0) + ' 个词，未写入亚马逊');
-      } else {
-        ElMessage.success('手动执行完成：已加 ' + (d.added||0) + ' 个词，跳过 ' + (d.skipped||0) + ' 个');
-      }
+      ElMessage.success('手动写入完成：已向亚马逊广告组新增 ' + (d.added||0) + ' 个词，跳过 ' + (d.skipped||0) + ' 个');
       runRule(state.candidateRule);
       handleQuery();
     }).catch(e => ElMessage.error('手动执行失败：' + (e.msg || e.message || '')))
