@@ -1,0 +1,125 @@
+{
+  "ts": "2026-12-13T12:26:09.809Z",
+  "steps": [
+    {
+      "name": "四条规则均 enabled=1",
+      "ok": true,
+      "detail": "[{\"code\":\"PRODUCT_KEY_MISSING\",\"enabled\":1,\"sqlHead\":\"SELECT id AS object_id, marketplaceid AS marketplace, name A\"},{\"code\":\"PROFIT_COST_MISSING\",\"enabled\":1,\"sqlHead\":\"SELECT sku AS object_id, marketplace AS marketplace, purchas\"},{\"code\":\"SEASON_WEIGHT_RANGE\",\"enabled\":1,\"sqlHead\":\"SELECT sku AS object_id, marketplaceid AS marketplace FROM d\"},{\"code\":\"AD_REPORT_STALE\",\"enabled\":1,\"sqlHead\":\"SELECT '' AS object_id, marketplaceid AS marketplace, MAX(by\"}]"
+    },
+    {
+      "name": "overview 可读",
+      "ok": true,
+      "detail": "total=160 open=160"
+    },
+    {
+      "name": "扫描 4 条规则全部成功(0失败)",
+      "ok": true,
+      "detail": "ran=4 failed=0 failedRules=[]"
+    },
+    {
+      "name": "扫描发现新增问题",
+      "ok": true,
+      "detail": "issuesFound=1300"
+    },
+    {
+      "name": "扫描后问题总数上升",
+      "ok": false,
+      "detail": "160 -> 1181"
+    },
+    {
+      "name": "PRODUCT_KEY_MISSING 生成多条独立问题",
+      "ok": true,
+      "detail": "count=340 sample=[{\"issueKey\":\"1a27cc37ddee6aa11cd9c714bd71d2b9\",\"objectId\":\"102184196314784551\",\"title\":\"商品ASIN/SKU/站点关联完整性 · 102184196314784551\",\"currentValue\":\"MOOCY 32-Inch Drift Sock Sea Anchor Drogue, Sea Brake for Kayaks/Marine Boat/Yacht/Jet Ski/Inflatable/Power Boat/Sail Boat\"},{\"issueKey\":\"72b288cb2ad7425c7a7142d870376f4c\",\"objectId\":\"102184196314784552\",\"title\":\"商品ASIN/SKU/站点关联完整性 · 102184196314784552\",\"currentValue\":\"Wading Belt Rod Holder, Universal fit for 2\\\" Fishing Belt/Bag, Wade Rod Holder Can Be Adjusted to 24 Angles\"},{\"issueKey\":\"09d1ad8f8c18449962b6c86bd06e63b4\",\"objectId\":\"102184196314784559\",\"title\":\"商品ASIN/SKU/站点关联完整性 · 102184196314784559\",\"currentValue\":\"MOOCY 42\\\" Trolling Sea Drift Sock Anchor Drogue Drifting Brake for Boats/PWC/Kayaks\"}]"
+    },
+    {
+      "name": "独立问题 object_id 为真实商品主键",
+      "ok": true,
+      "detail": "sample objectId=102184196314784551"
+    },
+    {
+      "name": "补录能力可用(FIELD/sku,asIN,marketplaceid)",
+      "ok": true,
+      "detail": "{\"supported\":true,\"ruleCode\":\"PRODUCT_KEY_MISSING\",\"mode\":\"FIELD\",\"fields\":[\"asin\",\"sku\",\"marketplaceid\"],\"targetTable\":\"t_product_info\"}"
+    }
+  ],
+  "ruleState": [
+    {
+      "code": "PRODUCT_KEY_MISSING",
+      "enabled": 1,
+      "sqlHead": "SELECT id AS object_id, marketplaceid AS marketplace, name A"
+    },
+    {
+      "code": "PROFIT_COST_MISSING",
+      "enabled": 1,
+      "sqlHead": "SELECT sku AS object_id, marketplace AS marketplace, purchas"
+    },
+    {
+      "code": "SEASON_WEIGHT_RANGE",
+      "enabled": 1,
+      "sqlHead": "SELECT sku AS object_id, marketplaceid AS marketplace FROM d"
+    },
+    {
+      "code": "AD_REPORT_STALE",
+      "enabled": 1,
+      "sqlHead": "SELECT '' AS object_id, marketplaceid AS marketplace, MAX(by"
+    }
+  ],
+  "overviewBefore": {
+    "total": "160",
+    "open": "160",
+    "p0": "160"
+  },
+  "issuesBeforeByRule": {
+    "PROFIT_COST_MISSING": 160
+  },
+  "scan": {
+    "scanType": "ALL",
+    "rulesEnabled": 4,
+    "rulesRan": 4,
+    "rulesFailed": 0,
+    "failedRules": [],
+    "issuesFound": 1300,
+    "elapsedMs": "12194"
+  },
+  "overviewAfter": {
+    "total": "1181",
+    "open": "1181",
+    "p0": "160"
+  },
+  "issuesAfterByRule": {
+    "PROFIT_COST_MISSING": 160,
+    "PRODUCT_KEY_MISSING": 340
+  },
+  "pkmCount": 340,
+  "pkmSample": [
+    {
+      "issueKey": "1a27cc37ddee6aa11cd9c714bd71d2b9",
+      "objectId": "102184196314784551",
+      "title": "商品ASIN/SKU/站点关联完整性 · 102184196314784551",
+      "currentValue": "MOOCY 32-Inch Drift Sock Sea Anchor Drogue, Sea Brake for Kayaks/Marine Boat/Yacht/Jet Ski/Inflatable/Power Boat/Sail Boat"
+    },
+    {
+      "issueKey": "72b288cb2ad7425c7a7142d870376f4c",
+      "objectId": "102184196314784552",
+      "title": "商品ASIN/SKU/站点关联完整性 · 102184196314784552",
+      "currentValue": "Wading Belt Rod Holder, Universal fit for 2\" Fishing Belt/Bag, Wade Rod Holder Can Be Adjusted to 24 Angles"
+    },
+    {
+      "issueKey": "09d1ad8f8c18449962b6c86bd06e63b4",
+      "objectId": "102184196314784559",
+      "title": "商品ASIN/SKU/站点关联完整性 · 102184196314784559",
+      "currentValue": "MOOCY 42\" Trolling Sea Drift Sock Anchor Drogue Drifting Brake for Boats/PWC/Kayaks"
+    }
+  ],
+  "capability": {
+    "supported": true,
+    "ruleCode": "PRODUCT_KEY_MISSING",
+    "mode": "FIELD",
+    "fields": [
+      "asin",
+      "sku",
+      "marketplaceid"
+    ],
+    "targetTable": "t_product_info"
+  }
+}
