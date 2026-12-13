@@ -67,6 +67,15 @@ public class DecisionContext {
     private Boolean manuallyLocked;
     /** 数据是否异常/过期（P0 门禁，最高优先级 E07） */
     private Boolean dataStale;
+
+    // ===== P0-6 数据质量中心（DHC）闸门 =====
+    /** 该对象未闭环 P0 问题数；null=未接入检测(不触发门禁)，>0=BLOCKED。按 SKU 关联，不扩大到全站。 */
+    private Integer dqOpenP0Count;
+    /** 该对象未闭环 P1 问题数；null=未接入检测，>0=降为 NEEDS_REVIEW。 */
+    private Integer dqOpenP1Count;
+    /** DQ 闸门证据摘要（规则码/站点/问题键），可追溯到监测中心源头；null=无 */
+    private String dqGateEvidence;
+
     /** 决策周期（如 2026-12-11），配合 decisionId 防重复（E14） */
     private String decisionPeriod;
 }

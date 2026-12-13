@@ -91,4 +91,12 @@
             updated_at=NOW()
         WHERE issue_key=#{issueKey}
     </update>
+
+    <!-- P0-6 Agent 闸门：只读取必要列，按 sku+marketplace 聚合，避免逐 SKU 查询 -->
+    <select id="queryOpenIssuesForGate" resultType="java.util.Map">
+        SELECT issue_key, object_id AS sku, marketplace, severity, rule_code, domain_code, object_type
+        FROM db_amazon.t_dq_issue
+        WHERE issue_status IN ('OPEN','IN_PROGRESS')
+          AND object_id IS NOT NULL AND object_id &lt;&gt; ''
+    </select>
 </mapper>

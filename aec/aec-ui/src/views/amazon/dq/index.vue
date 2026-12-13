@@ -143,6 +143,10 @@
     <el-tab-pane label="数据链路监测" name="sync">
       <el-alert type="info" show-icon :closable="false" style="margin-bottom:10px"
         title="四段区分：API未返回 / 映射失败 / 落库失败 / 计算未使用。NULL 表示未知，不以数据库条数反推 API 完整性。"/>
+      <div style="margin-bottom:10px;text-align:right">
+        <el-button size="small" type="primary" :loading="syncRefreshing" @click="doRefreshSyncChain">刷新链路快照</el-button>
+        <span style="margin-left:8px;color:#909399;font-size:12px">从真实报表请求记录派生；每日 04:35 自动刷新</span>
+      </div>
       <el-table :data="syncChain" size="small" border max-height="560">
         <el-table-column prop="taskName" label="任务" width="200"/>
         <el-table-column prop="apiName" label="API" width="160"/>
@@ -156,7 +160,7 @@
         <el-table-column prop="calcUsed" label="计算使用" width="100"/>
         <el-table-column prop="lastSuccessAt" label="最近成功" width="150"/>
       </el-table>
-      <div v-if="!syncChain.length" class="dq-empty">第一阶段链路分段记录尚未接入（t_dq_sync_chain 为空）；任务清单见「检测规则管理」。</div>
+      <div v-if="!syncChain.length" class="dq-empty">链路快照为空；点击右上「刷新链路快照」从真实报表请求记录派生，或等待每日 04:35 自动任务。</div>
     </el-tab-pane>
 
     <!-- 6. 模块体检 -->
@@ -252,6 +256,7 @@ export default {
       rules: [],
       formulas: [],
       syncChain: [],
+      syncRefreshing: false,
       evidenceVisible: false,
       current: null,
       evRows: []
@@ -285,6 +290,14 @@ export default {
       dqApi.rules({}).then(r => { this.rules = r.data || []; }).catch(()=>{});
       dqApi.formulas({}).then(r => { this.formulas = r.data || []; }).catch(()=>{});
       dqApi.syncChain({}).then(r => { this.syncChain = r.data || []; }).catch(()=>{});
+    },
+    doRefreshSyncChain() {
+      this.syncRefreshing = true;
+      dqApi.refreshSyncChain(500).then(r => {
+        this.$message.success('已派生 ' + ((r.data && r.data.refreshed) || 0) + ' 条链路快照');
+        return dqApi.syncChain({});
+      }).then(r => { this.syncChain = r.data || []; }).catch(()=>{})
+        .finally(()=>{ this.syncRefreshing = false; });
     },
     onTab(tab) {
       const n = tab.name;

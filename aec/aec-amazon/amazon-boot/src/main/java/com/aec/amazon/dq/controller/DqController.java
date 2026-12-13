@@ -82,6 +82,16 @@ public class DqController {
         return Result.success(dqService.runScan(scanType, ruleCode));
     }
 
+    /**
+     * P0-7a 定时全量扫描专用只读端点（供 Quartz 调度 GET 调用）。
+     * 强制 scanType=TIMER、全规则、不传 ruleCode，避免定时任务漏扫；扫描只读不改业务数据。
+     */
+    @ApiOperation("定时全量扫描-调度专用只读端点")
+    @GetMapping("/scan-scheduled")
+    public Result<Map<String, Object>> scanScheduled() {
+        return Result.success(dqService.runScan("TIMER", null));
+    }
+
     @ApiOperation("公式与指标字典")
     @GetMapping("/formulas")
     public Result<List<Map<String, Object>>> formulas(@RequestParam(required = false) String domainCode) {
@@ -94,6 +104,17 @@ public class DqController {
             @RequestParam(required = false) String taskName,
             @RequestParam(required = false, defaultValue = "100") Integer limit) {
         return Result.success(dqService.querySyncChain(taskName, limit));
+    }
+
+    @ApiOperation("P0-7b 从真实报表请求记录派生链路快照（分段计数不可确认保持NULL）")
+    @PostMapping("/sync-chain/refresh")
+    public Result<Map<String, Object>> refreshSyncChain(
+            @RequestParam(required = false, defaultValue = "500") Integer limit) {
+        int n = dqService.refreshSyncChain(limit);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("refreshed", n);
+        out.put("note", "来自 t_report_requestrecord 真实字段；无分段计数则保持NULL，不反推、不补0");
+        return Result.success(out);
     }
 
     @ApiOperation("问题状态流转（修复任务；仅改问题状态，不改业务数据）")

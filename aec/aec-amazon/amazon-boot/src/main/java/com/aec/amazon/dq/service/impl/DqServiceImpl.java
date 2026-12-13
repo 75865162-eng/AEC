@@ -107,6 +107,47 @@ public class DqServiceImpl implements IDqService {
     }
 
     @Override
+    public int refreshSyncChain(Integer limit) {
+        // 只读真实报表请求记录；不碰任何业务表。分段计数在请求记录中不存在，一律保持 NULL（不反推、不补 0）。
+        int lim = limit == null || limit <= 0 ? 500 : Math.min(limit, 5000);
+        String src = "SELECT sellerid, marketPlaceId, reportType, reportRequestId, reportDocumentId, "
+                + "startDate, endDate, report_processing_status, availableDate, `log` "
+                + "FROM db_amazon.t_report_requestrecord "
+                + "ORDER BY endDate DESC LIMIT " + lim;
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(src);
+        int n = 0;
+        for (Map<String, Object> r : rows) {
+            String reportType = str(r.get("reportType"));
+            String seller = str(r.get("sellerid"));
+            String market = str(r.get("marketPlaceId"));
+            String reqId = str(r.get("reportRequestId"));
+            String docId = str(r.get("reportDocumentId"));
+            String status = str(r.get("report_processing_status"));
+            String syncKey = md5(join("|", reportType, seller, market, reqId));
+            java.util.Date requestTime = (java.util.Date) r.get("endDate");
+            if (requestTime == null) requestTime = (java.util.Date) r.get("startDate");
+            // 最近成功：仅 DONE 状态取 availableDate 作为真实成功时间；其余保持 NULL
+            java.util.Date lastSuccess = "DONE".equalsIgnoreCase(status) ? (java.util.Date) r.get("availableDate") : null;
+            // 错误日志：仅 FATAL/CANCELLED 视为错误原文；DONE/处理中保留 NULL（不凭 log 内容臆断失败）
+            String error = ("FATAL".equalsIgnoreCase(status) || "CANCELLED".equalsIgnoreCase(status))
+                    ? truncate(str(r.get("log")), 1000) : null;
+            String params = "reportRequestId=" + reqId + (docId.isEmpty() ? "" : "; reportDocumentId=" + docId);
+            String sql = "INSERT INTO db_amazon.t_dq_sync_chain "
+                    + "(sync_key,task_name,api_name,seller_account_id,marketplace,request_time,request_params,"
+                    + "page_status,api_return_count,parsed_count,map_failed_count,persisted_count,"
+                    + "duplicate_count,persist_failed_count,calc_used,last_success_at,error_message,created_at,updated_at) "
+                    + "VALUES (?,?,?,?,?,?,?,?,NULL,NULL,NULL,NULL,NULL,NULL,'UNKNOWN',?,?,NOW(),NOW()) "
+                    + "ON DUPLICATE KEY UPDATE "
+                    + "page_status=VALUES(page_status), last_success_at=VALUES(last_success_at), "
+                    + "error_message=VALUES(error_message), updated_at=NOW()";
+            jdbcTemplate.update(sql, syncKey, reportType, reportType, seller, market,
+                    requestTime, truncate(params, 1000), nullToNull(status), lastSuccess, error);
+            n++;
+        }
+        return n;
+    }
+
+    @Override
     public int updateIssueStatus(String issueKey, String status, String assignedUserId) {
         return issueMapper.updateStatus(issueKey, status, assignedUserId);
     }
@@ -132,5 +173,27 @@ public class DqServiceImpl implements IDqService {
         if (o == null) return 0;
         if (o instanceof Number) return ((Number) o).longValue();
         try { return Long.parseLong(String.valueOf(o)); } catch (Exception e) { return 0; }
+    }
+
+    // ===== P0-7b 链路派生工具 =====
+    private static String str(Object o) { return o == null ? "" : String.valueOf(o).trim(); }
+    private static String nullToNull(String s) { return s == null || s.isEmpty() ? null : s; }
+    private static String truncate(String s, int max) {
+        if (s == null) return null;
+        return s.length() > max ? s.substring(0, max) : s;
+    }
+    private static String join(String sep, String... parts) {
+        return String.join(sep, parts);
+    }
+    private static String md5(String s) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+            byte[] b = md.digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte x : b) sb.append(String.format("%02x", x));
+            return sb.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(s.hashCode());
+        }
     }
 }
