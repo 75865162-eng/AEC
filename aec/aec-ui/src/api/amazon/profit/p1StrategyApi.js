@@ -32,7 +32,15 @@ function saveProfile(data) {
 
 // 全站复用：按 SKU 批量取产品图片可访问 URL（SKU 左侧图片默认规则）
 function productImages(skus) {
-	return request.get('/amazon/api/v1/strategy/product-images', { params: { skus } });
+	// 后端 @RequestParam List<String> skus 只接受重复 skus= 参数；
+	// axios 默认把数组序列化为 skus[]= 会导致 400，故显式用 paramsSerializer。
+	return request.get('/amazon/api/v1/strategy/product-images', {
+		params: { skus },
+		paramsSerializer: params => {
+			const list = params.skus || [];
+			return list.map(s => 'skus=' + encodeURIComponent(s)).join('&');
+		}
+	});
 }
 
 export default { queryHealth, queryTags, recalculate, saveTag, batchImportTags, queryProfiles, saveProfile, productImages };
