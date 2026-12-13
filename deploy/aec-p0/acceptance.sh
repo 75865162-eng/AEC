@@ -42,6 +42,63 @@ else
   result "version_align" SKIP "manifest/release 文件缺失（非标准发布包部署）"
 fi
 
+# 1c) 【根治 2026-12-13】前端产物指纹一致性校验：
+#     背景：曾出现「源码/构建包已是最新首页，但生产 nginx 实际加载的仍是旧 js」——
+#     version_align 只看 version.json 与 commit，无法发现 index.html/入口 chunk 被旧产物覆盖。
+#     本项以 manifest.frontend_files 中记录的 sha256 为权威，三层交叉校验：
+#       A 磁盘层：$_CUR/html/index.html 实际 sha256 == manifest（防落盘用了旧 html）
+#       B 入口层：index.html 引用的 index-*.js 在磁盘存在且 sha256 == manifest（防 chunk 错位）
+#       C 服务层：nginx 对外服务的 / 返回 index.html sha256 == manifest（防挂载源错位，即上次根因）
+#     任一层不符即 FAIL → server-deploy.sh 触发回滚，杜绝「部署报成功但用户看到旧产物」。
+_FRONT_CHECK=$(python3.11 - "$_CUR" "$BASE" <<'PY' 2>/dev/null
+import sys, os, json, hashlib, re, urllib.request
+cur, base = sys.argv[1], sys.argv[2]
+def sha_file(p):
+    if not os.path.isfile(p): return None
+    h=hashlib.sha256()
+    with open(p,'rb') as f:
+        for b in iter(lambda:f.read(1<<20),b''): h.update(b)
+    return h.hexdigest()
+def sha_bytes(b): return hashlib.sha256(b).hexdigest()
+man=json.load(open(os.path.join(cur,'manifest.json')))
+ff=man.get('frontend_files',{})
+exp_index=ff.get('html/index.html')
+if not exp_index:
+    print('SKIP|manifest 无 html/index.html 指纹'); sys.exit(0)
+# A 磁盘层
+disk_index=os.path.join(cur,'html','index.html')
+a=sha_file(disk_index)
+if a is None:
+    print('FAIL|磁盘 index.html 缺失'); sys.exit(0)
+if a!=exp_index:
+    print('FAIL|磁盘 index.html 指纹不符：manifest=%s actual=%s'%(exp_index[:12],a[:12])); sys.exit(0)
+# B 入口层：从磁盘 index.html 提取入口 js
+raw=open(disk_index,'rb').read().decode('utf-8','ignore')
+m=re.search(r'(?:src="|import\(")/?(static/js/index-[A-Za-z0-9_-]+\.js)',raw)
+if not m:
+    print('FAIL|无法从 index.html 提取入口 js'); sys.exit(0)
+entry_js=m.group(1)
+exp_js=ff.get('html/'+entry_js)
+if not exp_js:
+    print('FAIL|manifest 无入口 js 指纹：%s'%entry_js); sys.exit(0)
+actual_js=sha_file(os.path.join(cur,'html',entry_js))
+if actual_js!=exp_js:
+    print('FAIL|入口 js 指纹不符：%s manifest=%s actual=%s'%(entry_js,exp_js[:12],str(actual_js)[:12])); sys.exit(0)
+# C 服务层：nginx 实际对外服务的首页
+try:
+    served=urllib.request.urlopen(base+'/', timeout=8).read()
+    c=sha_bytes(served)
+except Exception as e:
+    print('FAIL|无法从 nginx 取回首页：%s'%str(e)[:60]); sys.exit(0)
+if c!=exp_index:
+    print('FAIL|服务首页指纹不符(挂载源可能错位)：manifest=%s served=%s'%(exp_index[:12],c[:12])); sys.exit(0)
+print('PASS|磁盘/入口js/服务三层一致(%s)，入口=%s'%(exp_index[:12],entry_js))
+PY
+)
+_FRONT_ST=$(echo "$_FRONT_CHECK" | cut -d'|' -f1)
+_FRONT_DT=$(echo "$_FRONT_CHECK" | cut -d'|' -f2-)
+result "frontend_artifact" "$_FRONT_ST" "$_FRONT_DT"
+
 # 2) 核心 API（登录 + 菜单路由）——本项目认证用 data.session 作为 jsessionid 请求头。
 # 注意：POST /admin/api/v1/menus 是「新增菜单」写接口，验收绝不能调用；只读路由用 GET /menus/route。
 # 登录凭证用环境变量注入：ACCEPT_ACCOUNT / ACCEPT_PASSWORD；默认取生产实际账号 1/1。
