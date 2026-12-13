@@ -455,9 +455,15 @@ export default {
       dqApi.evidence(row.issueKey || row.issue_key).then(r => { this.evRows = r.data || []; }).catch(()=>{});
     },
     openRepair(row) {
+      // 已做补录闭环的规则直接打开补录抽屉（写真实源表+审计留痕），
+      // 不再弹第一阶段的“仅记录与跳转”提示；不支持补录的仍走既有跳转/提示。
+      if (this.repairSupported(row.ruleCode)) {
+        this.openRepairDrawer(row);
+        return;
+      }
       const route = row.repairRoute;
       if (route) this.$router.push({ path: route });
-      else this.$message.info('该问题暂未配置修复入口（第一阶段仅记录与跳转，不自动修复）');
+      else this.$message.info('该类型暂不支持首页补录，请走既有修复入口');
     },
     changeStatus(row, status) {
       dqApi.updateStatus(row.issueKey || row.issue_key, status, row.assignedUserId).then(()=>{
