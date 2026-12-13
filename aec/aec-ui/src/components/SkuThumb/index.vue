@@ -6,15 +6,17 @@
 </template>
 
 <script>
-import { skuImageCache, requestSkuImage } from '@/utils/skuImageStore';
+import { skuImageVersion, requestSkuImage, getSkuImageUrl } from '@/utils/skuImageStore';
 import { formatSkuImage } from '@/utils/index';
 import emptyImg from '@/assets/image/empty/noimage40.png';
 
 /**
- * 独立「图片列」单元格：左侧/单独列展示 SKU 对应的商品图片。
- * 取值优先级：行内图片字段(image/pimage/...) > 按 SKU 从共享缓存取真实主档图片。
- * 无图显示统一占位图，不补造 URL；图片加载失败自动降级占位。
- * props.skuFields 指定行内哪些字段是 SKU（默认覆盖全站常见命名）。
+ * 独立「图片列」单元格。
+ * 取值优先级：
+ *   1) 行内图片字段（image/pimage/...）——仅当是 http(s)/data/以 / 开头的路径时采用；
+ *      纯数字（t_picture.id）视为无效值，走第 2 步，避免把 id 当 URL 造成破图。
+ *   2) 按 SKU 从共享缓存取真实主档图片（skuFields 指定哪些字段是 SKU）。
+ * 无图显示统一占位图，不补造 URL；加载失败自动降级占位。
  */
 export default {
 	name: 'SkuThumb',
@@ -24,12 +26,10 @@ export default {
 		width: { type: Number, default: 34 }
 	},
 	data() {
-		return { broken: false, emptyImg, cache: skuImageCache };
-	},
-	watch: {
-		skuText() { this.broken = false; }
+		return { broken: false, emptyImg };
 	},
 	computed: {
+		ver() { return skuImageVersion.value; }, // 响应式依赖：补图落地后重算 src
 		skuText() {
 			const r = this.row || {};
 			const fields = this.skuFields.length ? this.skuFields
@@ -41,16 +41,19 @@ export default {
 			return '';
 		},
 		src() {
+			void this.ver; // 建立响应式依赖
 			const r = this.row || {};
 			const direct = formatSkuImage(r);
-			if (direct) return direct;
+			if (direct && /^(https?:\/\/|data:|\/)/i.test(String(direct))) return direct;
 			const sku = this.skuText;
 			if (!sku) return '';
-			// 建立响应式依赖：读取缓存（未加载时 requestSkuImage 会在渲染后批量拉取）
-			const cached = this.cache[sku];
-			if (cached === undefined) requestSkuImage(sku);
-			return cached || '';
+			requestSkuImage(sku);
+			return getSkuImageUrl(sku);
 		}
+	},
+	watch: {
+		skuText() { this.broken = false; },
+		src() { this.broken = false; }
 	},
 	methods: {
 		onError() { this.broken = true; }

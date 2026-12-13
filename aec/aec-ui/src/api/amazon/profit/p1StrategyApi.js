@@ -35,7 +35,10 @@ function productImages(skus) {
 	// 后端 @RequestParam List<String> skus 只接受重复 skus= 参数；
 	// axios 默认把数组序列化为 skus[]= 会导致 400，故显式用 paramsSerializer。
 	return request.get('/amazon/api/v1/strategy/product-images', {
-		params: { skus },
+		// ignoreRepeat: 该端点会被批量拆成多批并发请求，URL 相同；request 拦截器默认按
+		//   config.url 去重会 cancel 掉同 URL 的其它批次，导致图片请求互相取消、整列占位图。
+		//   paramsSerializer 只拼 skus，不会把 ignoreRepeat 写进 URL；此标记仅用于绕过去重。
+		params: { skus, ignoreRepeat: true },
 		paramsSerializer: params => {
 			const list = params.skus || [];
 			return list.map(s => 'skus=' + encodeURIComponent(s)).join('&');
