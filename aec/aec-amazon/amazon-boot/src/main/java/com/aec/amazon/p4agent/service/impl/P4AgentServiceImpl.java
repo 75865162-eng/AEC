@@ -1,5 +1,6 @@
 package com.aec.amazon.p4agent.service.impl;
 
+import com.aec.amazon.dq.gate.DqAgentGate;
 import com.aec.amazon.p4agent.engine.EffectLearningEngine;
 import com.aec.amazon.p4agent.engine.PriorityConflictResolver;
 import com.aec.amazon.p4agent.mapper.P4AgentMapper;
@@ -35,6 +36,7 @@ public class P4AgentServiceImpl implements IP4AgentService {
     @Resource private P4AgentMapper mapper;
     @Resource private PriorityConflictResolver resolver;
     @Resource private EffectLearningEngine learning;
+    @Resource private DqAgentGate dqAgentGate;
 
     private static final String CALC_VERSION = "v1.0.0-p4-shadow";
 
@@ -43,6 +45,8 @@ public class P4AgentServiceImpl implements IP4AgentService {
         String p = period == null || period.isEmpty() ? today() : period;
         Map<String, Map<String, Object>> idx = buildIndex(5000);
         DecisionContext ctx = buildContext(sku, marketplaceid, p, indexed(idx, sku, marketplaceid), idx, funnelMap());
+        // P0-6：注入 DHC 数据质量闸门（仅关联对象命中，影子决策保持不写库）
+        applyDqGate(ctx, sku, marketplaceid, dqAgentGate.loadGateIndex());
         return resolver.resolve(ctx);
     }
 
@@ -55,6 +59,8 @@ public class P4AgentServiceImpl implements IP4AgentService {
         // ---- 读真实源并建索引（一次读全，避免 N+1）----
         Map<String, Map<String, Object>> idx = buildIndex(lim);
         Map<String, Map<String, Object>> adv = funnelMap();
+        // P0-6：DHC 闸门索引一次加载，按对象注入（避免逐 SKU 查询数据库）
+        Map<String, DqAgentGate.GateVerdict> dqGate = dqAgentGate.loadGateIndex();
 
         int scanned = 0, written = 0, exec = 0, review = 0, blocked = 0;
         Map<String, Integer> priorityCount = new LinkedHashMap<>();
@@ -66,6 +72,7 @@ public class P4AgentServiceImpl implements IP4AgentService {
             scanned++;
 
             DecisionContext ctx = buildContext(sku, market, p, base, idx, adv);
+            applyDqGate(ctx, sku, market, dqGate);
             ShadowDecision d = resolver.resolve(ctx);
 
             switch (d.getDecisionState() == null ? "" : d.getDecisionState()) {
@@ -147,6 +154,20 @@ public class P4AgentServiceImpl implements IP4AgentService {
         out.put("autoApplied", false);
         out.put("note", "效果学习只产出建议并保留历史版本，不自动改规则、不放大预算/采购");
         return out;
+    }
+
+    // ===== P0-6 DQ 数据质量闸门 =====
+    /**
+     * 将监测中心未闭环问题投影到决策上下文。无命中时字段保持 null（不触发门禁，向后兼容）；
+     * 命中时仅作用于该对象，P0→BLOCKED、P1→NEEDS_REVIEW，由 PriorityConflictResolver 判定。
+     */
+    private void applyDqGate(DecisionContext ctx, String sku, String market,
+                             Map<String, DqAgentGate.GateVerdict> gateIndex) {
+        DqAgentGate.GateVerdict v = dqAgentGate.find(gateIndex, sku, market);
+        if (v == null) return;
+        ctx.setDqOpenP0Count(v.getOpenP0());
+        ctx.setDqOpenP1Count(v.getOpenP1());
+        ctx.setDqGateEvidence(v.getEvidence());
     }
 
     // ===== 数据装配 =====

@@ -60,7 +60,8 @@ function handleApiData(state,res){
 					handleExtData(state,res);
 				});
 			}
-			
+			// 列表异步补拉建议竞价（只读，不写 Amazon；无值/失败保持空，不补零）
+			batchLoadSuggestedBids(state.tableData.records);
 		}
 	}
 	
@@ -320,6 +321,19 @@ export function handleExpandChange(state,row,treeNode,resolve){
 	 }
 	 
  }
+
+// 列表异步补拉建议竞价（只读）：为当前页关键词行填充 suggestedBid。
+// 复用 loadSuggestedkeywords 的解析逻辑；失败保留空值，绝不补零。
+export function batchLoadSuggestedBids(records){
+	 if(!records || !records.length) return;
+	 records.forEach(row=>{
+		 if(!row || !row.keywordId) return;
+		 // 已有值或正在加载则跳过，避免重复请求
+		 if(row.suggestLoading || row.suggestedBid) return;
+		 row.suggestLoading=true;
+		 loadSuggestedkeywords(row,()=>{ row.suggestLoading=false; });
+	 });
+}
 
 // Excel 批量导入关键词（P1-2）：组装 FormData 调后端，成功后刷新列表
 export function importKeywordsExcel(state, campaignType, file, callback){

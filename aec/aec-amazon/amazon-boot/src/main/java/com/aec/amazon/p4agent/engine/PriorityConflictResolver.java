@@ -67,7 +67,15 @@ public class PriorityConflictResolver {
 
         attachEvidence(out, in);
 
-        // ===== P0 门禁（最高）：数据异常/过期/人工锁定 → BLOCKED =====
+        // ===== P0 门禁（最高）：DHC 数据质量问题 / 数据异常 / 人工锁定 → BLOCKED =====
+        // P0-6：数据质量中心未闭环 P0 问题（仅关联对象命中），按数据真实性红线禁止自动决策。
+        // 闸门字段为 null 表示未接入检测，不触发门禁（保持影子模式既有行为，避免误伤）。
+        boolean dqP0 = in.getDqOpenP0Count() != null && in.getDqOpenP0Count() > 0;
+        if (dqP0) {
+            out.getConflicts().add("DQ P0 数据质量问题未闭环(" + in.getDqOpenP0Count() + ")，禁止自动决策");
+            return blocked(out, P0, "数据质量中心命中未闭环P0问题，禁止自动决策（数据门禁）",
+                    "关联对象存在未闭环P0数据质量问题，暂停依赖该数据的自动动作，待监测中心闭环后重算");
+        }
         if (isTrue(in.getDataStale())) {
             return blocked(out, P0, "数据异常或过期，禁止自动决策（数据门禁）",
                     "关键数据已过期，暂停依赖该数据的自动动作，待数据刷新后重算");
@@ -185,6 +193,10 @@ public class PriorityConflictResolver {
 
     /** 8 类冲突检测库（规划 8.3）：把命中项写入 conflicts，作为留痕与人工审核提示 */
     private void detectConflicts(ShadowDecision out, DecisionContext in) {
+        // P0-6 DHC P1 数据质量问题：仅关联对象命中，降级为 NEEDS_REVIEW（不整站阻断）
+        if (in.getDqOpenP1Count() != null && in.getDqOpenP1Count() > 0) {
+            out.getConflicts().add("DQ P1 数据质量问题未闭环(" + in.getDqOpenP1Count() + ")，须人工复核后执行");
+        }
         // C7 高曝光低CTR但ACOS低：不只因 CTR 低降价
         if (in.getAdImpressions7() != null && in.getAdImpressions7() > 1000
                 && in.getCtr7() != null && in.getCtr7().compareTo(new BigDecimal("0.005")) < 0) {
@@ -227,6 +239,10 @@ public class PriorityConflictResolver {
         e.put("ruleVersion", RULE_VERSION);
         e.put("calcVersion", "v1.0.0-p4-shadow");
         e.put("shadow", true);
+        // P0-6 DQ 闸门证据（可追溯到监测中心源头；null 表示未接入检测）
+        e.put("dqOpenP0Count", in.getDqOpenP0Count());
+        e.put("dqOpenP1Count", in.getDqOpenP1Count());
+        e.put("dqGateEvidence", in.getDqGateEvidence());
     }
 
     /** 生成稳定决策 ID：sku|market|period|ruleVersion 的 MD5，防重复执行 */

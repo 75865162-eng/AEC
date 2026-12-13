@@ -3,6 +3,7 @@ package com.aec.amazon.dq.controller;
 import com.aec.amazon.dq.pojo.entity.DqIssue;
 import com.aec.amazon.dq.pojo.entity.DqRule;
 import com.aec.amazon.dq.service.IDqService;
+import com.aec.amazon.dq.service.DqRepairService;
 import com.aec.common.result.Result;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -24,6 +25,10 @@ public class DqController {
 
     @Resource
     private IDqService dqService;
+    @Resource
+    private DqRepairService dqRepairService;
+    @Resource
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @ApiOperation("全站健康总览")
     @GetMapping("/overview")
@@ -82,6 +87,16 @@ public class DqController {
         return Result.success(dqService.runScan(scanType, ruleCode));
     }
 
+    /**
+     * P0-7a 定时全量扫描专用只读端点（供 Quartz 调度 GET 调用）。
+     * 强制 scanType=TIMER、全规则、不传 ruleCode，避免定时任务漏扫；扫描只读不改业务数据。
+     */
+    @ApiOperation("定时全量扫描-调度专用只读端点")
+    @GetMapping("/scan-scheduled")
+    public Result<Map<String, Object>> scanScheduled() {
+        return Result.success(dqService.runScan("TIMER", null));
+    }
+
     @ApiOperation("公式与指标字典")
     @GetMapping("/formulas")
     public Result<List<Map<String, Object>>> formulas(@RequestParam(required = false) String domainCode) {
@@ -96,6 +111,17 @@ public class DqController {
         return Result.success(dqService.querySyncChain(taskName, limit));
     }
 
+    @ApiOperation("P0-7b 从真实报表请求记录派生链路快照（分段计数不可确认保持NULL）")
+    @PostMapping("/sync-chain/refresh")
+    public Result<Map<String, Object>> refreshSyncChain(
+            @RequestParam(required = false, defaultValue = "500") Integer limit) {
+        int n = dqService.refreshSyncChain(limit);
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("refreshed", n);
+        out.put("note", "来自 t_report_requestrecord 真实字段；无分段计数则保持NULL，不反推、不补0");
+        return Result.success(out);
+    }
+
     @ApiOperation("问题状态流转（修复任务；仅改问题状态，不改业务数据）")
     @PostMapping("/issues/{issueKey}/status")
     public Result<Integer> updateStatus(
@@ -103,5 +129,31 @@ public class DqController {
             @RequestParam String status,
             @RequestParam(required = false) String assignedUserId) {
         return Result.success(dqService.updateIssueStatus(issueKey, status, assignedUserId));
+    }
+
+    @ApiOperation("补录能力：某规则码是否支持首页补录、可补字段、目标表")
+    @GetMapping("/repair-capability")
+    public Result<Map<String, Object>> repairCapability(@RequestParam String ruleCode) {
+        return Result.success(dqRepairService.repairCapability(ruleCode));
+    }
+
+    /**
+     * 首页补录闭环：按 issueKey 定位真实问题对象，把值补录到真实源表，写审计留痕。
+     * 前端不能伪造对象/租户/站点；操作人记录留痕。未知规则或无源表定位一律拒绝。
+     */
+    @ApiOperation("首页补录缺失内容（写真实源表 + 审计留痕）")
+    @PostMapping("/repair")
+    public Result<Map<String, Object>> repair(
+            @RequestParam String issueKey,
+            @RequestBody(required = false) Map<String, Object> values,
+            @RequestParam(required = false) String operator) {
+        return Result.success(dqRepairService.repair(issueKey, values, operator));
+    }
+
+    @ApiOperation("补录审计留痕（按问题）")
+    @GetMapping("/repair-log")
+    public Result<List<Map<String, Object>>> repairLog(@RequestParam String issueKey) {
+        return Result.success(jdbcTemplate.queryForList(
+                "SELECT * FROM db_amazon.t_dq_repair_log WHERE issue_key=? ORDER BY created_at DESC, id DESC", issueKey));
     }
 }

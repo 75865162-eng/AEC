@@ -42,4 +42,10 @@ public interface DqIssueMapper extends BaseMapper<DqIssue> {
     int updateStatus(@Param("issueKey") String issueKey,
                      @Param("status") String status,
                      @Param("assignedUserId") String assignedUserId);
+
+    /**
+     * P0-6 Agent 闸门：一次性加载所有未闭环（OPEN/IN_PROGRESS）问题，按对象关联决策。
+     * 只读取必要列，供按 sku+marketplace 聚合，避免逐 SKU 查询（N+1）。
+     */
+    List<Map<String, Object>> queryOpenIssuesForGate();
 }

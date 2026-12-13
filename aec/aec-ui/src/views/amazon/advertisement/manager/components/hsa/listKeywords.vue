@@ -184,7 +184,17 @@
 					 </span>
 					 </div>
 			  	   </template>
-			   </el-table-column>
+			 </el-table-column>
+			<el-table-column label="建议竞价" width="150">
+				 <template #default="scope">
+					 <span v-if="scope.row.suggestLoading" class="font-extraSmall">建议竞价加载中...</span>
+					 <div v-else-if="scope.row.suggestedBid && (scope.row.suggestedBid.bid!=null || scope.row.suggestedBid.rangeStart!=null)" class="font-extraSmall">
+						 <span>{{scope.row.suggestedBid.bid!=null?scope.row.suggestedBid.bid:'--'}}</span>
+						 <div>{{scope.row.suggestedBid.rangeStart!=null?scope.row.suggestedBid.rangeStart:'--'}} ~ {{scope.row.suggestedBid.rangeEnd!=null?scope.row.suggestedBid.rangeEnd:'--'}}</div>
+					 </div>
+					 <span v-else class="font-extraSmall" :title="scope.row.suggestText||'暂无建议竞价'">--</span>
+				 </template>
+			 </el-table-column>
 			<el-table-column   label="曝光量" width="140 " sortable="custom"   prop="impressions"/>
 			<el-table-column   label="点击次数" width="130 " sortable="custom"   prop="clicks"/>
 			<el-table-column   label="点击率" width="130 " sortable="custom"  prop="CTR" />

@@ -30,6 +30,13 @@ public interface IDqService {
     /** API→DB 链路记录。 */
     List<Map<String, Object>> querySyncChain(String taskName, Integer limit);
 
+    /**
+     * P0-7b：从真实报表请求记录（t_report_requestrecord）派生同步链路快照写入 t_dq_sync_chain。
+     * 只映射可确认的真实字段（请求时间/处理状态/最近成功/错误日志）；无法确认的分段计数一律 NULL，
+     * 不反推、不补 0。按 sync_key 幂等。返回本次派生/更新条数。
+     */
+    int refreshSyncChain(Integer limit);
+
     /** 更新问题状态（修复任务流转）；第一阶段仅状态流转，不改业务数据。 */
     int updateIssueStatus(String issueKey, String status, String assignedUserId);
 }

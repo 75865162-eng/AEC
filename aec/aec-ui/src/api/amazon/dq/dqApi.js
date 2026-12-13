@@ -23,10 +23,25 @@ function formulas(params) {
 function syncChain(params) {
 	return request.get('/amazon/api/v1/dq/sync-chain', { params });
 }
+function refreshSyncChain(limit) {
+	return request.post('/amazon/api/v1/dq/sync-chain/refresh', null, { params: { limit } });
+}
 function updateStatus(issueKey, status, assignedUserId) {
 	return request.post('/amazon/api/v1/dq/issues/' + encodeURIComponent(issueKey) + '/status', null, {
 		params: { status, assignedUserId }
 	});
 }
+// 首页补录闭环
+function repairCapability(ruleCode) {
+	return request.get('/amazon/api/v1/dq/repair-capability', { params: { ruleCode } });
+}
+function repair(issueKey, values, operator) {
+	return request.post('/amazon/api/v1/dq/repair', values || {}, {
+		params: { issueKey, operator }
+	});
+}
+function repairLog(issueKey) {
+	return request.get('/amazon/api/v1/dq/repair-log', { params: { issueKey } });
+}
 
-export default { overview, issues, evidence, rules, scan, formulas, syncChain, updateStatus };
+export default { overview, issues, evidence, rules, scan, formulas, syncChain, refreshSyncChain, updateStatus, repairCapability, repair, repairLog };

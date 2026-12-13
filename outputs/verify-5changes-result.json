@@ -1,0 +1,72 @@
+[
+  {
+    "item": "1-菜单改名",
+    "dom_has_本地产品": false,
+    "dom_has_产品管理": false,
+    "api_has_本地产品": true,
+    "api_has_产品管理": false,
+    "pass": true
+  },
+  {
+    "item": "2-删生效日期列",
+    "headers": [
+      "图片",
+      "名称/SKU",
+      "品类",
+      "重量(kg)",
+      "采购成本",
+      "供应商",
+      "可用库存",
+      "单位",
+      "标签",
+      "备注",
+      "操作",
+      "起订量",
+      "单价",
+      "仓库名称",
+      "库存",
+      "仓库名称",
+      "库存",
+      "起订量",
+      "单价",
+      "仓库名称"
+    ],
+    "has_生效日期列": false,
+    "条码保留": false,
+    "pass": true
+  },
+  {
+    "item": "3+4-工作簿默认可见与柱状图",
+    "entered_detail": true,
+    "url": "http://43.143.28.153:8080/material/details?title=%E4%BA%A7%E5%93%81%E8%AF%A6%E6%83%85&path=/material/details&details=2130372743928991746&type=product",
+    "has_工作簿": true,
+    "可见区域": [
+      "区域 1：利润试算",
+      "区域 2：竞品分析",
+      "区域 3：供应商报价",
+      "区域 4：产品改进点",
+      "区域 5：关键词"
+    ],
+    "有空占位": true,
+    "旺季柱状图canvas数": 1,
+    "pass": true
+  },
+  {
+    "item": "5a-商品策略中心",
+    "has_国家标签": true,
+    "国家组件数": 1,
+    "切换后请求带marketplaceid": true,
+    "请求URL样例": "marketplaceid=ATVPDKIKX0DER&limit=1000",
+    "API行数": 360,
+    "pass": true
+  },
+  {
+    "item": "5b-季节预测中心",
+    "has_国家标签": true,
+    "国家组件数": 1,
+    "切换后请求带marketplaceid": true,
+    "请求URL样例": "sku=&confidence=&marketplaceid=ATVPDKIKX0DER&limit=300",
+    "API行数": 300,
+    "pass": true
+  }
+]
