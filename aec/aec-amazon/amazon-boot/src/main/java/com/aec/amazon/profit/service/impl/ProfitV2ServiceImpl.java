@@ -11,6 +11,8 @@ import com.aec.amazon.profit.service.IProfitV2Service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.Resource;
@@ -30,6 +32,7 @@ import java.util.*;
  */
 @Service("profitV2Service")
 @RequiredArgsConstructor
+@Slf4j
 public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, ProfitResultV2> implements IProfitV2Service {
 
     @Resource
@@ -40,6 +43,9 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
 
     @Resource
     private IAmzSettlementSummarySkuMonthService settlementService;
+
+    @Resource
+    private JdbcTemplate jdbcTemplate;
 
     /** 权威毛利版本（D1 needsdata 口径）；前端/聚合默认按此版本读取 */
     private static final String AUTHORITATIVE_VERSION = "v2.0.0-p0-needsdata";
@@ -96,6 +102,11 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
         int dashMargin = 0;
         int incomplete = 0;
 
+        // 本地产品成本映射：seller sku → t_product_info.asin → db_erp.t_erp_material.price（真实主档，非补造）。
+        // 系统既有范式（ProductInOptMapper：m.sku = i.asin）：ERP 本地产品主档 sku 实为 ASIN。
+        // 一次性批量加载避免逐行查库；匹配不到保持空，绝不以 0 填充。
+        Map<String, BigDecimal> localCostBySku = loadLocalProductCost();
+
         SimpleDateFormat ymd = new SimpleDateFormat("yyyy-MM-dd");
 
         for (AmzSettlementSummarySkuMonth s : src) {
@@ -124,12 +135,18 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
             r.setRefundFee(absOrNull(s.getRefund()));
             r.setAdFee(adFee(s));                       // 分摊口径优先，报告口径兜底，皆无 -> null
             r.setStorageFee(storageFee(s));             // fbafee + 仓储（仓储源表全 0）
-            r.setPurchaseCost(nonZeroOrNull(s.getLocalFifoCost())); // FIFO 源表全 0 -> null
+            // 采购成本口径：优先 FIFO 源表（人工补录写入 local_fifo_cost）；
+            // FIFO 空时打通匹配链路——按 seller sku 经 t_product_info.asin 关联本地产品主档 price（真实成本）；
+            // 两者皆无保持 null（缺失不补零、不臆造）。
+            BigDecimal fifoCost = nonZeroOrNull(s.getLocalFifoCost());
+            BigDecimal localCost = fifoCost != null ? null : localCostBySku.get(s.getSku());
+            r.setPurchaseCost(fifoCost != null ? fifoCost : localCost);
             r.setInboundCost(null);                     // 源表无独立头程字段 -> null（缺失不补零）
             r.setCustomFee(nonZeroOrNull(s.getFinSumFee()));        // fin_sum 源表全 0 -> null
 
             r.setRawDataVersion("src=t_amz_settlement_summary_sku_month");
-            r.setCostVersion("fifo=v0(no-history-in-source)");
+            r.setCostVersion(fifoCost != null ? "fifo=local_fifo_cost"
+                    : (localCost != null ? "local_product_price=asin-matched" : "fifo=v0(no-history-in-source)"));
             r.setCalcScope("A4.recalculate");
 
             // ---- 2) 调用唯一引擎（毛利润+毛利率同源，缺失不补零）----
@@ -201,6 +218,37 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
     }
 
     // ==================== 映射辅助 ====================
+
+    /**
+     * 批量加载本地产品成本映射：seller sku → 真实采购成本。
+     * 链路：t_product_info(sku=seller sku).asin → db_erp.t_erp_material(sku=asin).price。
+     * 排除 Non-ASIN 占位符与已删除/非正价格；同 sku 多站点取 MIN(price) 兜底。
+     * 仅作为 FIFO 缺失时的真实成本来源，匹配不到返回空，绝不补 0。
+     */
+    private Map<String, BigDecimal> loadLocalProductCost() {
+        Map<String, BigDecimal> out = new HashMap<>();
+        try {
+            String sql = "SELECT p.sku AS seller_sku, MIN(m.price) AS cost "
+                    + "FROM db_amazon.t_product_info p "
+                    + "JOIN db_erp.t_erp_material m ON m.sku = p.asin AND m.isDelete = 0 "
+                    + "WHERE p.sku IS NOT NULL AND p.sku <> '' "
+                    + "AND p.asin IS NOT NULL AND p.asin <> '' AND p.asin <> 'Non-ASIN' "
+                    + "AND m.price IS NOT NULL AND m.price > 0 "
+                    + "GROUP BY p.sku";
+            for (Map<String, Object> row : jdbcTemplate.queryForList(sql)) {
+                Object sku = row.get("seller_sku");
+                Object cost = row.get("cost");
+                if (sku == null || cost == null) continue;
+                BigDecimal c = (cost instanceof BigDecimal)
+                        ? (BigDecimal) cost : new BigDecimal(String.valueOf(cost));
+                if (c.signum() > 0) out.put(String.valueOf(sku), c);
+            }
+        } catch (Exception e) {
+            // 本地主档不可达不应中断利润重算；退化为无本地成本（保持 null，不臆造）
+            log.warn("[profit-v2] 加载本地产品成本映射失败，本次重算不做本地成本兜底: {}", e.toString());
+        }
+        return out;
+    }
 
     private ProfitResultV2 toEntity(ProfitEngineResult r, AmzSettlementSummarySkuMonth s, String version) {
         ProfitResultV2 v = new ProfitResultV2();
