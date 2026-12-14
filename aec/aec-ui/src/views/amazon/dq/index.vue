@@ -93,8 +93,12 @@
         <el-table-column label="图片" width="64" align="center">
           <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
         </el-table-column>
-        <el-table-column label="对象" width="150" show-overflow-tooltip>
-          <template #default="{row}">{{ formatSiteLabel(row) }} · {{row.objectId||'-'}}</template>
+        <el-table-column label="对象" width="170" show-overflow-tooltip>
+          <template #default="{row}">
+            <span>{{ formatSiteLabel(row) }} · </span>
+            <el-button v-if="locatableSku(row)" link type="primary" class="dq-sku-link" @click.stop="locateSku(row)">{{ row.objectId }}</el-button>
+            <span v-else>{{ row.objectId||'-' }}</span>
+          </template>
         </el-table-column>
         <el-table-column prop="asin" label="ASIN" width="150" show-overflow-tooltip>
           <template #default="{row}">{{row.asin||'-'}}</template>
@@ -454,6 +458,22 @@ export default {
       this.evidenceVisible = true;
       dqApi.evidence(row.issueKey || row.issue_key).then(r => { this.evRows = r.data || []; }).catch(()=>{});
     },
+    // ===== 问题数据定位：点击对象 SKU 跳商品分析页按 SKU 定位 =====
+    // 仅文本 SKU 可定位；纯数字内部 ID 非 SKU，不提供跳转到商品页（避免跳过去查无结果）。
+    locatableSku(row) {
+      const sku = (row && (row.objectId || row.sku));
+      if (!sku) return false;
+      const s = String(sku).trim();
+      return s.length > 0 && !/^\d+$/.test(s);
+    },
+    locateSku(row) {
+      if (!this.locatableSku(row)) return;
+      const sku = String(row.objectId || row.sku).trim();
+      this.$router.push({
+        path: '/amazon/listing/analysis',
+        query: { title: '商品分析', path: '/amazon/listing/analysis', sku }
+      });
+    },
     openRepair(row) {
       // 已做补录闭环的规则直接打开补录抽屉（写真实源表+审计留痕），
       // 不再弹第一阶段的“仅记录与跳转”提示；不支持补录的仍走既有跳转/提示。
@@ -573,5 +593,7 @@ export default {
 .dq-warn { color:#e6a23c; }
 .dq-danger { color:#f56c6c; }
 .dq-empty { color:#999; font-size:12px; padding:12px 0; }
+.dq-sku-link { padding:0; height:auto; font-weight:600; }
+.dq-sku-link:hover { text-decoration:underline; }
 .ev-meta p { margin:6px 0; font-size:13px; }
 </style>
