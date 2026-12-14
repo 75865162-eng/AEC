@@ -1,12 +1,12 @@
 -- 自动加词条件组 DSL + 执行设置（P1/P2）
 -- 幂等：MySQL 无 ADD COLUMN IF NOT EXISTS，用 information_schema 预检 + 动态 SQL。
 -- 双轨：condition_groups 为 NULL 的旧规则继续走原扁平阈值逻辑。
-USE db_admin;
+USE db_amazon_adv;
 
-SET @db := 'db_admin';
+SET @db := 'db_amazon_adv';
 
 -- 0. 表不存在时先建（本地/全新环境）；已存在的生产表不动，下面用 ADD COLUMN 增量兼容
-CREATE TABLE IF NOT EXISTS db_admin.t_amz_adv_auto_keyword_rule (
+CREATE TABLE IF NOT EXISTS db_amazon_adv.t_amz_adv_auto_keyword_rule (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   profileid BIGINT,
   companyid VARCHAR(64),
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS db_admin.t_amz_adv_auto_keyword_rule (
 SET @c = (SELECT COUNT(*) FROM information_schema.COLUMNS
           WHERE TABLE_SCHEMA=@db AND TABLE_NAME='t_amz_adv_auto_keyword_rule' AND COLUMN_NAME='condition_groups');
 SET @sql = IF(@c=0,
-  'ALTER TABLE db_admin.t_amz_adv_auto_keyword_rule ADD COLUMN condition_groups TEXT NULL COMMENT "条件组DSL(JSON)，NULL时回退旧阈值" AFTER cron',
+  'ALTER TABLE db_amazon_adv.t_amz_adv_auto_keyword_rule ADD COLUMN condition_groups TEXT NULL COMMENT "条件组DSL(JSON)，NULL时回退旧阈值" AFTER cron',
   'SELECT 1');
 PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 
@@ -41,7 +41,7 @@ PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 SET @c = (SELECT COUNT(*) FROM information_schema.COLUMNS
           WHERE TABLE_SCHEMA=@db AND TABLE_NAME='t_amz_adv_auto_keyword_rule' AND COLUMN_NAME='exec_mode');
 SET @sql = IF(@c=0,
-  'ALTER TABLE db_admin.t_amz_adv_auto_keyword_rule ADD COLUMN exec_mode VARCHAR(16) DEFAULT "AUTO" COMMENT "AUTO/MANUAL" AFTER condition_groups',
+  'ALTER TABLE db_amazon_adv.t_amz_adv_auto_keyword_rule ADD COLUMN exec_mode VARCHAR(16) DEFAULT "AUTO" COMMENT "AUTO/MANUAL" AFTER condition_groups',
   'SELECT 1');
 PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 
@@ -49,12 +49,12 @@ PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 SET @c = (SELECT COUNT(*) FROM information_schema.COLUMNS
           WHERE TABLE_SCHEMA=@db AND TABLE_NAME='t_amz_adv_auto_keyword_rule' AND COLUMN_NAME='fail_action');
 SET @sql = IF(@c=0,
-  'ALTER TABLE db_admin.t_amz_adv_auto_keyword_rule ADD COLUMN fail_action VARCHAR(16) DEFAULT "OFF" COMMENT "OFF/ON_FAILURE" AFTER exec_mode',
+  'ALTER TABLE db_amazon_adv.t_amz_adv_auto_keyword_rule ADD COLUMN fail_action VARCHAR(16) DEFAULT "OFF" COMMENT "OFF/ON_FAILURE" AFTER exec_mode',
   'SELECT 1');
 PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 
 -- 4. 日志表兜底建表（本地/全新环境）
-CREATE TABLE IF NOT EXISTS db_admin.t_amz_adv_auto_keyword_log (
+CREATE TABLE IF NOT EXISTS db_amazon_adv.t_amz_adv_auto_keyword_log (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   rule_id BIGINT,
   profileid BIGINT,
