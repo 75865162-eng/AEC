@@ -120,7 +120,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         List<Map<String, Object>> perRule = new ArrayList<Map<String, Object>>();
         for (AutoKeywordRule rule : rules) {
             try {
-                Map<String, Object> r = executeRule(rule.getId(), null);
+                // 定时入口按用户要求真实写入 Amazon（realWrite=true 忽略全局 dryRun）
+                Map<String, Object> r = executeRule(rule.getId(), null, true);
                 Object a = r.get("added");
                 Object s = r.get("skipped");
                 if (a instanceof Number) totalAdded += ((Number) a).intValue();
@@ -146,8 +147,16 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> executeRule(Long ruleId, UserInfo operator) {
+        // 手动入口（/execute）保持原语义：受全局 dryRun 开关约束
+        return executeRule(ruleId, operator, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> executeRule(Long ruleId, UserInfo operator, boolean realWrite) {
+        // 定时入口 realWrite=true 忽略全局 dryRun，直接写 Amazon；手动入口仍受开关约束
+        boolean write = realWrite || !dryRun;
         AutoKeywordRule rule = ruleMapper.selectByPrimaryKey(ruleId);
         if (rule == null) throw new BaseException("规则不存在");
         if (!"ENABLED".equalsIgnoreCase(String.valueOf(rule.getRuleState()))) {
@@ -246,11 +255,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             pendingLogs.add(lg);
         }
 
-        // 2. 写 Amazon 或预演（dryRun 默认 true，绝不写 Amazon）
+        // 2. 写 Amazon 或预演：定时 realWrite=true 时强制真实写入，手动入口受全局 dryRun 约束
         int preview = 0;
         if (toCreate.size() > 0) {
-            if (dryRun) {
-                // 冻结口径：默认只读预演，扫描+阈值+去重照常执行，但不调用 amzCreateKeywords，
+            if (!write) {
+                // 预演口径：扫描+阈值+去重照常执行，但不调用 amzCreateKeywords，
                 // 日志记为 PREVIEW，added 恒为 0，不更新 lastRunTime（不伪造真实执行）。
                 preview = toCreate.size();
                 for (AutoKeywordLog lg : pendingLogs) {
@@ -264,29 +273,29 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             } else {
                 try {
                     amzAdvKeywordsService.amzCreateKeywords(user, rule.getProfileid().toString(), toCreate);
+                    // 审计幂等：已有 PREVIEW/FAILED 记录时更新为 ADDED，不因唯一键回滚已成功的写入
                     for (AutoKeywordLog lg : pendingLogs) {
-                        lg.setAction("ADDED");
-                        lg.setReason("高转化搜索词转精准加投：点击" + lg.getClicks()
+                        lg.setReason((realWrite ? "定时执行候选词：" : "手动执行扫描：") + "点击" + lg.getClicks()
                                 + " 转化" + lg.getConversions()
                                 + " ACOS" + (lg.getAcos() == null ? "N/A" : pct(lg.getAcos())));
-                        logMapper.insertSelective(lg);
+                        upsertManualAudit(lg, "ADDED");
                     }
                     added = toCreate.size();
+                    log.info("[auto-keyword] 规则{}真实写入完成，候选{}个，realWrite={}", ruleId, added, realWrite);
                 } catch (Exception ex) {
                     // 写入失败：逐条记 FAILED，不伪造成功
                     log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, ex.getMessage(), ex);
                     for (AutoKeywordLog lg : pendingLogs) {
-                        lg.setAction("FAILED");
                         lg.setReason("写入失败：" + String.valueOf(ex.getMessage()));
-                        try { logMapper.insertSelective(lg); } catch (Exception ignore) {}
+                        upsertManualAudit(lg, "FAILED");
                     }
                     throw new BaseException("写Amazon失败：" + ex.getMessage());
                 }
             }
         }
 
-        // 3. 更新规则上次执行时间（dryRun 不更新，避免伪造真实执行）
-        if (!dryRun) {
+        // 3. 更新规则上次执行时间（预演不更新，避免伪造真实执行）
+        if (write) {
             AutoKeywordRule upd = new AutoKeywordRule();
             upd.setId(ruleId);
             upd.setLastRunTime(execTime);
@@ -295,7 +304,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
 
         Map<String, Object> res = new HashMap<String, Object>();
         res.put("ok", true);
-        res.put("dryRun", dryRun);
+        res.put("dryRun", !write);
         res.put("ruleId", ruleId);
         res.put("profileid", String.valueOf(rule.getProfileid()));
         res.put("candidates", candidates.size());

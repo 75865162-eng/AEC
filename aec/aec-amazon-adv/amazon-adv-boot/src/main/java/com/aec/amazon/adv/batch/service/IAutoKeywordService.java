@@ -19,6 +19,9 @@ public interface IAutoKeywordService {
     /** 手动/定时触发：执行单条规则扫描并加词。operator=null 时用系统身份 */
     Map<String, Object> executeRule(Long ruleId, UserInfo operator);
 
+    /** 定时真实写入入口：realWrite=true 时忽略全局 dryRun，直接写 Amazon */
+    Map<String, Object> executeRule(Long ruleId, UserInfo operator, boolean realWrite);
+
     /** 只读扫描：返回全部候选词及状态，供前端候选清单展示 */
     Map<String, Object> previewRule(Long ruleId, UserInfo operator);
 
