@@ -77,6 +77,7 @@ public class AutoKeywordAuditWriter {
                         if (diagCount == 0) System.out.println("[AK-AUDIT-DIAG] first executeUpdate rc=" + rc);
                         diagCount++;
                     } catch (Exception oneEx) {
+                        System.out.println("[AK-AUDIT-DIAG] executeUpdate EXCEPTION=" + oneEx.getClass().getName() + " msg=" + oneEx.getMessage());
                         log.warn("[auto-keyword] 独立审计单条写入失败 rule={} queryid={}: {}",
                                 lg.getRuleId(), lg.getQueryid(), oneEx.getMessage());
                     }
