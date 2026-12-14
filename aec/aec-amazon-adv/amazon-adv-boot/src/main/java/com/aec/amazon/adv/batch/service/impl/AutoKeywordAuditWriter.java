@@ -45,16 +45,20 @@ public class AutoKeywordAuditWriter {
 
     /** 独立连接写审计：唯一键已存在则更新为最终动作，不受调用方主事务回滚影响。 */
     public void writeAudits(List<AutoKeywordLog> logs, String action) {
+        System.out.println("[AK-AUDIT-DIAG] writeAudits called, size=" + (logs == null ? -1 : logs.size()) + ", action=" + action + ", ds=" + (dataSource == null ? "NULL" : dataSource.getClass().getName()));
         if (logs == null || logs.isEmpty()) return;
         try (Connection conn = dataSource.getConnection()) {
+            System.out.println("[AK-AUDIT-DIAG] got connection=" + conn.getClass().getName() + " autoCommit=" + conn.getAutoCommit());
             boolean oldAuto = conn.getAutoCommit();
             conn.setAutoCommit(true);
             try (PreparedStatement ps = conn.prepareStatement(UPSERT_SQL)) {
+                int diagCount = 0;
                 for (AutoKeywordLog lg : logs) {
                     try {
                         ps.setObject(1, lg.getRuleId());
                         ps.setObject(2, lg.getProfileid());
                         ps.setObject(3, lg.getQueryid());
+                        if (diagCount == 0) System.out.println("[AK-AUDIT-DIAG] first row rule=" + lg.getRuleId() + " pid=" + lg.getProfileid() + " agid=" + lg.getAdgroupid() + " qid=" + lg.getQueryid() + " kw=" + lg.getKeywordText());
                         ps.setString(4, lg.getQueryText());
                         ps.setObject(5, lg.getCampaignid());
                         ps.setObject(6, lg.getAdgroupid());
@@ -69,7 +73,9 @@ public class AutoKeywordAuditWriter {
                         ps.setString(15, action);
                         ps.setString(16, lg.getReason());
                         ps.setTimestamp(17, lg.getExecTime() == null ? null : new Timestamp(lg.getExecTime().getTime()));
-                        ps.executeUpdate();
+                        int rc = ps.executeUpdate();
+                        if (diagCount == 0) System.out.println("[AK-AUDIT-DIAG] first executeUpdate rc=" + rc);
+                        diagCount++;
                     } catch (Exception oneEx) {
                         log.warn("[auto-keyword] 独立审计单条写入失败 rule={} queryid={}: {}",
                                 lg.getRuleId(), lg.getQueryid(), oneEx.getMessage());
