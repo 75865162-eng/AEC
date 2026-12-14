@@ -29,11 +29,8 @@
         <template #field>
           <el-table-column prop="id" label="ID" width="80" />
           <el-table-column prop="ruleName" label="规则名称" min-width="160" show-overflow-tooltip />
-          <el-table-column label="广告档案" min-width="180" show-overflow-tooltip>
-            <template #default="s">
-              <span>{{ profileLabel(s.row.profileid) }}</span>
-              <span style="color:#909399;font-size:12px"> #{{ s.row.profileid }}</span>
-            </template>
+          <el-table-column label="站点-店铺" min-width="180" show-overflow-tooltip>
+            <template #default="s"><span>{{ profileLabel(s.row.profileid) }}</span></template>
           </el-table-column>
           <el-table-column label="目标" min-width="260" show-overflow-tooltip>
             <template #default="s">
@@ -70,7 +67,7 @@
     </el-row>
 
     <!-- 新建/编辑规则 -->
-    <el-dialog v-model="state.dialogVisible" :title="state.editId ? '编辑自动加词规则' : '新建自动加词规则'" width="640px">
+    <el-dialog v-model="state.dialogVisible" :title="state.editId ? '编辑自动加词规则' : '新建自动加词规则'" width="1000px" top="5vh">
       <el-form :model="state.form" label-width="120px" size="default">
         <el-form-item label="规则名称" required>
           <el-input v-model="state.form.ruleName" placeholder="例如：高转化搜索词转精准" />
@@ -93,6 +90,21 @@
             <el-option v-for="item in state.adgroupOptions" :key="item.id" :label="item.label" :value="String(item.id)" />
           </el-select>
         </el-form-item>
+        <el-form-item label="快速模板">
+          <div style="width:100%">
+            <el-button v-for="t in RULE_TEMPLATES" :key="t.key" size="small" :title="t.desc" @click="applyTemplate(t)">{{ t.name }}</el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="触发条件组">
+          <div style="width:100%">
+            <ConditionGroupEditor v-model="state.form.conditionGroups" />
+            <div style="font-size:12px;color:#909399;margin-top:6px">
+              条件组之间「任一命中即执行」，组内可切换「且/或」。下方旧版简化阈值仅兼容旧规则；条件组留空时回退旧阈值。
+            </div>
+          </div>
+        </el-form-item>
+        <el-collapse>
+          <el-collapse-item title="旧版简化阈值（兼容旧规则）" name="legacy">
         <el-form-item label="最小点击数">
           <el-input-number v-model="state.form.minClicks" :min="1" :max="10000" />
         </el-form-item>
@@ -118,6 +130,8 @@
         <el-form-item label="启用">
           <el-switch v-model="state.form.enabled" active-text="启用" inactive-text="停用" />
         </el-form-item>
+          </el-collapse-item>
+        </el-collapse>
       </el-form>
       <template #footer>
         <el-button @click="state.dialogVisible=false">取消</el-button>
@@ -226,6 +240,9 @@ import GlobalTable from "@/components/Table/GlobalTable/index.vue";
 import autoKeywordApi from '@/api/amazon/advertisement/autoKeywordApi.js';
 import advertApi from '@/api/amazon/advertisement/report/advertApi.js';
 import advAdgroupApi from '@/api/amazon/advertisement/report/advAdgroupApi.js';
+import { formatSiteLabel } from '@/utils/index.js';
+import ConditionGroupEditor from './ConditionGroupEditor.vue';
+import { defaultDSL, isEmptyDSL, RULE_TEMPLATES } from './conditionDict.js';
 
 const globalTable = ref();
 const state = reactive({
@@ -233,6 +250,7 @@ const state = reactive({
   ruleStateFilter: '',
   groupId: '',
   profileLabel: '',
+  profileRawMap: {},
   profileOptions: [],
   campaignOptions: [],
   adgroupOptions: [],
@@ -259,7 +277,8 @@ const state = reactive({
     ruleName: '', profileid: '', campaignid: '', adgroupid: '',
     minClicks: 5, minConversions: 1, maxAcosPct: 0,
     lookbackDays: 30, defaultBid: 0.30, maxAddPerRun: 20,
-    cron: '0 0 6 * * ?', enabled: true
+    cron: '0 0 6 * * ?', enabled: true,
+    conditionGroups: defaultDSL()
   }
 });
 
@@ -267,7 +286,7 @@ function changeGroup(data) {
   state.queryParams.profileid = data.profileid;
   state.groupId = data.groupid || sessionStorage.getItem('ad_group_com_groupid') || '';
   const p = data.profile || {};
-  state.profileLabel = p.name || p.sellerid || p.market || '';
+  state.profileLabel = p.name || p.market || '';
   loadProfileOptions();
   loadCampaignOptions(state.queryParams.profileid, true);
   handleQuery();
@@ -298,12 +317,24 @@ function loadProfileOptions() {
   const groupid = currentGroupId();
   if (!groupid) return;
   advertApi.loadProfile({ groupid }).then(res => {
-    const options = (res.data || []).filter(p => p && p.id != null).map(p => ({
-      id: String(p.id),
-      label: [p.name || p.market || '', p.sellerid || ''].filter(Boolean).join(' / ') + '（' + p.id + '）'
-    }));
+    const options = (res.data || []).filter(p => p && p.id != null).map(p => {
+      state.profileRawMap[String(p.id)] = p;
+      return { id: String(p.id), label: siteShopLabel(p) };
+    });
     mergeOptions(state.profileOptions, options);
   }).catch(() => {});
+}
+/** 站点-店铺名：把 profile 原始数据适配全站 formatSiteLabel（不展示 A15 sellerid 码） */
+function siteShopLabel(p) {
+  if (!p) return '';
+  const row = {
+    market: p.market || p.marketplace || p.marketname,
+    marketplacename: p.marketplacename || p.market,
+    marketplaceid: p.marketplaceid,
+    groupname: p.name || p.groupname || p.shopName || p.gname
+  };
+  const label = formatSiteLabel(row);
+  return label && label !== '--' ? label : (p.name || p.market || String(p.id || ''));
 }
 function loadCampaignOptions(profileid, merge) {
   if (!profileid) { if (!merge) state.campaignOptions = []; return; }
@@ -339,9 +370,11 @@ function optionLabel(options, id) {
   return item ? item.label : '';
 }
 function profileLabel(id) {
+  const raw = state.profileRawMap[String(id)];
+  if (raw) return siteShopLabel(raw);
   const label = optionLabel(state.profileOptions, id);
   if (label) return label;
-  if (String(id) === String(state.queryParams.profileid) && state.profileLabel) return state.profileLabel + '（' + id + '）';
+  if (String(id) === String(state.queryParams.profileid) && state.profileLabel) return state.profileLabel;
   return String(id || '');
 }
 function campaignLabel(id) { return optionLabel(state.campaignOptions, id) || String(id || ''); }
@@ -360,8 +393,13 @@ function resetForm() {
     ruleName: '', profileid: state.queryParams.profileid || '', campaignid: '', adgroupid: '',
     minClicks: 5, minConversions: 1, maxAcosPct: 0,
     lookbackDays: 30, defaultBid: 0.30, maxAddPerRun: 20,
-    cron: '0 0 6 * * ?', enabled: true
+    cron: '0 0 6 * * ?', enabled: true,
+    conditionGroups: defaultDSL()
   };
+}
+function applyTemplate(t) {
+  state.form.conditionGroups = t.build();
+  ElMessage.success('已套用模板「' + t.name + '」，可继续调整条件');
 }
 function openAdd() {
   resetForm();
@@ -380,7 +418,8 @@ function openEdit(row) {
     maxAcosPct: row.maxAcos == null ? 0 : Number((row.maxAcos*100).toFixed(0)),
     lookbackDays: row.lookbackDays, defaultBid: row.defaultBid,
     maxAddPerRun: row.maxAddPerRun, cron: row.cron || '0 0 6 * * ?',
-    enabled: row.ruleState === 'ENABLED'
+    enabled: row.ruleState === 'ENABLED',
+    conditionGroups: (row.conditionGroups && !isEmptyDSL(row.conditionGroups)) ? JSON.parse(JSON.stringify(row.conditionGroups)) : defaultDSL()
   };
   loadProfileOptions();
   loadCampaignOptions(state.form.profileid, false);
@@ -405,7 +444,8 @@ function submitRule() {
     defaultBid: state.form.defaultBid,
     maxAddPerRun: state.form.maxAddPerRun,
     cron: state.form.cron,
-    ruleState: state.form.enabled ? 'ENABLED' : 'DISABLED'
+    ruleState: state.form.enabled ? 'ENABLED' : 'DISABLED',
+    conditionGroups: isEmptyDSL(state.form.conditionGroups) ? null : state.form.conditionGroups
   };
   autoKeywordApi.save(payload).then(() => {
     ElMessage.success('保存成功'); state.dialogVisible = false; handleQuery();

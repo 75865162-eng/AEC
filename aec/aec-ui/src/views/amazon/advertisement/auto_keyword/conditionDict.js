@@ -1,0 +1,191 @@
+/**
+ * 自动加词「条件组」字典与 DSL 工具（P1）。
+ * 候选项于 2026-12-14 从赛狐后台 step=2 逐下拉实际抓取核实，非推断。
+ * 缺失数据不臆造：未在竞品确认的项（如排除近枚举）沿用时间窗枚举并标注。
+ */
+
+// 对象维度
+export const OBJECT_TYPES = [
+  { value: 'CAMPAIGN', label: '广告活动' },
+  { value: 'ADGROUP', label: '广告组' },
+  { value: 'TARGETING', label: '投放' },
+  { value: 'SEARCH_TERM', label: '搜索词' },
+  { value: 'AD_SLOT', label: '广告位' },
+  { value: 'AD_PRODUCT', label: '广告产品' }
+];
+
+// 时间基准
+export const TIME_BASIS = [
+  { value: 'CYCLE', label: '按周期时间' },
+  { value: 'CUMULATIVE', label: '累计时间' }
+];
+
+// 时间窗口（当天/昨天/过去2..11天）
+export const WINDOWS = [
+  { value: 'TODAY', label: '当天' },
+  { value: 'YESTERDAY', label: '昨天' },
+  ...Array.from({ length: 10 }, (_, i) => ({ value: 'LAST_' + (i + 2) + '_DAYS', label: '过去' + (i + 2) + '天' }))
+];
+
+// 指标（12 个，真实抓取）
+export const METRICS = [
+  { value: 'IMPRESSIONS', label: '广告曝光量' },
+  { value: 'CLICKS', label: '广告点击量' },
+  { value: 'COST', label: '广告花费' },
+  { value: 'ORDERS', label: '广告订单量' },
+  { value: 'UNITS', label: '广告销量' },
+  { value: 'SALES', label: '广告销售额' },
+  { value: 'CVR', label: '广告转化率' },
+  { value: 'CTR', label: '广告点击率' },
+  { value: 'ACOS', label: 'ACoS' },
+  { value: 'ROAS', label: 'ROAS' },
+  { value: 'CPC', label: 'CPC' },
+  { value: 'CPA', label: 'CPA' }
+];
+
+// 聚合方式
+export const AGGS = [
+  { value: 'SUM', label: '总和' },
+  { value: 'AVG', label: '平均值' }
+];
+
+// 比较符（含"介于"区间）
+export const OPS = [
+  { value: 'GTE', label: '>=', symbol: '>=' },
+  { value: 'LTE', label: '<=', symbol: '<=' },
+  { value: 'GT', label: '>', symbol: '>' },
+  { value: 'LT', label: '<', symbol: '<' },
+  { value: 'EQ', label: '=', symbol: '=' },
+  { value: 'BETWEEN', label: '介于', symbol: '介于' }
+];
+
+// 阈值类型
+export const VALUE_TYPES = [
+  { value: 'FIXED', label: '固定值' },
+  { value: 'DYNAMIC', label: '动态指标' }
+];
+
+// 执行设置
+export const FREQ = [{ value: 'MULTIPLE', label: '执行多次' }];
+export const TIME_UNITS = [{ value: 'DAY', label: '天' }, { value: 'HOUR', label: '小时' }];
+export const EXEC_MODES = [{ value: 'AUTO', label: '系统自动' }, { value: 'MANUAL', label: '人工确认后' }];
+export const FAIL_ACTIONS = [{ value: 'OFF', label: '关闭' }, { value: 'ON_FAILURE', label: '在执行失败时' }];
+
+// ---------- 标签查找 ----------
+function labelOf(dict, value) {
+  const hit = dict.find(x => x.value === value);
+  return hit ? hit.label : (value == null || value === '' ? '' : String(value));
+}
+export function objectTypeLabel(v) { return labelOf(OBJECT_TYPES, v); }
+export function timeBasisLabel(v) { return labelOf(TIME_BASIS, v); }
+export function windowLabel(v) { return labelOf(WINDOWS, v); }
+export function metricLabel(v) { return labelOf(METRICS, v); }
+export function aggLabel(v) { return labelOf(AGGS, v); }
+export function opSymbol(v) { return labelOf(OPS, v); }
+export function valueTypeLabel(v) { return labelOf(VALUE_TYPES, v); }
+
+// ---------- DSL 默认值 ----------
+export function defaultCondition() {
+  return {
+    timeBasis: 'CYCLE',
+    window: 'LAST_7_DAYS',
+    excludeEnabled: false,
+    excludeRecentDays: 0,
+    metric: 'CLICKS',
+    agg: 'SUM',
+    op: 'GTE',
+    valueType: 'FIXED',
+    value: 0,
+    value2: null,       // BETWEEN 区间上限
+    dynamicMetric: null // 动态指标参照
+  };
+}
+export function defaultGroup() {
+  return { id: 'g' + Date.now() + Math.floor(Math.random() * 1000), logic: 'AND', conditions: [defaultCondition()] };
+}
+/** DSL 默认结构：组间 OR（满足任一条件组），组内 AND */
+export function defaultDSL() {
+  return { groupLogic: 'OR', groups: [defaultGroup()] };
+}
+/**
+ * 规则模板（P3）：只预设"触发条件组"，动作本期固定为加词（不臆造未实现的调价/否词动作）。
+ * 点击模板即用预设条件填充编辑器，用户可再修改。
+ */
+export const RULE_TEMPLATES = [
+  {
+    key: 'HIGH_CONV',
+    name: '高转化搜索词转精准',
+    desc: '近7天点击≥5 且 转化≥1 且 ACoS≤30%，命中即转精准加词',
+    build: () => ({
+      groupLogic: 'OR',
+      groups: [{ id: 'g' + Date.now(), logic: 'AND', conditions: [
+        { ...defaultCondition(), metric: 'CLICKS', op: 'GTE', value: 5 },
+        { ...defaultCondition(), metric: 'ORDERS', op: 'GTE', value: 1 },
+        { ...defaultCondition(), metric: 'ACOS', op: 'LTE', value: 0.3 }
+      ] }]
+    })
+  },
+  {
+    key: 'LOW_ACOS_SCALE',
+    name: '低ACOS扩量',
+    desc: '近7天 ACoS≤20% 且 订单≥2，扩量加精准词',
+    build: () => ({
+      groupLogic: 'OR',
+      groups: [{ id: 'g' + Date.now(), logic: 'AND', conditions: [
+        { ...defaultCondition(), metric: 'ACOS', op: 'LTE', value: 0.2 },
+        { ...defaultCondition(), metric: 'ORDERS', op: 'GTE', value: 2 }
+      ] }]
+    })
+  },
+  {
+    key: 'HIGH_CLICK_WATCH',
+    name: '高点击观察（人工确认后）',
+    desc: '近7天点击≥20 且 ACoS≥50%，命中后人工确认再加词，避免浪费预算',
+    build: () => ({
+      groupLogic: 'OR',
+      groups: [{ id: 'g' + Date.now(), logic: 'AND', conditions: [
+        { ...defaultCondition(), metric: 'CLICKS', op: 'GTE', value: 20 },
+        { ...defaultCondition(), metric: 'ACOS', op: 'GTE', value: 0.5 }
+      ] }]
+    })
+  }
+];
+
+/** 是否为空 DSL（没有有效条件组） */
+export function isEmptyDSL(dsl) {
+  return !dsl || !Array.isArray(dsl.groups) || dsl.groups.length === 0 ||
+    dsl.groups.every(g => !g.conditions || g.conditions.length === 0);
+}
+
+/**
+ * 条件组 → 自然语言摘要（对齐赛狐："当满足以下【任一】条件组时，执行多次"）
+ * 返回 { headline, groups: [{title, lines:[...]}] }
+ */
+export function summarizeDSL(dsl) {
+  if (isEmptyDSL(dsl)) return { headline: '未配置条件', groups: [] };
+  const gl = dsl.groupLogic === 'AND' ? '所有' : '任一';
+  const out = { headline: '当满足以下【' + gl + '】条件组时，执行多次', groups: [] };
+  (dsl.groups || []).forEach((g, gi) => {
+    const lines = [];
+    (g.conditions || []).forEach((c, ci) => {
+      const joiner = ci === 0 ? '' : (g.logic === 'OR' ? '或 ' : '且 ');
+      const w = windowLabel(c.window);
+      const m = metricLabel(c.metric);
+      const a = aggLabel(c.agg);
+      const op = opSymbol(c.op);
+      let val;
+      if (c.valueType === 'DYNAMIC') {
+        val = metricLabel(c.dynamicMetric) || '动态指标';
+      } else if (c.op === 'BETWEEN') {
+        val = (c.value == null ? '' : c.value) + '~' + (c.value2 == null ? '' : c.value2);
+      } else {
+        val = c.value == null ? '' : String(c.value);
+      }
+      let text = joiner + w + '【' + m + a + op + val + '】';
+      if (c.excludeRecentDays && c.excludeRecentDays > 0) text += '（排除近' + c.excludeRecentDays + '天）';
+      lines.push(text);
+    });
+    out.groups.push({ title: '条件组' + (gi + 1), logic: g.logic, lines });
+  });
+  return out;
+}
