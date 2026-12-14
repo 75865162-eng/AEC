@@ -39,7 +39,11 @@ public interface AutoKeywordLogMapper extends BaseMapper<AutoKeywordLog> {
     int updateAudit(AutoKeywordLog log);
 
     @Select({"<script>",
-        "SELECT * FROM t_amz_adv_auto_keyword_log WHERE 1=1",
+        "SELECT id, rule_id AS ruleId, profileid AS profileid, queryid AS queryid, " +
+        "query_text AS queryText, campaignid AS campaignid, adgroupid AS adgroupid, " +
+        "keyword_text AS keywordText, match_type AS matchType, bid, clicks, cost, sales, conversions, acos, " +
+        "action, reason, exec_time AS execTime ",
+        "FROM t_amz_adv_auto_keyword_log WHERE 1=1",
         "<if test='ruleId != null'> AND rule_id=#{ruleId} </if>",
         "<if test='profileid != null'> AND profileid=#{profileid} </if>",
         "<if test='action != null and action != \"\"'> AND action=#{action} </if>",
