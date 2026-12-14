@@ -294,10 +294,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                     // 写入失败：逐条记 FAILED，不伪造成功。
                     // 关键：不再抛异常，避免 @Transactional 回滚把 FAILED 审计日志一起吞掉；
                     // 错误随返回值 error 字段带回，供定时任务汇总与页面右上角展示。
-                    writeError = String.valueOf(ex.getMessage());
+                    writeError = truncate(String.valueOf(ex.getMessage()), 500);
                     log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, writeError, ex);
                     for (AutoKeywordLog lg : pendingLogs) {
-                        lg.setReason("写入失败：" + writeError);
+                        // reason 列 varchar(500)，必须截断，否则审计写入 Data too long 失败
+                        lg.setReason(truncate("写入失败：" + writeError, 500));
                     }
                     // 独立事务写 FAILED，确保失败日志不被主事务回滚吞掉（页面右上角告警依赖此记录）
                     auditWriter.writeAudits(pendingLogs, "FAILED");
@@ -620,6 +621,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     // ---------- 工具 ----------
+    /** 按列长度截断，避免写入 varchar(N) 时 Data too long */
+    private static String truncate(String s, int max) {
+        if (s == null) return null;
+        return s.length() <= max ? s : s.substring(0, max);
+    }
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }
     private static BigInteger toBigInt(Object o) {
         if (o == null) return null;
