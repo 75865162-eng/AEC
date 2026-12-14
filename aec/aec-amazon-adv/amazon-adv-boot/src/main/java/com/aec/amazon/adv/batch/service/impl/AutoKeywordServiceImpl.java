@@ -159,8 +159,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> executeRule(Long ruleId, UserInfo operator, boolean realWrite) {
+        // 不包裹 @Transactional：远程亚马逊 API 调用不应与本地审计日志同处一个事务，
+        // 否则 amzCreateKeywords 内部异常会把事务标记为 rollback-only，导致 FAILED 审计被回滚吞掉。
         // 定时入口 realWrite=true 忽略全局 dryRun，直接写 Amazon；手动入口仍受开关约束
         boolean write = realWrite || !dryRun;
         AutoKeywordRule rule = ruleMapper.selectByPrimaryKey(ruleId);
