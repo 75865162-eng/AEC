@@ -51,6 +51,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     @Resource private AutoKeywordRuleMapper ruleMapper;
     @Resource private AutoKeywordLogMapper logMapper;
     @Resource private IAmzAdvKeywordsService amzAdvKeywordsService;
+    @Resource private AutoKeywordAuditWriter auditWriter;
 
     /**
      * 写 Amazon 总开关：默认 true（dryRun=只预演不写）。
@@ -296,8 +297,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                     log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, writeError, ex);
                     for (AutoKeywordLog lg : pendingLogs) {
                         lg.setReason("写入失败：" + writeError);
-                        upsertManualAudit(lg, "FAILED");
                     }
+                    // 独立事务写 FAILED，确保失败日志不被主事务回滚吞掉（页面右上角告警依赖此记录）
+                    auditWriter.writeAudits(pendingLogs, "FAILED");
                 }
             }
         }
