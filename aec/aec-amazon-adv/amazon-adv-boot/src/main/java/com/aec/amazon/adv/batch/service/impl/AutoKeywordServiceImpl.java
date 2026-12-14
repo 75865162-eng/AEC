@@ -127,6 +127,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 if (a instanceof Number) totalAdded += ((Number) a).intValue();
                 if (s instanceof Number) totalSkipped += ((Number) s).intValue();
                 ruleRun++;
+                Object ruleErr = r.get("error");
+                if (ruleErr != null && !String.valueOf(ruleErr).trim().isEmpty()) {
+                    totalFailed++;
+                    log.error("[auto-keyword] 规则{}定时写入返回错误: {}", rule.getId(), ruleErr);
+                }
                 perRule.add(r);
             } catch (Exception ex) {
                 totalFailed++;
@@ -177,6 +182,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 lookback, minClicks, minConv, Math.max(50, maxAdd * SCAN_MULTIPLIER));
 
         int added = 0, skipped = 0;
+        String writeError = null;
         Date execTime = new Date();
         JSONArray toCreate = new JSONArray();
         List<AutoKeywordLog> pendingLogs = new ArrayList<AutoKeywordLog>();
@@ -283,13 +289,15 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                     added = toCreate.size();
                     log.info("[auto-keyword] 规则{}真实写入完成，候选{}个，realWrite={}", ruleId, added, realWrite);
                 } catch (Exception ex) {
-                    // 写入失败：逐条记 FAILED，不伪造成功
-                    log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, ex.getMessage(), ex);
+                    // 写入失败：逐条记 FAILED，不伪造成功。
+                    // 关键：不再抛异常，避免 @Transactional 回滚把 FAILED 审计日志一起吞掉；
+                    // 错误随返回值 error 字段带回，供定时任务汇总与页面右上角展示。
+                    writeError = String.valueOf(ex.getMessage());
+                    log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, writeError, ex);
                     for (AutoKeywordLog lg : pendingLogs) {
-                        lg.setReason("写入失败：" + String.valueOf(ex.getMessage()));
+                        lg.setReason("写入失败：" + writeError);
                         upsertManualAudit(lg, "FAILED");
                     }
-                    throw new BaseException("写Amazon失败：" + ex.getMessage());
                 }
             }
         }
@@ -312,6 +320,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         res.put("preview", preview);
         res.put("skipped", skipped);
         res.put("execTime", execTime);
+        res.put("error", writeError);
         return res;
     }
 

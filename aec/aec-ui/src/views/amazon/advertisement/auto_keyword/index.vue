@@ -14,9 +14,13 @@
       <el-row>
         <el-button type="primary" @click="openAdd">新建自动加词规则</el-button>
         <el-button @click="openLogs()">执行日志</el-button>
+        <el-button type="danger" plain @click="openFailures()">
+          失败告警
+          <el-badge v-if="state.failureCount > 0" :value="state.failureCount" type="danger" style="margin-left:6px" />
+        </el-button>
       </el-row>
       <el-alert type="warning" :closable="false" show-icon style="margin-top:8px"
-        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会真实新增 EXACT 关键词到对应广告组。定时扫描仍保持只预演。" />
+        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会真实新增 EXACT 关键词。定时任务每天 6/12/18 点也会真实写入；广告组已满等失败会记入右上角「失败告警」，点击可查看原因。" />
     </div>
 
     <el-row>
@@ -193,6 +197,24 @@
         <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
       </el-table>
     </el-dialog>
+
+    <!-- 失败告警：右上角红色角标点击打开，集中展示亚马逊写入失败原因 -->
+    <el-dialog v-model="state.failureVisible" title="自动加词失败告警" width="1150px">
+      <el-alert type="error" :closable="false" show-icon style="margin-bottom:10px"
+        :title="'最近写入失败 ' + state.failureCount + ' 条（多为广告组已达亚马逊关键词上限 / Token 失效等）。失败不影响其他候选，修正后可重新扫描重试。'" />
+      <el-table :data="state.failureLogs" size="small" max-height="540" border v-loading="state.failureLoading">
+        <el-table-column prop="execTime" label="失败时间" width="160" />
+        <el-table-column prop="ruleId" label="规则" width="70" />
+        <el-table-column label="档案" width="150">
+          <template #default="s">{{ profileLabel(s.row.profileid) }}</template>
+        </el-table-column>
+        <el-table-column prop="queryText" label="搜索词" min-width="160" show-overflow-tooltip />
+        <el-table-column label="广告组" min-width="160" show-overflow-tooltip>
+          <template #default="s">{{ adgroupLabel(s.row.adgroupid) }} <span style="color:#909399">#{{ s.row.adgroupid }}</span></template>
+        </el-table-column>
+        <el-table-column prop="reason" label="失败原因" min-width="360" show-overflow-tooltip />
+      </el-table>
+    </el-dialog>
   </div>
 </template>
 
@@ -221,6 +243,10 @@ const state = reactive({
   logVisible: false,
   logAction: '',
   logs: [],
+  failureVisible: false,
+  failureLoading: false,
+  failureCount: 0,
+  failureLogs: [],
   candidateVisible: false,
   candidateLoading: false,
   executingCandidates: false,
@@ -450,8 +476,20 @@ function loadLogs() {
   if (state.queryParams.profileid) p.profileid = state.queryParams.profileid;
   autoKeywordApi.logs(p).then(res => { state.logs = res.data || []; });
 }
+function loadFailures() {
+  // 失败告警取全档案最近 FAILED 日志（不按当前档案过滤，避免漏看其他广告组失败）
+  return autoKeywordApi.logs({ action: 'FAILED', limit: 200 }).then(res => {
+    state.failureLogs = res.data || [];
+    state.failureCount = state.failureLogs.length;
+  }).catch(() => { state.failureLogs = []; state.failureCount = 0; });
+}
+function openFailures() {
+  state.failureVisible = true;
+  state.failureLoading = true;
+  loadFailures().finally(() => { state.failureLoading = false; });
+}
 
-onMounted(() => { handleQuery(); });
+onMounted(() => { handleQuery(); loadFailures(); });
 </script>
 
 <style scoped>
