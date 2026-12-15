@@ -51,9 +51,17 @@
 		<el-space v-show="batch.input">
 			<el-button @click="batch.input=false">取消</el-button>
 			<el-text class="font-base">{{batch.text}}</el-text>
-			<el-input v-if="batch.type=='bid'" v-model="batch.value"></el-input>
-			 
-			<el-button type="primary" @click.stop="handleUpdate(globalTable,state,batch.type,batch.value)">确认</el-button>
+			<template v-if="batch.type=='bid'">
+				<el-select v-model="batch.mode" style="width:140px" placeholder="调整到">
+					<el-option v-for="m in bidModes" :key="m.value" :label="m.label" :value="m.value" />
+				</el-select>
+				<el-input v-if="batch.mode!=='suggested'" v-model="batch.value" :placeholder="batch.mode=='incpct'||batch.mode=='decpct'?'百分比':'竞价数值'" style="width:150px"></el-input>
+				<el-button type="primary" @click.stop="confirmBatchBid">确认</el-button>
+			</template>
+			<template v-else>
+				<el-input v-model="batch.value"></el-input>
+				<el-button type="primary" @click.stop="handleUpdate(globalTable,state,batch.type,batch.value)">确认</el-button>
+			</template>
 		</el-space>
 		</el-space>
 		<div class='icon-group'>
@@ -314,7 +322,7 @@
 	import Category from '@/components/header/category.vue';
 	import AdChart from '@/views/amazon/advertisement/manager/components/common/ad_chart.vue';
 	import DataFilter from '@/views/amazon/advertisement/manager/components/common/data_filter.vue';
-	import {handleSubmitUpdate,loadList,handleUpdate,handleExpandChange,loadSuggestedkeywords,importKeywordsExcel} from '../javascript/keyword.js';
+	import {handleSubmitUpdate,loadList,handleUpdate,handleExpandChange,loadSuggestedkeywords,importKeywordsExcel,handleBatchBid} from '../javascript/keyword.js';
 	import {showAdChart,handleAdvDaysData,changeTimes,showColumnSet} from '../javascript/common.js';
 	import {adgroupsuggestFormatter,} from '../javascript/formatter.js';
 	import {dateFormat,formatFloat,getValue,formatPercent} from '@/utils/index.js';
@@ -341,7 +349,15 @@
 		times:'近7天',
 		expandType:"",
 		queryParams:{},
-		batch:{text:'',input:false,value:'',},
+		batch:{text:'',input:false,value:'',mode:'fixed'},
+		bidModes:[
+			{label:'调整到',value:'fixed'},
+			{label:'竞价增加',value:'inc'},
+			{label:'竞价减少',value:'dec'},
+			{label:'竞价增加%',value:'incpct'},
+			{label:'竞价减少%',value:'decpct'},
+			{label:'应用建议竞价',value:'suggested'},
+		],
 		emits:null,
 		defaultSort:{ prop: 'keywordText', order: 'ascending' },
 		bindParams:{},
@@ -369,6 +385,7 @@
 		tableData,
 		editRow,
 		batch,
+		bidModes,
 		times,
 		summary,
 		expandType,
@@ -547,6 +564,16 @@
 	 	state.batch.input = true;
 	 	state.batch.text = name;
 		state.batch.type=type;
+		if(type=='bid'){ state.batch.mode='fixed'; state.batch.value=''; }
+	 }
+	 function confirmBatchBid(){
+		var mode=state.batch.mode||'fixed';
+		var value=state.batch.value;
+		if(mode!=='suggested' && (value===''||value==null||isNaN(Number(value)))){
+			ElMessage.error('请输入有效的数值');
+			return;
+		}
+		handleBatchBid(globalTable,state,mode,value,()=>{ loadList(state); });
 	 }
 	 function copySelectRows(){
 		 var names="";

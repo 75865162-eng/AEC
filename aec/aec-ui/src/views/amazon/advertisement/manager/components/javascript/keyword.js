@@ -201,8 +201,69 @@ export function handleSubmitUpdate(state,ftype,row){
 		 });
 		 return campaigns;
 	}
+	//批量竞价调整：按选中行逐行计算目标竞价，再复用 submitUpdate 提交完整 keyword 对象。
+	//mode: fixed(调整到) / inc(竞价增加) / dec(竞价减少) / incpct(竞价增加%) / decpct(竞价减少%) / suggested(应用建议竞价)
+	//数据真实性：当前竞价或建议竞价缺失(null/'')时跳过该行，不补零；结果保留2位小数，最低0.01。
+	export function handleBatchBid(tableRef,state,mode,value,callback){
+		var rows=tableRef.getSelectionRows();
+		if(!rows||rows.length<=0){ ElMessage.warning("请选择至少1行数据"); return; }
+		var bidMap={};          // id -> 目标竞价
+		var skipped=[];        // 被跳过的关键词（缺当前竞价/建议竞价）
+		var num=Number(value);
+		rows.forEach(function(row){
+			var id=row.id;
+			var cur=row.bid;
+			var sug=(row.suggestedBid&&row.suggestedBid.bid!=null)?row.suggestedBid.bid:null;
+			var target=null;
+			if(mode=='fixed'){
+				if(isNaN(num)){ target=null; }
+				else{ target=num; }
+			}else if(mode=='suggested'){
+				target=sug; // 无建议竞价则 null -> 跳过
+			}else{
+				var c=(cur==null||cur==='')?NaN:Number(cur);
+				if(isNaN(c)){ target=null; }
+				else if(mode=='inc'){ target=c+num; }
+				else if(mode=='dec'){ target=c-num; }
+				else if(mode=='incpct'){ target=c*(1+num/100); }
+				else if(mode=='decpct'){ target=c*(1-num/100); }
+			}
+			if(target==null||isNaN(target)||!isFinite(target)){
+				skipped.push(row.keywordText||id);
+				return;
+			}
+			target=Math.round(target*100)/100; // 保留2位
+			if(target<0.01) target=0.01;        // 亚马逊最低竞价
+			bidMap[id]=target;
+		});
+		var keys=Object.keys(bidMap);
+		if(keys.length<=0){
+			ElMessage.error("没有可调整的竞价（当前竞价/建议竞价缺失或输入无效），未做修改");
+			return;
+		}
+		var parmadata={ids:[],exts:[]};
+		var profileid="";
+		rows.forEach(function(item){
+			if(bidMap[item.id]==null) return; // 只提交可调整的行
+			if(item.ext){ parmadata.exts.push(item.ext); }
+			else{ parmadata.ids.push(item.id); }
+			profileid=item.profileid;
+		});
+		state.selectionloding=true;
+		var done=function(){
+			state.selectionloding=false;
+			state.batch.input=false;
+			var msg="已批量调整 "+keys.length+" 行竞价";
+			if(skipped.length>0) msg+="，跳过 "+skipped.length+" 行（缺当前竞价/建议竞价）";
+			ElMessage.success(msg);
+			if(callback) callback();
+		};
+		//bidMap 以 keywordid 为键，submitUpdate 提交前逐行覆盖 bid
+		submitUpdate(state,profileid,'bid',parmadata,{bid:null},done,bidMap);
+	}
+
 	//更新动作
-	export async function submitUpdate(state,profileid,ftype,paramdata,modifydata,callback){
+	export async function submitUpdate(state,profileid,ftype,paramdata,modifydata,callback,bidMap){
 			//单独行更新 先去拿最新的数据
 			var param=[];
 			if(paramdata.exts&&paramdata.exts.length>0){
@@ -224,7 +285,12 @@ export function handleSubmitUpdate(state,ftype,row){
 						 item.state=modifydata.state;
 					}
 					if(ftype=="bid"){
-						 item.bid=modifydata.bid;
+						 //批量按行调整：bidMap 以 keywordid 为键。命中取该行目标竞价；未命中保留原值不写 null；无 bidMap 走旧逻辑
+						 if(bidMap){
+							  if(bidMap[item.keywordid]!=null) item.bid=bidMap[item.keywordid];
+						 }else{
+							  item.bid=modifydata.bid;
+						 }
 					}
 				})
 				update(state,param,()=>{
