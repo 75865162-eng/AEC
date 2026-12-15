@@ -93,15 +93,12 @@
         <el-table-column label="图片" width="64" align="center">
           <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
         </el-table-column>
-        <el-table-column label="对象" width="170" show-overflow-tooltip>
+        <el-table-column label="ASIN" width="170" show-overflow-tooltip>
           <template #default="{row}">
             <span>{{ formatSiteLabel(row) }} · </span>
-            <el-button v-if="locatableSku(row)" link type="primary" class="dq-sku-link" @click.stop="locateSku(row)">{{ row.objectId }}</el-button>
-            <span v-else>{{ row.objectId||'-' }}</span>
+            <el-button v-if="locatableSku(row)" link type="primary" class="dq-sku-link" @click.stop="locateSku(row)">{{ displayAsin(row) }}</el-button>
+            <span v-else>{{ displayAsin(row) }}</span>
           </template>
-        </el-table-column>
-        <el-table-column prop="asin" label="ASIN" width="150" show-overflow-tooltip>
-          <template #default="{row}">{{row.asin||'-'}}</template>
         </el-table-column>
         <el-table-column prop="currentValue" label="当前值" width="120" show-overflow-tooltip/>
         <el-table-column prop="affectedCount" label="影响数" width="90" sortable/>
@@ -267,7 +264,7 @@
     :before-close="onRepairClose">
     <template v-if="repairCurrent">
       <div class="ev-meta">
-        <p><b>规则：</b>{{repairCurrent.ruleCode}}　<b>级别：</b>{{repairCurrent.severity}}　<b>对象：</b>{{ formatSiteLabel(repairCurrent) }} · {{repairCurrent.objectId||'-'}}</p>
+        <p><b>规则：</b>{{repairCurrent.ruleCode}}　<b>级别：</b>{{repairCurrent.severity}}　<b>ASIN：</b>{{ displayAsin(repairCurrent) }}</p>
         <p><b>当前值：</b>{{repairCurrent.currentValue||'缺失'}}　<b>期望：</b>{{repairCurrent.expectedValue||'-'}}</p>
         <p><b>进度：</b>{{repairIndex+1}} / {{repairLoopList.length}}　<span style="color:#909399">操作人：{{repairOperator||'未填写'}}</span></p>
       </div>
@@ -458,20 +455,24 @@ export default {
       this.evidenceVisible = true;
       dqApi.evidence(row.issueKey || row.issue_key).then(r => { this.evRows = r.data || []; }).catch(()=>{});
     },
-    // ===== 问题数据定位：点击对象 SKU 跳商品分析页按 SKU 定位 =====
-    // 仅文本 SKU 可定位；纯数字内部 ID 非 SKU，不提供跳转到商品页（避免跳过去查无结果）。
+    // ===== 展示统一为 ASIN：不展示 SKU/FNSKU（X00），无对应 ASIN 则留空提示缺失 =====
+    displayAsin(row) {
+      if (!row) return '-';
+      const asin = String(row.asin || '').trim();
+      return asin || '-';
+    },
+    // ===== 问题数据定位：点击 ASIN 跳商品分析页按 ASIN 定位 =====
+    // 仅真实 ASIN 可定位（B0 开头）；无 ASIN（如缺映射的历史问题）不跳转，避免跳过去查无结果。
     locatableSku(row) {
-      const sku = (row && (row.objectId || row.sku));
-      if (!sku) return false;
-      const s = String(sku).trim();
-      return s.length > 0 && !/^\d+$/.test(s);
+      const asin = String((row && row.asin) || '').trim();
+      return /^B0/i.test(asin);
     },
     locateSku(row) {
       if (!this.locatableSku(row)) return;
-      const sku = String(row.objectId || row.sku).trim();
+      const asin = String(row.asin).trim();
       this.$router.push({
         path: '/amazon/listing/analysis',
-        query: { title: '商品分析', path: '/amazon/listing/analysis', sku }
+        query: { title: '商品分析', path: '/amazon/listing/analysis', ftype: 'asin', sku: asin }
       });
     },
     openRepair(row) {

@@ -122,8 +122,8 @@
 								 							 <el-table-column  prop="sku" label="本地产品SKU"  width="110"></el-table-column>
 								 							 <el-table-column  prop="sellersku" label="平台商品SKU"  width="110">
 								 								 <template #default="scope">
-								 								     <div class='name'>{{scope.row.sellersku}}</div>
-								 								     <div class='font-extraSmall'>{{scope.row.fnsku}}</div>
+																     <div class='name'>{{scope.row.sellersku}}</div>
+																     <div class='font-extraSmall' v-if="scope.row.asin">ASIN:{{scope.row.asin}}</div>
 								 								 </template>
 								 							 </el-table-column>
 								 							 <el-table-column prop="amount" label="发货数量" width="80"/>

@@ -16,12 +16,9 @@
 					 <div class='sku'>{{scope.row.skuinfo.sku}}</div>
 				  </template>
 			  </el-table-column>
-			  <el-table-column label="ASIN / FNSKU" >
+			  <el-table-column label="ASIN" >
 				  <template #default="scope">
-					 {{scope.row.skuinfo.asin}}
-					 <div class="font-extraSmall">
-						 {{scope.row.skuinfo.fnsku}}
-					 </div>
+					 {{scope.row.skuinfo.asin||'-'}}
 				  </template>
 			  </el-table-column>
 			  <el-table-column label="数量" >

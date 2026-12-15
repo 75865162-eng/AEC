@@ -23,6 +23,7 @@ public class ProductPriceVo {
 	Date opttime;
 	Date successdate;
 	String fnsku;
+	String asin;
 	String ftype;
 	String saleprice;
 	

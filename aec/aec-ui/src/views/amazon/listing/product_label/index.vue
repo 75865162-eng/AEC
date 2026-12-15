@@ -73,7 +73,7 @@
 						   <div >
 							   <div v-if="scope.row.name">{{scope.row.name}}</div>
 							   <div  v-else >{{scope.row.pname}}</div>
-							   <p class="sku"><span class="font-extraSmall">FNSKU:</span>{{scope.row.fnsku}} 
+							   <p class="sku"><span class="font-extraSmall">ASIN:</span>{{scope.row.asin||'-'}} 
 							   </p>
 						   </div>
 					</div>

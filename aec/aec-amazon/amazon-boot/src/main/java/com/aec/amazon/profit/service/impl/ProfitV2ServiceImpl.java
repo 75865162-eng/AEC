@@ -275,6 +275,29 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
         } catch (Exception e) {
             log.warn("[profit-v2] 加载 ASIN 型本地成本映射失败，跳过该兜底: {}", e.toString());
         }
+
+        // FNSKU 型 SKU：结算源表部分行的 sku 存的是 FNSKU（X00 开头），主档 t_product_info.fnsku=FNSKU，
+        // 其真实 sku/asin 才是本地产品锚点。链路：fnsku → t_product_info.asin → t_erp_material(price)。
+        // 只用有效 asin 关联，不依赖主档里可能被 amzn.gr 污染的 sku 字段；putIfAbsent 保证既有链路优先。
+        try {
+            String fnskuSql = "SELECT pi.fnsku AS fnsku_key, MIN(m.price) AS cost "
+                    + "FROM db_amazon.t_product_info pi "
+                    + "JOIN db_erp.t_erp_material m ON m.sku = pi.asin AND m.isDelete = 0 "
+                    + "WHERE pi.fnsku IS NOT NULL AND pi.fnsku <> '' "
+                    + "AND pi.asin IS NOT NULL AND pi.asin <> '' AND pi.asin <> 'Non-ASIN' "
+                    + "AND m.price IS NOT NULL AND m.price > 0 "
+                    + "GROUP BY pi.fnsku";
+            for (Map<String, Object> row : jdbcTemplate.queryForList(fnskuSql)) {
+                Object fnsku = row.get("fnsku_key");
+                Object cost = row.get("cost");
+                if (fnsku == null || cost == null) continue;
+                BigDecimal c = (cost instanceof BigDecimal)
+                        ? (BigDecimal) cost : new BigDecimal(String.valueOf(cost));
+                if (c.signum() > 0) out.putIfAbsent(String.valueOf(fnsku), c);
+            }
+        } catch (Exception e) {
+            log.warn("[profit-v2] 加载 FNSKU 型本地成本映射失败，跳过该兜底: {}", e.toString());
+        }
         return out;
     }
 

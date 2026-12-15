@@ -94,7 +94,7 @@
 							 <el-table-column label="平台商品SKU" prop="psku" width="150">
 								 <template #default="scope">
 								     <div class='name'>{{scope.row.psku}}</div>
-									     <div class='font-extraSmall'>FNSKU:{{scope.row.fnsku}}</div>
+									     <div class='font-extraSmall'>ASIN:{{scope.row.asin||'-'}}</div>
 								 </template>
 							 </el-table-column> 
 							 <el-table-column label="可用库存" prop="fulfillable" width="110"/>
@@ -218,9 +218,11 @@
 				if(res.data){
 					item.psku=res.data[0].sku;
 					item.fnsku=res.data[0].fnsku;
+					item.asin=res.data[0].asin;
 				}else{
 					item.psku="-";
 					item.fnsku="-";
+					item.asin="";
 				}
 			})
 		})

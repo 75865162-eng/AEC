@@ -87,7 +87,7 @@
   
   <select id="priceQueue" resultType="com.aec.amazon.product.pojo.vo.ProductPriceVo"  parameterType="com.aec.amazon.product.pojo.dto.ProductPriceDTO">
      SELECT g.name gname,m.name mname,i.name pname,i.sku,ifnull(p.location,p.url) image, o.standardprice,o.feed_submission_id feedid,f.feed_processing_status status,
-		s.name statusText,u.name operator,o.opttime,q.process_date successdate,i.fnsku,o.oldstandardprice oldstandardprice,o.ftype,o.saleprice
+		s.name statusText,u.name operator,o.opttime,q.process_date successdate,i.fnsku,i.asin asin,o.oldstandardprice oldstandardprice,o.ftype,o.saleprice
 		FROM t_amz_pdt_price_opt o
 		left join t_amz_submitfeed_queue  q ON q.id=o.feed_submission_id
 		LEFT JOIN t_product_info i ON  i.id=o.pid

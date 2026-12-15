@@ -123,6 +123,7 @@
 	const groupid = router.currentRoute.value.query.groupid;
 	const marketplaceid = router.currentRoute.value.query.marketplaceid;
 	const sku = router.currentRoute.value.query.sku;
+	const ftypeQuery = router.currentRoute.value.query.ftype;
 	let rankData=reactive([
 		{name:'销量',value:'sumweek'},
 		{name:'点击率',value:'advctr'},
@@ -137,6 +138,8 @@
 	onMounted(()=>{
 	    if(sku){
 			state.queryParams.search=sku;
+			// 支持从问题工作台按 ASIN 定位；未指定则沿用默认 SKU 匹配
+			if(ftypeQuery){ state.queryParams.ftype=ftypeQuery; }
 			groupRef.value.init(groupid,marketplaceid);
 		}else{
 			groupRef.value.init(null,null);

@@ -140,8 +140,8 @@
 			    <div class="font-extraSmall" v-if="scope.row.msku">
 					平台SKU: {{scope.row.msku}}
 				</div>
-			    <div class="font-extraSmall" v-if="scope.row.fnsku">
-					FNSKU: {{scope.row.fnsku}}
+			    <div class="font-extraSmall" v-if="scope.row.asin">
+					ASIN: {{scope.row.asin}}
 				</div>
 			</template>
 		</el-table-column>

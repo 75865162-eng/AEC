@@ -12,10 +12,10 @@
 			   <el-image :src="scope.row.image"   width="40" height="40"  ></el-image>
 			 </template>
 		 </el-table-column>
-		 <el-table-column v-if="!isDailog" label="SKU/Fnsku" prop="sku" sortable="custom">
+		 <el-table-column v-if="!isDailog" label="SKU/ASIN" prop="sku" sortable="custom">
 		 			 <template #default="scope">
 		 			 <div>{{scope.row.sku}}</div>
-					 <div>fnsku:{{scope.row.fnsku}}</div>
+					 <div>ASIN:{{scope.row.asin||'-'}}</div>
 		 			 </template>
 		 </el-table-column>
 		 <el-table-column v-if="!isDailog" label="店铺" prop="gname"/>
