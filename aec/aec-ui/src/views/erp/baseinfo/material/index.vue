@@ -1,5 +1,5 @@
 <template>
-	<div class="main-sty">
+	<div class="main-sty lp-compact-table">
 	<!--  头部搜索区域 -->
 	<div class="con-header" >
 	     <Header @getdata="loadData" ref="headerRef"  type="product"/>
@@ -412,6 +412,19 @@ function selectChange(selection) {
 
 </script>
 <style >
+	/* 本地产品列表行紧凑化：仅作用于本页表格，去掉单元格上下留白、压缩行内行高 */
+	.lp-compact-table .el-table th.el-table__cell,
+	.lp-compact-table .el-table td.el-table__cell{
+		padding-top:2px !important;
+		padding-bottom:2px !important;
+	}
+	.lp-compact-table .el-table .cell{
+		line-height:18px !important;
+	}
+	.lp-compact-table .el-table td.el-table__cell .name,
+	.lp-compact-table .el-table td.el-table__cell .sku{
+		line-height:18px !important;
+	}
 	.el-dropdown-link .i-icon svg{vertical-align:text-top;}
 	.tag-mr{margin-right:4px;margin-bottom:4px;display:inline-block}
 	.sku .i-icon-copy{cursor:pointer;opacity: 0;}
