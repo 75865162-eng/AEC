@@ -93,7 +93,7 @@
         <el-table-column prop="domainCode" label="模块" width="100"/>
         <el-table-column prop="issueType" label="类型" width="140"/>
         <el-table-column label="图片" width="64" align="center">
-          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
+          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['asin','objectId','sku']" /></template>
         </el-table-column>
         <el-table-column label="ASIN" width="170" show-overflow-tooltip>
           <template #default="{row}">
@@ -122,7 +122,7 @@
         title="展示每条问题的 current/expected/来源/是否落库；依据来自证据明细，可追溯到原始业务记录。"/>
       <el-table :data="issues.slice(0,100)" size="small" border max-height="560">
         <el-table-column label="图片" width="64" align="center">
-          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
+          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['asin','objectId','sku']" /></template>
         </el-table-column>
         <el-table-column prop="issueTitle" label="问题" min-width="200" show-overflow-tooltip>
           <template #default="{row}">{{ displayIssueTitle(row) }}</template>
@@ -203,7 +203,7 @@
       </div>
       <el-table :data="issues.filter(r=>r.issueStatus!=='RESOLVED')" size="small" border max-height="560">
         <el-table-column label="图片" width="64" align="center">
-          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
+          <template #default="{row}"><SkuThumb :row="row" :sku-fields="['asin','objectId','sku']" /></template>
         </el-table-column>
         <el-table-column prop="severity" label="级别" width="70" :formatter="sevFmt"/>
         <el-table-column prop="issueTitle" label="问题" min-width="220" show-overflow-tooltip>
@@ -256,7 +256,7 @@
     <el-divider content-position="left">原始受影响记录</el-divider>
     <el-table :data="evRows" size="small" border>
       <el-table-column label="图片" width="64" align="center">
-        <template #default="{row}"><SkuThumb :row="row" :sku-fields="['ref_object_id','sku','objectId']" /></template>
+        <template #default="{row}"><SkuThumb :row="row" :sku-fields="['asin','ref_object_id','sku','objectId']" /></template>
       </el-table-column>
       <el-table-column prop="ref_object_id" label="对象" width="150"/>
       <el-table-column prop="raw_source" label="来源" width="180" show-overflow-tooltip/>

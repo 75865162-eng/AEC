@@ -25,11 +25,25 @@
             ) u GROUP BY key_sku
         ) pi ON pi.key_sku = i.object_id AND (i.asin IS NULL OR i.asin = '')
     </sql>
+    <!-- 成本补齐：PROFIT_COST_MISSING 检测时成本缺失故 current_value=NULL；补录成本后走状态接口关闭，
+         不回写 issue。查询时按补齐后的 ASIN 从利润表 t_profit_result_v2 取真实 purchase_cost 展示，
+         不写库、不臆造；主档/利润表变化自动同步。仅对 current_value 为空的成本类 issue 生效。 -->
+    <sql id="costJoin">
+        LEFT JOIN (
+            SELECT asin, MAX(purchase_cost) AS purchase_cost
+            FROM db_amazon.t_profit_result_v2
+            WHERE purchase_cost IS NOT NULL AND asin IS NOT NULL AND asin &lt;&gt; ''
+            GROUP BY asin
+        ) pc ON pc.asin = COALESCE(NULLIF(i.asin,''),pi.asin,CASE WHEN i.object_id LIKE 'B0%' THEN i.object_id END)
+    </sql>
     <sql id="colsJoined">
         i.id,i.issue_key,i.rule_code,i.rule_version,i.tenant_id,i.seller_account_id,i.marketplace,
         i.domain_code,i.object_type,i.object_id,COALESCE(NULLIF(i.asin,''),pi.asin,CASE WHEN i.object_id LIKE 'B0%' THEN i.object_id END) AS asin,
         i.field_code,i.issue_type,i.severity,i.issue_status,
-        i.issue_title,i.issue_description,i.current_value,i.expected_value,i.affected_count,i.affected_amount,i.currency,
+        i.issue_title,i.issue_description,
+        CASE WHEN (i.current_value IS NULL OR i.current_value = '') AND i.rule_code = 'PROFIT_COST_MISSING'
+             THEN pc.purchase_cost ELSE i.current_value END AS current_value,
+        i.expected_value,i.affected_count,i.affected_amount,i.currency,
         i.first_detected_at,i.last_detected_at,i.last_verified_at,i.recurrence_count,i.assigned_user_id,i.repair_route,
         i.created_at,i.updated_at
     </sql>
@@ -37,6 +51,7 @@
     <select id="queryIssues" resultType="com.aec.amazon.dq.pojo.entity.DqIssue">
         SELECT <include refid="colsJoined"/> FROM db_amazon.t_dq_issue i
         <include refid="asinJoin"/>
+        <include refid="costJoin"/>
         <where>
             <if test="q.sellerAccountId != null and q.sellerAccountId != ''">AND i.seller_account_id = #{q.sellerAccountId}</if>
             <if test="q.marketplace != null and q.marketplace != ''">AND i.marketplace = #{q.marketplace}</if>

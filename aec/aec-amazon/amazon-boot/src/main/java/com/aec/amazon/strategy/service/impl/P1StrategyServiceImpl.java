@@ -100,9 +100,17 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         try {
             for (Map<String, Object> row : baseMapper.selectProductImages(skus)) {
                 String sku = row.get("sku") == null ? "" : String.valueOf(row.get("sku"));
+                String fnsku = row.get("fnsku") == null ? "" : String.valueOf(row.get("fnsku"));
+                String asin = row.get("asin") == null ? "" : String.valueOf(row.get("asin"));
                 String mkt = row.get("marketplaceid") == null ? "" : String.valueOf(row.get("marketplaceid"));
                 Object img = row.get("image");
-                if (img != null) out.put(sku + "|" + mkt, String.valueOf(img));
+                if (img == null) continue;
+                String v = String.valueOf(img);
+                // 同一行的 sku/fnsku/asin 指向同一商品图片；三者都建键，
+                // 这样前端按 FNSKU(X00) 或 ASIN(B0) 取图都能命中，不再只认平台 SKU。
+                if (!sku.isEmpty()) out.put(sku + "|" + mkt, v);
+                if (!fnsku.isEmpty()) out.put(fnsku + "|" + mkt, v);
+                if (!asin.isEmpty()) out.put(asin + "|" + mkt, v);
             }
         } catch (Exception e) {
             log.warn("补商品图片失败（不影响主数据）: " + e.getMessage());

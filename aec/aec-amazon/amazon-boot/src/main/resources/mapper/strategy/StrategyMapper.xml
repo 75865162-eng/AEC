@@ -227,16 +227,23 @@
 	</insert>
 
 	<!-- 展示字段补齐：按 sku+marketplaceid 取商品主档图片（JOIN t_picture 取 location/url，Service 层转可访问URL）；与P1数据key一致，不参与计算/落库 -->
+	<!-- 商品图片批量查询：入参 skus 可能是平台SKU / FNSKU(X00) / ASIN(B0) / 本地SKU 中的任一种。
+	     产品主档 t_product_info 里这三者是同一行的不同列，指向同一商品图片，故三列任一命中即可。
+	     返回 sku/fnsku/asin 三列，Java 层据此把 image 关联回请求中的那个 key，避免前端用 FNSKU 取图时取不到。 -->
 	<select id="selectProductImages" resultType="java.util.HashMap">
-		SELECT i.sku, i.marketplaceid, MIN(IFNULL(p.location, p.url)) AS image
+		SELECT i.sku, i.fnsku, i.asin, i.marketplaceid, MIN(IFNULL(p.location, p.url)) AS image
 		FROM t_product_info i
 		LEFT JOIN t_picture p ON p.id = i.image
-		WHERE i.sku IS NOT NULL AND i.sku &lt;&gt; ''
-		  AND i.image IS NOT NULL AND i.image &gt; 0
+		WHERE i.image IS NOT NULL AND i.image &gt; 0
 		  AND (p.location IS NOT NULL OR p.url IS NOT NULL)
-		  AND i.sku IN
+		  AND (i.sku IN
 		  <foreach collection="skus" item="s" open="(" separator="," close=")">#{s}</foreach>
-		GROUP BY i.sku, i.marketplaceid
+		  OR i.fnsku IN
+		  <foreach collection="skus" item="s" open="(" separator="," close=")">#{s}</foreach>
+		  OR i.asin IN
+		  <foreach collection="skus" item="s" open="(" separator="," close=")">#{s}</foreach>
+		  )
+		GROUP BY i.sku, i.fnsku, i.asin, i.marketplaceid
 	</select>
 
 	<!-- 展示字段补齐：按 groupid 取店铺名（t_amazon_group.name，如 Aecob）；不参与计算/落库 -->
