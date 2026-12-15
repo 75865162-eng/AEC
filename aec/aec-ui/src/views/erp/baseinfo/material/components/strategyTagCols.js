@@ -27,9 +27,11 @@ function labelOf(code) {
 	return LABELS[code] || code;
 }
 
-// 构建索引：一次并行拉 5 维，按 asin 优先、sku 回退建键
+// 构建索引：一次并行拉 5 维，按 asin 优先、sku 回退建键。
+// 注意 request 拦截器按 config.url 去重会 cancel 同 URL 的并行请求，故每维带 ignoreRepeat 放行
+// （后端忽略该未知参数，无害；与 productImages 的写法一致）。
 async function buildIndex() {
-	const results = await Promise.allSettled(DIMS.map(d => p1StrategyApi.queryTags({ dimension: d, limit: 8000 })));
+	const results = await Promise.allSettled(DIMS.map(d => p1StrategyApi.queryTags({ dimension: d, limit: 8000, ignoreRepeat: true })));
 	const index = {};
 	results.forEach((r, i) => {
 		if (r.status !== 'fulfilled') return;
