@@ -197,7 +197,16 @@
 							</div>
 					  </template>
 				</el-table-column>
-				<el-table-column v-if="column.prop=='bid'" label="建议竞价" width="150">
+				<el-table-column v-if="column.prop=='bid'" label="建议竞价" width="170">
+					<template #header>
+						<span>建议竞价</span>
+						<el-tooltip content="重新加载本页建议竞价（只读，不修改竞价）" placement="top">
+							<el-button link type="primary" size="small" :loading="suggestRefreshing"
+								@click.stop="refreshSuggestBids" style="margin-left:4px;padding:2px;" title="刷新建议竞价">
+								<el-icon><Refresh /></el-icon>
+							</el-button>
+						</el-tooltip>
+					</template>
 					<template #default="scope">
 						<span v-if="scope.row.suggestLoading" class="font-extraSmall">建议竞价加载中...</span>
 						<div v-else-if="scope.row.suggestedBid && (scope.row.suggestedBid.bid!=null || scope.row.suggestedBid.rangeStart!=null)" class="font-extraSmall">
@@ -312,7 +321,7 @@
 <script setup>
 	import {ref,reactive,onMounted,watch,toRefs,computed} from 'vue';
 	import {ElMessage,ElDivider} from 'element-plus';
-	import {Search,ArrowDown,Menu,Edit,Histogram,WarningFilled,Close,Tools} from '@element-plus/icons-vue';
+	import {Search,ArrowDown,Menu,Edit,Histogram,WarningFilled,Close,Tools,Refresh} from '@element-plus/icons-vue';
 	import {Copy} from '@icon-park/vue-next';
 	import CopyText from"@/utils/copy_text.js";
 	import columnSet from '@/components/Table/column_set.vue';
@@ -322,7 +331,7 @@
 	import Category from '@/components/header/category.vue';
 	import AdChart from '@/views/amazon/advertisement/manager/components/common/ad_chart.vue';
 	import DataFilter from '@/views/amazon/advertisement/manager/components/common/data_filter.vue';
-	import {handleSubmitUpdate,loadList,handleUpdate,handleExpandChange,loadSuggestedkeywords,importKeywordsExcel,handleBatchBid} from '../javascript/keyword.js';
+	import {handleSubmitUpdate,loadList,handleUpdate,handleExpandChange,loadSuggestedkeywords,importKeywordsExcel,handleBatchBid,batchLoadSuggestedBids} from '../javascript/keyword.js';
 	import {showAdChart,handleAdvDaysData,changeTimes,showColumnSet} from '../javascript/common.js';
 	import {adgroupsuggestFormatter,} from '../javascript/formatter.js';
 	import {dateFormat,formatFloat,getValue,formatPercent} from '@/utils/index.js';
@@ -380,6 +389,7 @@
 		selectionloding:false,
 		bidVisible:false,
 		bidloading:false,
+		suggestRefreshing:false,
 	})
 	const{
 		tableData,
@@ -399,6 +409,7 @@
 		selectionloding,
 		bidVisible,
 		bidloading,
+		suggestRefreshing,
 	}=toRefs(state)
 	const emits = defineEmits(['selectRow','change','bindData']);
 	state.emits=emits;
@@ -413,6 +424,20 @@
 		state.bidVisible=true;
 		state.bidloading=true;
 		loadSuggestedkeywords(state.editRow,()=>{ state.bidloading=false; });
+	}
+	// 列头刷新：重新拉取本页建议竞价（只读，不改竞价）；复用批量加载函数，按结果提示。
+	function refreshSuggestBids(){
+		if(state.suggestRefreshing) return;
+		var rows=(state.tableData && state.tableData.records)||[];
+		if(!rows.length){ ElMessage.warning('当前页没有关键词'); return; }
+		state.suggestRefreshing=true;
+		batchLoadSuggestedBids(rows.slice(),(res)=>{
+			state.suggestRefreshing=false;
+			if(res && res.noData){ ElMessage.warning('当前页没有可加载建议竞价的 SP 关键词'); }
+			else if(res && res.matched>0){ ElMessage.success('建议竞价已加载 '+res.matched+' 条'); }
+			else if(res && res.throttled){ ElMessage.warning('亚马逊接口限流(Too Many Requests)，请稍后再点刷新重试'); }
+			else{ ElMessage.info('本页关键词亚马逊暂无建议竞价'); }
+		});
 	}
 	function changedate(dates,val,type){
 			state.queryParams.fromDate=dates.start;

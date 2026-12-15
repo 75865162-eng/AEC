@@ -391,47 +391,72 @@ export function handleExpandChange(state,row,treeNode,resolve){
 // 列表异步补拉建议竞价（只读）：为当前页关键词行填充 suggestedBid。
 // 采用单次批量请求（Amazon /sp/targets/keywords/recommendations 支持 targets 数组），
 // 响应按 keyword 匹配回填；失败/无值保持空，绝不补零。不写 Amazon、不改竞价。
-export function batchLoadSuggestedBids(records){
-	 if(!records || !records.length) return;
+// onDone(result) 可选回调：result={matched:命中数, throttled:是否限流, ok:是否成功}，供手动刷新按钮提示。
+export function batchLoadSuggestedBids(records,onDone){
+	 const finish=(result)=>{ if(typeof onDone==='function'){ try{onDone(result||{matched:0,throttled:false,ok:false});}catch(e){} } };
+	 if(!records || !records.length){ finish({matched:0,throttled:false,ok:false,noData:true}); return; }
 	 // 列表行字段来自 getKeywordList：含 keywordText/campaignId/adGroupId/profileid，无 keywordId（仅有 id）
+	 // 一次只处理同一广告组的一批行： Amazon 建议竞价接口按 adGroupId 维度，混组会被拒绝。
 	 var spRows=records.filter(row=>row && row.keywordText && String(row.campaignType||'').toLowerCase()=='sp');
-	 if(!spRows.length) return;
-	 spRows.forEach(row=>{ row.suggestLoading=true; });
-	 var profileid=spRows[0].profileid;
-	 var campaignId=spRows[0].campaignId;
-	 var adGroupId=spRows[0].adGroupId;
-	 var targets=spRows.map(row=>({keyword:row.keywordText,matchType:(row.matchType||'').toUpperCase(),userselectedKeyword:true}));
-	 var param={recommendationType:'KEYWORDS_FOR_ADGROUP',campaignId:campaignId,adGroupId:adGroupId,locale:'zh_CN',targets:targets,maxRecommendations:0};
-	 advKeywordsApi.getSuggestedkeywords(profileid,'sp',param).then((res)=>{
-		 try{
-			 var data=(res && res.data)?(typeof res.data==='string'?JSON.parse(res.data):res.data):{};
-			 var list=(data && data.keywordTargetList)||[];
-			 // 按 keyword 建索引（同词不同匹配类型取首条有 bid 的）
-			 var byKw={};
-			 list.forEach(item=>{
-				 if(!item || !item.keyword) return;
-				 var bid=null,rs=null,re=null;
-				 (item.bidInfo||[]).forEach(info=>{
-					 if(info.bid!=null && bid==null) bid=parseFloat(info.bid)/100.0;
-					 if(info.suggestedBid){
-						 if(info.suggestedBid.rangeStart!=null && rs==null) rs=parseFloat(info.suggestedBid.rangeStart)/100.0;
-						 if(info.suggestedBid.rangeEnd!=null && re==null) re=parseFloat(info.suggestedBid.rangeEnd)/100.0;
-					 }
-				 });
-				 byKw[item.keyword]={bid:bid,rangeStart:rs,rangeEnd:re};
+	 if(!spRows.length){ finish({matched:0,throttled:false,ok:false,noData:true}); return; }
+	 var groups={};
+	 spRows.forEach(row=>{ var key=(row.profileid||'')+'|'+(row.campaignId||'')+'|'+(row.adGroupId||''); (groups[key]=groups[key]||[]).push(row); });
+	 var keys=Object.keys(groups);
+	 var totalMatched=0,anyThrottled=false,anyOk=false,finished=0;
+	 // 逐组串行请求，组间间隔 350ms，降低 Amazon 限流概率
+	 keys.forEach((key,gi)=>{
+		 setTimeout(()=>{
+			 var rows=groups[key];
+			 rows.forEach(row=>{ row.suggestLoading=true; });
+			 var profileid=rows[0].profileid;
+			 var campaignId=rows[0].campaignId;
+			 var adGroupId=rows[0].adGroupId;
+			 var targets=rows.map(row=>({keyword:row.keywordText,matchType:(row.matchType||'').toUpperCase(),userselectedKeyword:true}));
+			 var param={recommendationType:'KEYWORDS_FOR_ADGROUP',campaignId:campaignId,adGroupId:adGroupId,locale:'zh_CN',targets:targets,maxRecommendations:0};
+			 var doneOne=(res)=>{
+				 try{
+					 // 后端包裹：code!=200 时 data 可能为 {message:'Too Many Requests'}
+					 var bizCode=(res && res.code!=null)?res.code:200;
+					 var raw=res && res.data;
+					 var data=(raw)?(typeof raw==='string'?JSON.parse(raw):raw):{};
+					 var throttled=(bizCode!=200)||/too many requests|throttl/i.test(JSON.stringify(data||{}));
+					 var list=(!throttled && data && data.keywordTargetList)||[];
+					 var byKw={};
+					 list.forEach(item=>{
+						 if(!item || !item.keyword) return;
+						 var bid=null,rs=null,re=null;
+						 (item.bidInfo||[]).forEach(info=>{
+							 if(info.bid!=null && bid==null) bid=parseFloat(info.bid)/100.0;
+							 if(info.suggestedBid){
+								 if(info.suggestedBid.rangeStart!=null && rs==null) rs=parseFloat(info.suggestedBid.rangeStart)/100.0;
+								 if(info.suggestedBid.rangeEnd!=null && re==null) re=parseFloat(info.suggestedBid.rangeEnd)/100.0;
+							 }
+						 });
+						 byKw[item.keyword]={bid:bid,rangeStart:rs,rangeEnd:re};
+					 });
+					 rows.forEach(row=>{
+						 row.suggestLoading=false;
+						 var hit=byKw[row.keywordText];
+						 if(hit && (hit.bid!=null || hit.rangeStart!=null)){
+							 row.suggestedBid={bid:hit.bid,rangeStart:hit.rangeStart,rangeEnd:hit.rangeEnd};
+							 totalMatched++;
+						 }else{
+							 row.suggestedBid=null;
+							 row.suggestText=throttled?'建议竞价请求被限流，请稍后重试':'暂无建议竞价';
+						 }
+					 });
+					 if(throttled) anyThrottled=true; else anyOk=true;
+				 }catch(e){ rows.forEach(row=>{ row.suggestLoading=false; row.suggestedBid=null; }); }
+				 finished++;
+				 if(finished>=keys.length) finish({matched:totalMatched,throttled:anyThrottled,ok:anyOk});
+			 };
+			 advKeywordsApi.getSuggestedkeywords(profileid,'sp',param).then(doneOne).catch(()=>{
+				 rows.forEach(row=>{ row.suggestLoading=false; row.suggestedBid=null; row.suggestText='建议竞价加载失败，请点列头刷新重试'; });
+				 finished++;
+				 if(finished>=keys.length) finish({matched:totalMatched,throttled:anyThrottled,ok:anyOk});
 			 });
-			 spRows.forEach(row=>{
-				 row.suggestLoading=false;
-				 var hit=byKw[row.keywordText];
-				 if(hit && (hit.bid!=null || hit.rangeStart!=null)){
-					 row.suggestedBid={bid:hit.bid,rangeStart:hit.rangeStart,rangeEnd:hit.rangeEnd};
-				 }else{
-					 row.suggestedBid=null;
-					 row.suggestText='暂无建议竞价';
-				 }
-			 });
-		 }catch(e){ spRows.forEach(row=>{ row.suggestLoading=false; row.suggestedBid=null; }); }
-	 }).catch(()=>{ spRows.forEach(row=>{ row.suggestLoading=false; row.suggestedBid=null; }); });
+		 },gi*350);
+	 });
 }
 
 // Excel 批量导入关键词（P1-2）：组装 FormData 调后端，成功后刷新列表
