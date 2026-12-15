@@ -3,12 +3,12 @@
 		<div class="ptp-head">
 			<span class="ptp-title">经营标签 · SKU {{ sku }}</span>
 			<el-select v-if="sites.length > 1" v-model="activeSiteIdx" size="small" style="width:210px" @change="onSiteChange">
-				<el-option v-for="(s, i) in sites" :key="i" :label="siteLabel(s)" :value="i" />
+				<el-option v-for="(s, i) in sites" :key="i" :label="siteLabel(s) + (s.sku !== sku ? ' · ' + s.sku : '')" :value="i" />
 			</el-select>
-			<span v-else class="ptp-site-single">{{ sites.length === 1 ? siteLabel(sites[0]) : '无在售站点' }}</span>
+			<span v-else class="ptp-site-single">{{ sites.length === 1 ? (siteLabel(sites[0]) + (sites[0].sku !== sku ? ' · ' + sites[0].sku : '')) : '无在售站点' }}</span>
 			<span v-if="currentSite && currentSite.asin" class="ptp-asin">ASIN {{ currentSite.asin }}</span>
 		</div>
-		<div class="ptp-tip">选择标签后即落库并锁定（人工），系统重算不再覆盖；标签按 SKU + 站点 + ASIN 存储，商品策略中心可直接读取。所有写入只落本系统标签表，不写亚马逊。</div>
+		<div class="ptp-tip">选择标签后即落库并锁定（人工），系统重算不再覆盖；标签按子SKU + 站点存储并归属 ASIN {{ sku }}，商品策略中心可直接读取。所有写入只落本系统标签表，不写亚马逊。</div>
 
 		<div class="ptp-dims">
 			<div v-for="d in dims" :key="d.k" class="ptp-dim-row">
@@ -124,7 +124,7 @@ const tagMap = reactive({});
 const profiles = ref([]);
 const weightRows = ref([]);
 const currentSite = computed(() => sites.value[activeSiteIdx.value] || null);
-const currentKey = computed(() => props.sku + '|' + ((currentSite.value && currentSite.value.marketplaceid) || props.marketplaceid || ''));
+const currentKey = computed(() => ((currentSite.value && currentSite.value.sku) || props.sku) + '|' + ((currentSite.value && currentSite.value.marketplaceid) || props.marketplaceid || ''));
 const rowTag = computed(() => tagMap[currentKey.value] || {});
 
 function siteLabel(row) {
@@ -137,7 +137,8 @@ function siteLabel(row) {
 function isManual(k) { return rowTag.value['src_' + k] === 'MANUAL'; }
 
 const weightHint = computed(() => {
-	const w = weightRows.value.find(x => x.sku === props.sku);
+	const siteSku = (currentSite.value && currentSite.value.sku) || props.sku;
+	const w = weightRows.value.find(x => x.sku === siteSku) || weightRows.value.find(x => x.asin === props.sku);
 	if (!w) return '';
 	const months = [];
 	for (let i = 1; i <= 12; i++) {
@@ -150,22 +151,31 @@ const weightHint = computed(() => {
 	return (peakMonths.length ? '旺季 ' + peakMonths.join(',') + '月' : '无>=70旺季月') + ' · 峰值' + peak.m + '月/' + peak.v;
 });
 
+// 本地产品主档 SKU 即 ASIN；商品策略中心/health/标签表用的是子SKU(msku)，通过 asin 关联。
+// 故按 asin 桥接：拉全量后前端过滤 asin===props.sku，打标时用 health 行里的真实子SKU 落库，
+// 这样商品策略中心按 sku 能读到，且归因到该 ASIN（"匹配过去就是该 ASIN 的属性"）。
 function loadData() {
 	Promise.all([
-		p1StrategyApi.queryHealth({ sku: props.sku, limit: 100 }),
+		p1StrategyApi.queryHealth({ limit: 5000 }),
 		p1StrategyApi.queryTags({ limit: 10000 }),
-		p1StrategyApi.queryProfiles({ sku: props.sku, limit: 100 }),
+		p1StrategyApi.queryProfiles({ limit: 5000 }),
 		p1ForecastApi.queryWeights()
 	]).then(([hres, tres, pres, wres]) => {
-		const health = hres.data || [];
-		const tags = tres.data || [];
-		profiles.value = pres.data || [];
+		const asin = props.sku;
+		const healthAll = hres.data || [];
+		const tagsAll = tres.data || [];
+		// 该 ASIN 的站点行（每行含真实子SKU/站点）
+		let sitesRows = healthAll.filter(h => h.asin === asin);
+		// 兜底：health 无该 ASIN 时，若本地SKU恰好就是某子SKU则按 sku 取；否则单站点占位
+		if (!sitesRows.length) sitesRows = healthAll.filter(h => h.sku === asin);
+		profiles.value = (pres.data || []).filter(p => p.asin === asin || p.sku === asin);
 		weightRows.value = wres.data || [];
-		sites.value = health.length ? health : [{ sku: props.sku, asin: props.asin, marketplaceid: props.marketplaceid }];
-		// 仅保留本 SKU 的标签，按 sku|site 建索引
+		sites.value = sitesRows.length ? sitesRows : [{ sku: asin, asin: props.asin || asin, marketplaceid: props.marketplaceid }];
+		// 标签按 asin 过滤，key 用真实子SKU|站点，保证与展示/落库一致
 		for (const k of Object.keys(tagMap)) delete tagMap[k];
-		for (const t of tags) {
-			if (t.sku !== props.sku) continue;
+		const siteSkus = new Set(sitesRows.map(s => s.sku));
+		for (const t of tagsAll) {
+			if (t.asin !== asin && !siteSkus.has(t.sku)) continue;
 			const key = t.sku + '|' + (t.marketplaceid || '');
 			if (!tagMap[key]) tagMap[key] = {};
 			tagMap[key]['tag_' + t.dimension] = t.tagCode;
@@ -177,8 +187,10 @@ function loadData() {
 }
 
 function fillProfile() {
-	const mp = (currentSite.value && currentSite.value.marketplaceid) || props.marketplaceid;
-	const p = profiles.value.find(x => !mp || x.marketplaceid === mp) || profiles.value[0];
+	const site = currentSite.value || {};
+	const mp = site.marketplaceid || props.marketplaceid;
+	const p = profiles.value.find(x => x.sku === site.sku && (!mp || x.marketplaceid === mp))
+		|| profiles.value.find(x => !mp || x.marketplaceid === mp) || null;
 	profile.goal = p ? (p.goal || '') : '';
 	profile.owner = p ? (p.owner || '') : '';
 	profile.minProfit = p && p.minProfit != null ? String(p.minProfit) : '';
@@ -191,8 +203,8 @@ function setTag(k, code) {
 	if (!code) return;
 	const site = currentSite.value || {};
 	p1StrategyApi.saveTag({
-		sku: props.sku, asin: site.asin || props.asin || '', marketplaceid: site.marketplaceid || props.marketplaceid || '',
-		dimension: k, tagCode: code, reason: '人工在本地产品SKU打标'
+		sku: site.sku || props.sku, asin: site.asin || props.asin || props.sku, marketplaceid: site.marketplaceid || props.marketplaceid || '',
+		dimension: k, tagCode: code, reason: '本地产品SKU打标(按ASIN匹配)'
 	}).then(res => {
 		const d = res.data || {};
 		if (!d.ok) { ElMessage.error('保存失败：' + (d.reason || '未知错误')); return; }
@@ -208,13 +220,13 @@ const profile = reactive({ goal:'', owner:'', minProfit:'', deadline:'', notes:'
 function saveProfile() {
 	const site = currentSite.value || {};
 	p1StrategyApi.saveProfile({
-		sku: props.sku, asin: site.asin || props.asin || '', marketplaceid: site.marketplaceid || props.marketplaceid || '',
+		sku: site.sku || props.sku, asin: site.asin || props.asin || props.sku, marketplaceid: site.marketplaceid || props.marketplaceid || '',
 		goal: profile.goal || null, owner: profile.owner || null,
 		minProfit: profile.minProfit || null, deadline: profile.deadline || null, notes: profile.notes || null
 	}).then(res => {
 		const d = res.data || {};
 		if (d && d.ok === false) { ElMessage.error('保存失败：' + (d.reason || '未知错误')); return; }
-		ElMessage.success('经营目标已保存');
+		ElMessage.success('经营目标已保存；重算后 F 维标签将同步更新');
 	}).catch(e => ElMessage.error('保存失败：' + (e.message || '未知错误')));
 }
 
