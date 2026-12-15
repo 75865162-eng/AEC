@@ -87,7 +87,9 @@
       <el-table :data="issues" size="small" border v-loading="loading" max-height="560">
         <el-table-column prop="severity" label="级别" width="70" sortable :formatter="sevFmt"/>
         <el-table-column prop="issueStatus" label="状态" width="100"/>
-        <el-table-column prop="issueTitle" label="问题" min-width="220" show-overflow-tooltip/>
+        <el-table-column prop="issueTitle" label="问题" min-width="220" show-overflow-tooltip>
+          <template #default="{row}">{{ displayIssueTitle(row) }}</template>
+        </el-table-column>
         <el-table-column prop="domainCode" label="模块" width="100"/>
         <el-table-column prop="issueType" label="类型" width="140"/>
         <el-table-column label="图片" width="64" align="center">
@@ -122,7 +124,9 @@
         <el-table-column label="图片" width="64" align="center">
           <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
         </el-table-column>
-        <el-table-column prop="issueTitle" label="问题" min-width="200" show-overflow-tooltip/>
+        <el-table-column prop="issueTitle" label="问题" min-width="200" show-overflow-tooltip>
+          <template #default="{row}">{{ displayIssueTitle(row) }}</template>
+        </el-table-column>
         <el-table-column prop="fieldCode" label="字段" width="140"/>
         <el-table-column prop="currentValue" label="当前值" width="140" show-overflow-tooltip/>
         <el-table-column prop="expectedValue" label="期望值" width="140" show-overflow-tooltip/>
@@ -202,7 +206,9 @@
           <template #default="{row}"><SkuThumb :row="row" :sku-fields="['objectId','sku']" /></template>
         </el-table-column>
         <el-table-column prop="severity" label="级别" width="70" :formatter="sevFmt"/>
-        <el-table-column prop="issueTitle" label="问题" min-width="220" show-overflow-tooltip/>
+        <el-table-column prop="issueTitle" label="问题" min-width="220" show-overflow-tooltip>
+          <template #default="{row}">{{ displayIssueTitle(row) }}</template>
+        </el-table-column>
         <el-table-column prop="issueStatus" label="状态" width="100"/>
         <el-table-column label="补录" width="110">
           <template #default="{row}">
@@ -240,9 +246,9 @@
   </el-tabs>
 
   <!-- 证据抽屉 -->
-  <el-drawer v-model="evidenceVisible" :title="'检测依据 · '+(current&&current.issueTitle||'')" size="46%">
+  <el-drawer v-model="evidenceVisible" :title="'检测依据 · '+(current?displayIssueTitle(current):'')" size="46%">
     <div v-if="current" class="ev-meta">
-      <p><b>问题：</b>{{current.issueTitle}}</p>
+      <p><b>问题：</b>{{displayIssueTitle(current)}}</p>
       <p><b>描述：</b>{{current.issueDescription||'-'}}</p>
       <p><b>当前值：</b>{{current.currentValue||'-'}}　<b>期望值：</b>{{current.expectedValue||'-'}}</p>
       <p><b>来源规则：</b>{{current.ruleCode}} @ {{current.ruleVersion}}</p>
@@ -260,7 +266,7 @@
   </el-drawer>
 
   <!-- 补录抽屉：逐条补完缺失内容 -->
-  <el-drawer v-model="repairVisible" size="50%" :title="'补录缺失 · '+(repairCurrent&&repairCurrent.issueTitle||'')"
+  <el-drawer v-model="repairVisible" size="50%" :title="'补录缺失 · '+(repairCurrent?displayIssueTitle(repairCurrent):'')"
     :before-close="onRepairClose">
     <template v-if="repairCurrent">
       <div class="ev-meta">
@@ -460,6 +466,17 @@ export default {
       if (!row) return '-';
       const asin = String(row.asin || '').trim();
       return asin || '-';
+    },
+    // 问题标题里后端常拼入 FNSKU（如"… · X002C7STJT"），展示层统一替换为 ASIN，不裸展示 FNSKU。
+    displayIssueTitle(row) {
+      if (!row) return '';
+      let title = String(row.issueTitle || '');
+      const asin = String(row.asin || '').trim();
+      // 去掉标题末尾的 FNSKU/SKU 标识后缀（· 后的 X00… / B0… / 纯 SKU）
+      title = title.replace(/\s*[·•]\s*(X0[0-9A-Za-z]{6,}|B0[0-9A-Za-z]{6,})$/i, '');
+      // 用真实 ASIN 追加，保持"问题 · 标识"的可读结构
+      if (/^B0/i.test(asin)) title = title + ' · ' + asin;
+      return title;
     },
     // ===== 问题数据定位：点击 ASIN 跳商品分析页按 ASIN 定位 =====
     // 仅真实 ASIN 可定位（B0 开头）；无 ASIN（如缺映射的历史问题）不跳转，避免跳过去查无结果。
