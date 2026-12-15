@@ -68,11 +68,11 @@
           </el-card>
         </el-col>
         <el-col :span="12">
-          <el-card shadow="never" header="按业务域分布（点击下钻到问题工作台）">
+          <el-card shadow="never" header="按业务域分布（点击行下钻；问题数=历史累计，未闭环=当前待处理）">
             <el-table :data="overview.byDomain||[]" size="small" @row-click="drillDomain" style="cursor:pointer">
               <el-table-column prop="domain_code" label="业务域"/>
-              <el-table-column prop="cnt" label="问题数" sortable/>
-              <el-table-column prop="p0_cnt" label="P0" sortable/>
+              <el-table-column prop="cnt" label="问题数(累计)" sortable/>
+              <el-table-column prop="p0_cnt" label="P0(累计)" sortable/>
               <el-table-column prop="open_cnt" label="未闭环" sortable/>
             </el-table>
           </el-card>
@@ -480,7 +480,11 @@ export default {
       }).catch(e => { this.$message.error('扫描失败：'+(e.message||'未知错误')); }).finally(()=>{ this.scanning=false; });
     },
     drillDomain(row) {
+      // 从健康总览按业务域下钻：清空默认 OPEN 筛选，展示该域历史全量
+      // （PROFIT 域 146 条多为已闭环 RESOLVED，若沿用默认 OPEN 会查不到，看似"显示146点进去没数据"）。
       this.q.domainCode = row.domain_code;
+      this.q.issueStatus = '';
+      this.q.severity = '';
       this.activeTab = 'issues';
       dqApi.issues(this.buildQuery()).then(r => { this.issues = r.data || []; });
     },
