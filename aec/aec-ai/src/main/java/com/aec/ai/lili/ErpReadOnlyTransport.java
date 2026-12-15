@@ -88,6 +88,12 @@ public final class ErpReadOnlyTransport implements McpTransport {
         tools.add(tool("product_list",
             "读取 ERP 商品资料清单（SKU/ASIN/标题/站点）。需要 groupid；marketplaceid、search、current、size 可选。只读。",
             new String[]{"groupid"}, "marketplaceid", "search", "current", "size"));
+        tools.add(tool("product_local_list",
+            "读取本地产品主档清单（ERP material 主档，SKU 即 ASIN）。这是淡旺季生成的产品主数据源。search(名称/SKU)、current、size、sort、order 可选，mtype 默认 product。只读，不改动主档。",
+            new String[]{}, "search", "current", "size", "sort", "order", "mtype"));
+        tools.add(tool("product_local_detail",
+            "读取单个本地产品主档全字段（含 workbookDetail 工作簿/淡旺季镜像）。必填 id（本地产品ID，可由 product_local_list 的 id 获得）；也可传 sku 按 SKU 查。只读。",
+            new String[]{}, "id", "sku"));
         tools.add(tool("product_pageviews",
             "读取商品 7 日访问量与转化率（sessions/unitSessionPercentage）。需要 groupid、marketplaceid；search、日期可选。只读。",
             new String[]{"groupid", "marketplaceid"}, "search", "startDate", "endDate", "current", "size"));
@@ -185,6 +191,35 @@ public final class ErpReadOnlyTransport implements McpTransport {
                     body.put("current", clampInt(args.get("current"), 1, 1, 10000));
                     body.put("size", clampInt(args.get("size"), MAX_ROWS, 1, MAX_ROWS));
                     return post(sid, "/amazon/api/v1/report/product/productInfo/productList", body);
+                }
+                case "product_local_list": {
+                    // 读本地产品主档（ERP material），SKU 即 ASIN。调度账号登录态自带租户 companyid。
+                    // MAX_ROWS 放宽到 200，供 AI 批量读取产品；仍只读、只取 Result.data。
+                    ObjectNode body = mapper.createObjectNode();
+                    put(body, "mtype", args.getOrDefault("mtype", "product"));
+                    put(body, "search", args.get("search"));
+                    put(body, "sort", args.get("sort"));
+                    put(body, "order", args.get("order"));
+                    body.put("current", clampInt(args.get("current"), 1, 1, 10000));
+                    body.put("size", clampInt(args.get("size"), 200, 1, 500));
+                    return post(sid, "/erp/api/v1/material/list", body);
+                }
+                case "product_local_detail": {
+                    // 优先按 id 读详情端点；仅给 sku 时先用 list 按 SKU 精确检索拿 id。
+                    String id = args.get("id") == null ? null : String.valueOf(args.get("id"));
+                    String sku = args.get("sku") == null ? null : String.valueOf(args.get("sku"));
+                    if (id == null || id.isEmpty()) {
+                        if (sku == null || sku.isEmpty())
+                            throw new ToolNotDispatchedException("ERP_READ_FAILED");
+                        ObjectNode q = mapper.createObjectNode();
+                        q.put("mtype", "product"); q.put("search", sku);
+                        q.put("current", 1); q.put("size", 10);
+                        Map<String, Object> page = post(sid, "/erp/api/v1/material/list", q);
+                        Object rec = firstRecord(page);
+                        if (rec == null) throw new ToolNotDispatchedException("ERP_READ_FAILED");
+                        id = String.valueOf(JsonSupport.obj(rec).get("id"));
+                    }
+                    return get(sid, "/erp/api/v1/material/getMaterialInfo", "id=" + enc(id));
                 }
                 case "product_pageviews": {
                     ObjectNode body = mapper.createObjectNode();
@@ -398,6 +433,16 @@ public final class ErpReadOnlyTransport implements McpTransport {
             tokenExpireAt = System.currentTimeMillis() + TOKEN_TTL_MS;
             return sid;
         }
+    }
+
+    /** 从 unwrap 返回的 {ok,data:{records:[...]}} 中取首条记录，取不到返回 null。 */
+    private static Object firstRecord(Object result) {
+        if (!(result instanceof Map)) return null;
+        Object data = ((Map<?, ?>) result).get("data");
+        if (!(data instanceof Map)) return null;
+        Object records = ((Map<?, ?>) data).get("records");
+        if (records instanceof List && !((List<?>) records).isEmpty()) return ((List<?>) records).get(0);
+        return null;
     }
 
     private static void put(ObjectNode node, String key, Object value) {

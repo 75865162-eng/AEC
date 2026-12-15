@@ -59,6 +59,22 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
     ProductSeasonalityWeights selectWeight(@Param("sku") String sku, @Param("marketplaceid") String marketplaceid);
     int upsertWeight(@Param("w") ProductSeasonalityWeights w);
 
+    // ===== 季节权重变化历史：只增 + 查询（审计/回滚依据）=====
+    int insertWeightHistory(@Param("sellerAccountId") Long sellerAccountId,
+                            @Param("sku") String sku,
+                            @Param("marketplaceid") String marketplaceid,
+                            @Param("oldWeights") String oldWeights,
+                            @Param("newWeights") String newWeights,
+                            @Param("oldSource") String oldSource,
+                            @Param("newSource") String newSource,
+                            @Param("oldConfidence") String oldConfidence,
+                            @Param("newConfidence") String newConfidence,
+                            @Param("reason") String reason,
+                            @Param("operator") Long operator);
+    List<Map<String, Object>> selectWeightHistory(@Param("sku") String sku,
+                                                  @Param("marketplaceid") String marketplaceid,
+                                                  @Param("limit") Integer limit);
+
     // ===== 需求预测：查询 + 幂等写 =====
     List<ProductDemandForecast> selectForecasts(@Param("sku") String sku,
                                                 @Param("confidence") String confidence,

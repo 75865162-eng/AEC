@@ -132,7 +132,7 @@
                 <td class="wb-matrix-axis">{{ lv }}</td>
                 <td v-for="(w,mi) in wb.improvement.peakSeasonWeights" :key="mi"
                     :class="wb.improvement.peakSeasonWeights[mi]>=lv ? (wb.improvement.peakSeasonWeights[mi]===lv?'wb-cell-sel':'wb-cell-on') : 'wb-cell-off'"
-                    @click="wb.improvement.peakSeasonWeights[mi]=lv">
+                    @click="wb.improvement.peakSeasonWeights[mi]=lv; weightsDirty=true">
                   {{ wb.improvement.peakSeasonWeights[mi]===lv ? lv : '' }}
                 </td>
               </tr>
@@ -194,8 +194,55 @@
 import { reactive, ref, watch, toRefs, computed } from 'vue'
 import { Plus, Minus, Copy } from '@icon-park/vue-next'
 import { ElMessage } from 'element-plus'
+import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi'
 
 const props = defineProps({ dataForms: Object })
+
+// ===== 统一事实源：区域4淡旺季矩阵读写 product_seasonality_weights（补货引擎真正消费的表）=====
+// 载入：打开编辑页时按 SKU 读权重表，有权重则覆盖矩阵显示；无记录则保留工作簿原值（不臆造）。
+// 回写：仅当用户显式改动过矩阵（weightsDirty=true）才写回权重表，避免默认全10污染补货。
+const weightsDirty = ref(false)
+const weightSource = ref('')       // MANUAL / AGENT_PROPOSAL / SYSTEM
+const weightReason = ref('')
+function loadWeightsFromServer() {
+  const sku = props.dataForms && (props.dataForms.sku || (props.dataForms.material && props.dataForms.material.sku))
+  if (!sku) return
+  p1StrategyApi.queryWeight(sku).then(res => {
+    const w = res && res.data
+    // 统一口径：有权重用权重表值（NULL=中性100不放大）；无记录用中性100覆盖，
+    // 避免工作簿默认全10被误当成"全年淡季"污染补货。读取失败才保留原值。
+    if (!w || !Array.isArray(w)) {
+      if (props.dataForms.workbookDetail && props.dataForms.workbookDetail.improvement) {
+        props.dataForms.workbookDetail.improvement.peakSeasonWeights = Array(12).fill(100)
+      }
+      return
+    }
+    const arr = w.slice(0, 12).map(v => v == null ? 100 : v)
+    while (arr.length < 12) arr.push(100)
+    if (props.dataForms.workbookDetail && props.dataForms.workbookDetail.improvement) {
+      props.dataForms.workbookDetail.improvement.peakSeasonWeights = arr
+    }
+    weightSource.value = w.source || ''
+    weightReason.value = w.reason || ''
+    weightsDirty.value = false
+  }).catch(() => { /* 读取失败不影响编辑 */ })
+}
+// 供编辑页保存产品后调用：仅 dirty 时才写回权重表
+function syncWeightsToServer(sku, marketplaceid) {
+  if (!weightsDirty.value || !sku) return Promise.resolve({ skipped: true })
+  const wbDetail = props.dataForms && props.dataForms.workbookDetail
+  const arr = wbDetail && wbDetail.improvement && wbDetail.improvement.peakSeasonWeights || []
+  const w = { sku: sku, marketplaceid: marketplaceid || '', source: 'MANUAL',
+    reason: '本地产品编辑页淡旺季矩阵人工调整' }
+  const keys = ['w1','w2','w3','w4','w5','w6','w7','w8','w9','w10','w11','w12']
+  keys.forEach((k, i) => { w[k] = arr[i] == null ? null : arr[i] })
+  return p1StrategyApi.saveWeight(w).then(res => {
+    weightsDirty.value = false
+    weightSource.value = 'MANUAL'
+    return res && res.data
+  })
+}
+defineExpose({ syncWeightsToServer, loadWeightsFromServer })
 // workbookDetail 挂在产品主档 baseforms 上，随 infostr 一起保存
 const lengthUnit = ref('cm')
 const weightUnit = ref('kg')
@@ -264,7 +311,9 @@ function ensure(){
 }
 // 打开页面即规范化一次；切产品(id变化)再规范化
 ensure()
-watch(()=>props.dataForms.id, ()=>{ ensure() })
+watch(()=>props.dataForms.id, ()=>{ ensure(); loadWeightsFromServer() })
+// 首次载入：按 SKU 读权重表覆盖矩阵显示（补货事实源可见）
+loadWeightsFromServer()
 // wb 始终指向响应式代理对象（每次读取都取最新），避免 let 重引用不触发模板更新
 const wb = computed(()=>props.dataForms.workbookDetail)
 
@@ -315,7 +364,7 @@ function addCompetitor(){ wb.value.competitors.push(emptyCompetitor()) }
 function removeCompetitor(){ if(wb.value.competitors.length>1) wb.value.competitors.pop() }
 function addSupplier(){ wb.value.suppliers.push(emptySupplier()) }
 function removeSupplier(){ if(wb.value.suppliers.length>1) wb.value.suppliers.pop() }
-function clearWeights(){ wb.value.improvement.peakSeasonWeights = Array(12).fill(10) }
+function clearWeights(){ wb.value.improvement.peakSeasonWeights = Array(12).fill(10); weightsDirty.value = true }
 function showCalcTip(){ ElMessage.info('FBA配送费可手动填写；留空时不参与测算（不伪造数据）。如需精确费率请使用 FBA 费用测算工具。') }
 
 function openBulkKeyword(){ bulkKwText.value = wb.value.keywords.map(k=>[k.keyword,k.cpc,k.monthlySearches,k.abaRank].filter(v=>v!=null&&v!=='').join('\t')).join('\n'); bulkKwVisible.value=true }

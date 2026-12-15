@@ -36,7 +36,7 @@
 	  </el-descriptions>
 
 	  <!-- 利润试算（区域1-5）：紧跟产品名称/英文名，置顶展示；数据来自商品详情工作簿，只读 -->
-	  <WorkbookView :raw="baseInfo.workbookDetail" />
+	  <WorkbookView :raw="baseInfo.workbookDetail" :sku="baseInfo.sku" />
 
 	  <!-- 经营标签：A/B/C/D/F 五维打标 + 经营主档，放在区域1-5下面 -->
 	  <div v-if="type=='product'&&baseInfo.sku" id="optag" class="tab-scroll">

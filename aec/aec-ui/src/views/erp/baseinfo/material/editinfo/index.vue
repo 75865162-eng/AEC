@@ -112,6 +112,7 @@ import {useRouter } from 'vue-router'
 import {checkVisiable} from '@/utils/jquery/table/float-header';
 import { ElMessage } from 'element-plus'
 import materialApi from '@/api/erp/material/materialApi.js';
+import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
       const scorollbarRef=ref();
       const emitter = inject("emitter"); // Inject `emitter`
 	  let router = useRouter()
@@ -380,6 +381,23 @@ import materialApi from '@/api/erp/material/materialApi.js';
 					materialApi.saveData(FormDatas).then((res)=>{
 						 if(res.data.id){
 							ElMessage.success('操作成功！');
+							// 统一事实源：把工作簿区域4淡旺季矩阵写回权重表（补货引擎唯一消费源）。
+							// 后端按 changed 判断是否记历史，同值不产生噪声；失败不影响产品保存。
+							if(type=="product"){
+								try{
+									let wb=datas.material.workbookDetail;
+									if(typeof wb==='string'){ wb=JSON.parse(wb); }
+									let arr=wb&&wb.improvement&&wb.improvement.peakSeasonWeights;
+									if(Array.isArray(arr)&&arr.length===12&&datas.material.sku){
+										let payload={ sku:datas.material.sku, marketplaceid:'', source:'MANUAL',
+											reason:'本地产品编辑页淡旺季调整' };
+										['w1','w2','w3','w4','w5','w6','w7','w8','w9','w10','w11','w12'].forEach((k,i)=>{
+											payload[k]=arr[i]==null?null:Number(arr[i]);
+										});
+										p1StrategyApi.saveWeight(payload).catch(()=>{});
+									}
+								}catch(e){ /* 权重回写失败不影响主流程 */ }
+							}
 							 var title="产品详情";
 							 if(type!="product"){
 								 title="辅料详情";

@@ -593,24 +593,126 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             return r;
         }
         // 校验权重范围（10~100，NULL 允许=NEEDS_DATA）
-        Integer[] all = {w.getW1(),w.getW2(),w.getW3(),w.getW4(),w.getW5(),w.getW6(),
-                         w.getW7(),w.getW8(),w.getW9(),w.getW10(),w.getW11(),w.getW12()};
+        Integer[] all = weightArray(w);
         for (Integer v : all) {
             if (!seasonEngine.validWeight(v)) {
                 r.put("ok", false); r.put("reason", "权重必须在 10~100 之间");
                 return r;
             }
         }
+        // 唯一键 uk_sku_market(sku,marketplaceid)：MySQL 唯一键中 NULL 互不相等，
+        // marketplaceid 传 NULL 会导致 ON DUPLICATE KEY 失效、重复保存产生重复行。统一规范化为空串。
+        if (w.getMarketplaceid() == null) w.setMarketplaceid("");
+        if (w.getSource() == null || w.getSource().isEmpty()) w.setSource("MANUAL");
+        String market = w.getMarketplaceid();
+        ProductSeasonalityWeights old = baseMapper.selectWeight(w.getSku(), market);
         w.setVersion(SeasonalityWeightEngine.CALC_VERSION);
         w.setCalcTime(new java.util.Date());
         // 置信度：配置月份数 >= 12 为 HIGH，>=6 为 MEDIUM，否则 LOW
         int cnt = 0; for (Integer v : all) if (v != null) cnt++;
-        w.setConfidence(cnt >= 12 ? "HIGH" : cnt >= 6 ? "MEDIUM" : "LOW");
+        String confidence = cnt >= 12 ? "HIGH" : cnt >= 6 ? "MEDIUM" : "LOW";
+        w.setConfidence(confidence);
         int rows = baseMapper.upsertWeight(w);
+        // 变化历史：仅当旧值存在且 12 月权重/来源发生实质变化才记录
+        if (old != null) {
+            String oldW = weightJson(old), newW = weightJson(w);
+            boolean changed = !oldW.equals(newW) || !str(old.getSource()).equalsIgnoreCase(str(w.getSource()));
+            if (changed) {
+                baseMapper.insertWeightHistory(w.getSellerAccountId(), w.getSku(), market,
+                    oldW, newW, old.getSource(), w.getSource(), old.getConfidence(), confidence,
+                    str(w.getReason()).isEmpty() ? "人工保存权重" : w.getReason(), w.getSellerAccountId());
+            }
+        }
         r.put("ok", rows > 0);
         r.put("configuredMonths", cnt);
         r.put("version", w.getVersion());
+        r.put("changed", old != null && !weightJson(old).equals(weightJson(w)));
         return r;
+    }
+
+    /** 12 月权重数组（固定顺序 w1..w12）。 */
+    private Integer[] weightArray(ProductSeasonalityWeights w) {
+        return new Integer[]{w.getW1(),w.getW2(),w.getW3(),w.getW4(),w.getW5(),w.getW6(),
+                             w.getW7(),w.getW8(),w.getW9(),w.getW10(),w.getW11(),w.getW12()};
+    }
+
+    /** 12 月权重序列化为 JSON 数组字符串（null 保留为 null，不补零）。 */
+    private String weightJson(ProductSeasonalityWeights w) {
+        if (w == null) return null;
+        StringBuilder sb = new StringBuilder("[");
+        Integer[] a = weightArray(w);
+        for (int i = 0; i < a.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(a[i] == null ? "null" : a[i].toString());
+        }
+        return sb.append(']').toString();
+    }
+
+    /**
+     * 批量导入淡旺季权重：逐行复用 saveWeight 口径（校验→幂等→历史），单行失败不中断其它行。
+     * AI 提案来源 AGENT_PROPOSAL；MANUAL 锁定行默认跳过，防止 AI 覆盖人工结果。
+     */
+    @Override
+    public Map<String, Object> batchImportWeights(List<ProductSeasonalityWeights> rows, Long operator, boolean skipLocked) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        List<Map<String, Object>> details = new ArrayList<>();
+        if (rows == null || rows.isEmpty()) {
+            r.put("total", 0); r.put("success", 0); r.put("failed", 0); r.put("skipped", 0);
+            r.put("details", details); r.put("reason", "无导入数据");
+            return r;
+        }
+        int limit = Math.min(rows.size(), 5000);
+        int success = 0, failed = 0, skipped = 0;
+        for (int i = 0; i < limit; i++) {
+            ProductSeasonalityWeights row = rows.get(i);
+            Map<String, Object> d = new LinkedHashMap<>();
+            d.put("row", i + 1);
+            d.put("sku", row == null ? null : row.getSku());
+            d.put("marketplaceid", row == null ? null : row.getMarketplaceid());
+            try {
+                if (row == null || str(row.getSku()).isEmpty()) {
+                    d.put("ok", false); d.put("reason", "SKU 不能为空"); failed++; details.add(d); continue;
+                }
+                String market = row.getMarketplaceid() == null ? "" : row.getMarketplaceid();
+                row.setMarketplaceid(market);
+                ProductSeasonalityWeights existing = baseMapper.selectWeight(row.getSku(), market);
+                // MANUAL 人工锁定：AI 提案不得覆盖（skipLocked=true 且现有来源为 MANUAL）
+                if (skipLocked && existing != null && "MANUAL".equalsIgnoreCase(str(existing.getSource()))) {
+                    d.put("ok", false); d.put("skipped", true);
+                    d.put("reason", "人工锁定行跳过（source=MANUAL），AI 提案不覆盖");
+                    skipped++; details.add(d); continue;
+                }
+                // 来源：调用方指定（AGENT_PROPOSAL/MANUAL/SYSTEM），缺省按 AGENT_PROPOSAL
+                if (str(row.getSource()).isEmpty()) row.setSource("AGENT_PROPOSAL");
+                if (operator != null) row.setSellerAccountId(row.getSellerAccountId() == null ? operator : row.getSellerAccountId());
+                Map<String, Object> one = saveWeight(row);
+                boolean ok = Boolean.TRUE.equals(one.get("ok"));
+                d.put("ok", ok);
+                d.put("source", row.getSource());
+                d.put("confidence", row.getConfidence());
+                if (!ok) d.put("reason", one.get("reason"));
+                if (ok) d.put("changed", one.get("changed"));
+                if (ok) success++; else failed++;
+            } catch (Exception e) {
+                d.put("ok", false);
+                d.put("reason", "系统异常：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+                failed++;
+            }
+            details.add(d);
+        }
+        r.put("total", limit);
+        r.put("received", rows.size());
+        r.put("success", success);
+        r.put("failed", failed);
+        r.put("skipped", skipped);
+        r.put("details", details);
+        return r;
+    }
+
+    @Override
+    public List<Map<String, Object>> queryWeightHistory(String sku, String marketplaceid, Integer limit) {
+        int lim = limit == null || limit <= 0 ? 50 : Math.min(limit, 500);
+        return baseMapper.selectWeightHistory(sku, marketplaceid, lim);
     }
 
     // ===== 类型转换辅助 =====

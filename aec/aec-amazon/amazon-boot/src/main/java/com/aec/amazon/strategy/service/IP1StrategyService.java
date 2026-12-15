@@ -61,6 +61,20 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
     Map<String, Object> saveWeight(ProductSeasonalityWeights w);
 
     /**
+     * 批量导入淡旺季权重（AI 提案/Excel/JSON 统一入口）。
+     * 逐行复用 saveWeight 口径：10~100/NULL 校验、幂等 upsert、写变化历史、单行失败不影响其它行、上限 5000。
+     * MANUAL 锁定行默认不被覆盖（skipLocked=true）。
+     *
+     * @param rows       权重行
+     * @param operator   操作人（AI 提案可为 null）
+     * @param skipLocked 是否跳过 MANUAL 锁定行
+     */
+    Map<String, Object> batchImportWeights(List<ProductSeasonalityWeights> rows, Long operator, boolean skipLocked);
+
+    /** 查询权重变化历史（审计/回滚依据）。 */
+    List<Map<String, Object>> queryWeightHistory(String sku, String marketplaceid, Integer limit);
+
+    /**
      * 全站复用：按 SKU 批量取商品主档图片可访问 URL（国家-店铺名/SKU 图片默认规则的数据源）。
      * 复用 selectProductImages + FileUpload.getPictureImage，不补造 URL；返回 key 含 sku 与 sku|marketplaceid 两种。
      */

@@ -32,6 +32,9 @@ class ErpReadOnlyTransportTest {
         assertTrue(names.contains("product_pageviews"));
         assertTrue(names.contains("product_inventory"));
         assertTrue(names.contains("product_price_history"));
+        // 本地产品主档只读工具（淡旺季生成的数据源）
+        assertTrue(names.contains("product_local_list"));
+        assertTrue(names.contains("product_local_detail"));
         assertTrue(names.contains("inventory_warehouse"));
         assertTrue(names.contains("sales_summary"));
         assertTrue(names.contains("settlement_profit"));

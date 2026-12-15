@@ -153,5 +153,18 @@
       "核对两周的缺日、币种与同步时间，仅在可比较时比较销售额。",
       "明确说明订单数和商品级变化不可用，区分事实、建议与待核实事项。"
     ]
+  },
+  {
+    "index": 14,
+    "title": "批量生成淡旺季权重",
+    "summary": "让 AI 读取本地产品全量数据，为每个产品按特性生成12月淡旺季权重提案，导入后自动进入补货计划计算。",
+    "prompt": "使用粒粒 MCP，帮我为本地产品批量生成淡旺季权重并导入：\n1. 用 seasonality-weight-generation 技能，先用 product_local_list 读取本地产品主档（SKU 即 ASIN），确认要处理的产品范围。\n2. 对每个产品用 product_local_detail 读特性，用 sales_summary 读去年同期分月销量，用 strategy_health 判断生命周期，用 strategy_tags 和 strategy_weight 取现有标签与人工权重作为锚点。\n3. 按历史销量季节性 + 类目 + 生命周期推理 w1~w12（10~100，峰值100、谷值10）；新品或数据不足的产品全部输出 null 并标注 NEEDS_DATA，不臆造；每条写清 reason 和 confidence。\n4. 汇总成一个 JSON 数组输出给我，每行含 sku/asin/marketplaceid/w1..w12/source:'AGENT_PROPOSAL'/confidence/reason。\n5. 我确认后，把这份 JSON 粘贴到本地产品页「导入数据→导入淡旺季权重(AI)」批量导入；导入后点「触发补货重算」，让新权重进入补货计划。人工锁定(MANUAL)的行会被自动跳过，不会被覆盖。",
+    "steps": [
+      "用 product_local_list 读取本地产品主档，确定产品范围。",
+      "逐产品读 product_local_detail / sales_summary / strategy_health / strategy_tags / strategy_weight 作为推理依据。",
+      "生成 w1~w12 提案；空数据产品输出 null + NEEDS_DATA；每条写 reason 与 confidence。",
+      "汇总 JSON 提案交人工确认。",
+      "在本地产品「导入数据→导入淡旺季权重(AI)」粘贴导入，再触发补货重算闭环。"
+    ]
   }
 ]

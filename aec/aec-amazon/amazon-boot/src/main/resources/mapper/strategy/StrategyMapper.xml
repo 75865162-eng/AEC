@@ -169,6 +169,25 @@
 			reason=VALUES(reason), calc_time=VALUES(calc_time), updated_at=CURRENT_TIMESTAMP
 	</insert>
 
+	<!-- 季节权重变化历史：只增；old/new_weights 为12月权重JSON数组字符串 -->
+	<insert id="insertWeightHistory">
+		INSERT INTO product_seasonality_weight_history (
+			seller_account_id, sku, marketplaceid, old_weights, new_weights,
+			old_source, new_source, old_confidence, new_confidence, change_reason, operator, change_time
+		) VALUES (
+			#{sellerAccountId}, #{sku}, #{marketplaceid}, #{oldWeights}, #{newWeights},
+			#{oldSource}, #{newSource}, #{oldConfidence}, #{newConfidence}, #{reason}, #{operator}, NOW()
+		)
+	</insert>
+	<select id="selectWeightHistory" resultType="java.util.HashMap">
+		SELECT * FROM product_seasonality_weight_history
+		WHERE 1=1
+		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
+		<if test="marketplaceid != null and marketplaceid != ''"> AND marketplaceid = #{marketplaceid} </if>
+		ORDER BY change_time DESC, id DESC
+		LIMIT #{limit}
+	</select>
+
 	<!-- 需求预测查 -->
 	<select id="selectForecasts" resultType="com.aec.amazon.strategy.pojo.entity.ProductDemandForecast">
 		SELECT * FROM product_demand_forecasts

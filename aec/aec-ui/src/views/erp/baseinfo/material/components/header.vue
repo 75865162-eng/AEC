@@ -110,7 +110,8 @@
 	      <el-dropdown-item  v-if="type=='product'" @click="importProduct('cons')">导入辅料</el-dropdown-item>
 			  <el-dropdown-item  v-if="type=='product'" @click="importProduct('customs')">导入海关</el-dropdown-item>
 			  <el-dropdown-item  v-if="type=='product'" @click="importProduct('assembly')">导入组装关系</el-dropdown-item>
-	        </el-dropdown-menu>
+			  <el-dropdown-item  v-if="type=='product'" @click="emitter.emit('open-season-weight-import')">导入淡旺季权重(AI)</el-dropdown-item>
+        </el-dropdown-menu>
 	      </template>
 	    </el-dropdown>
 		<el-dropdown trigger="click" v-hasPerm="'erp:material:download'"  >

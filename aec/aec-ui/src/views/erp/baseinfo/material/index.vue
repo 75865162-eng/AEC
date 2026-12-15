@@ -179,10 +179,14 @@
 		  </template>
 	</el-dialog>
 
+	<!-- 淡旺季权重导入（AI提案/Excel）：由"导入数据"下拉菜单触发 -->
+	<SeasonWeightImportDialog ref="seasonWeightImportRef" />
+
 </template>
 
 <script setup>
-	import {ref,reactive,toRefs,onMounted,onActivated,inject,nextTick} from "vue"
+	import {ref,reactive,toRefs,onMounted,onUnmounted,onActivated,inject,nextTick} from "vue"
+	import SeasonWeightImportDialog from "./components/SeasonWeightImportDialog.vue"
 	import {Copy,MenuUnfold,Plus,SettingTwo,Help,MoreOne} from '@icon-park/vue-next';
 	import Header from "./components/header.vue"
 	import {useRouter } from 'vue-router'
@@ -195,6 +199,11 @@
 	import inventoryApi from '@/api/erp/inventory/inventoryApi.js';
 	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf} from "./components/strategyTagCols.js";
 	const emitter = inject("emitter");
+	const seasonWeightImportRef=ref();
+	// "导入数据"下拉 → 打开淡旺季权重导入弹窗
+	const onOpenSeasonImport=()=>{ if(seasonWeightImportRef.value) seasonWeightImportRef.value.open(); };
+	onMounted(()=>{ if(emitter) emitter.on("open-season-weight-import", onOpenSeasonImport); });
+	onUnmounted(()=>{ if(emitter) emitter.off("open-season-weight-import", onOpenSeasonImport); });
 	const headerRef=ref();
 	let router = useRouter()
 	const globalTable=ref();

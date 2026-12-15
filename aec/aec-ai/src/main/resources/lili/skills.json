@@ -2914,5 +2914,36 @@
       "Preview bid, negative, or budget edits and send them to approval.",
       "Close with three sentences and a prioritized action list."
     ]
+  },
+  {
+    "slug": "seasonality-weight-generation",
+    "zh": "淡旺季权重生成",
+    "en": "Seasonality weight generation",
+    "cat": "inventory",
+    "zhSum": "按产品特性为每个本地产品推理12个月淡旺季权重，产出可直接导入补货事实源的结构化提案。",
+    "enSum": "Infer 12-month seasonality weights per local product and emit import-ready proposals for replenishment.",
+    "tools": [
+      "erp__product_local_list",
+      "erp__product_local_detail",
+      "erp__sales_summary",
+      "erp__strategy_health",
+      "erp__strategy_tags",
+      "erp__strategy_weight",
+      "erp__strategy_forecasts"
+    ],
+    "stepsZh": [
+      "用 product_local_list 读取本地产品主档（SKU 即 ASIN），确定要生成的产品范围；再用 product_local_detail 读取工作簿等特性字段。",
+      "对每个产品：用 sales_summary 读去年同期的分月销量季节性；用 strategy_health 判断生命周期（上架天数）；用 strategy_tags 的 D 维和已有 strategy_weight 作为人工锚点。",
+      "按历史销量月分布 + 类目季节性 + 生命周期综合推理 w1~w12（10~100，峰值100、谷值10）。人工已填权重作为锚点，不轻易推翻。",
+      "红线：新品或历史数据不足的产品，12 月权重全部输出 null 并标注 NEEDS_DATA、confidence=LOW，绝不臆造权重；每条必须写清 reason 依据。",
+      "输出结构化 JSON 数组：{sku,asin,marketplaceid,w1..w12,source:'AGENT_PROPOSAL',confidence,reason}。复制到本地产品页「导入数据→导入淡旺季权重」粘贴即可导入。"
+    ],
+    "stepsEn": [
+      "Read local product master via product_local_list (SKU is ASIN), then product_local_detail for characteristics.",
+      "For each product: read last-year monthly sales seasonality via sales_summary; lifecycle via strategy_health; D tag and existing strategy_weight as human anchors.",
+      "Infer w1..w12 (10-100, peak 100, trough 10) from monthly sales distribution + category seasonality + lifecycle. Respect human anchors.",
+      "Red line: new products or insufficient history must output all-null weights with NEEDS_DATA and confidence=LOW; never fabricate. Every row needs a reason.",
+      "Emit a JSON array {sku,asin,marketplaceid,w1..w12,source:'AGENT_PROPOSAL',confidence,reason}; paste into Local Products > Import Data > Import Seasonality Weights."
+    ]
   }
 ]

@@ -120,6 +120,23 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.saveWeight(w));
     }
 
+    @ApiOperation("批量导入淡旺季权重（AI提案/Excel/JSON统一入口；逐行校验/幂等/写历史；MANUAL锁定行默认不覆盖；最多5000行）")
+    @PostMapping("/weight/batch-import")
+    public Result<Map<String, Object>> batchImportWeights(@RequestBody List<ProductSeasonalityWeights> rows,
+            @RequestParam(required = false) Long operator,
+            @RequestParam(required = false, defaultValue = "true") boolean skipLocked) {
+        return Result.success(p1StrategyService.batchImportWeights(rows, operator, skipLocked));
+    }
+
+    @ApiOperation("查询淡旺季权重变化历史（审计/回滚依据，按时间倒序）")
+    @GetMapping("/weight/history")
+    public Result<List<Map<String, Object>>> weightHistory(
+            @RequestParam(required = false) String sku,
+            @RequestParam(required = false) String marketplaceid,
+            @RequestParam(required = false, defaultValue = "50") Integer limit) {
+        return Result.success(p1StrategyService.queryWeightHistory(sku, marketplaceid, limit));
+    }
+
     @ApiOperation("全站复用：按 SKU 批量取产品图片可访问 URL（SKU 左侧图片默认规则）")
     @GetMapping("/product-images")
     public Result<Map<String, String>> productImages(@RequestParam List<String> skus) {

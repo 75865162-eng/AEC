@@ -57,6 +57,13 @@
       <el-descriptions :column="2" size="small" border>
         <el-descriptions-item v-for="m in improvementMeta" :key="m.f" :label="m.label">{{ val(wb.improvement[m.f]) }}</el-descriptions-item>
       </el-descriptions>
+      <div class="wbv-weight-meta" v-if="weightSource || weightReason">
+        <el-tag size="small" :type="weightSource==='MANUAL'?'warning':weightSource==='AGENT_PROPOSAL'?'success':'info'" effect="plain">
+          来源：{{ sourceLabel(weightSource) }}
+        </el-tag>
+        <el-tag size="small" v-if="weightConfidence" effect="plain">置信：{{ weightConfidence }}</el-tag>
+        <span class="wbv-weight-reason" v-if="weightReason">{{ weightReason }}</span>
+      </div>
       <div class="wbv-season">
         <span class="wbv-subtitle">旺季月份权重</span>
         <div class="wbv-scroll">
@@ -102,6 +109,7 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import * as echarts from 'echarts'
+import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi'
 
 // 与编辑页 workbook-detail.vue 保持同一套字段定义，确保只读展示与编辑内容一一对应
 const pricingHeaders = ['品名','长(cm)','宽(cm)','高(cm)','实际重(kg)','材积重(kg)','建议售价($)','采购成本(¥)','FBA配送费($)','海运单价(¥)','海运头程(¥)','汇率','海运毛利润($)','海运毛利润率']
@@ -121,7 +129,25 @@ const improvementFields = ['painPoint','count','material','size','functionImprov
 const keywordHeaders = ['关键词','CPC','月搜索量','ABA周排名']
 const keywordFields = ['keyword','cpc','monthlySearches','abaRank']
 
-const props = defineProps({ raw: { type: [String, Object], default: null } })
+const props = defineProps({ raw: { type: [String, Object], default: null }, sku: { type: String, default: '' } })
+
+// 淡旺季权重来源（补货唯一事实源）：只读展示 source/confidence/reason
+const weightSource = ref('')
+const weightConfidence = ref('')
+const weightReason = ref('')
+function sourceLabel(s) {
+  return ({ MANUAL: '人工锁定', AGENT_PROPOSAL: 'AI 提案', SYSTEM: '系统默认' })[s] || s || '未知'
+}
+function loadWeightMeta() {
+  if (!props.sku) return
+  p1StrategyApi.queryWeight(props.sku).then(res => {
+    const w = res && res.data
+    if (!w) return
+    weightSource.value = w.source || ''
+    weightConfidence.value = w.confidence || ''
+    weightReason.value = w.reason || ''
+  }).catch(() => {})
+}
 
 const wb = computed(() => {
   let d = props.raw
@@ -217,6 +243,7 @@ function renderSeasonChart() {
 }
 
 onMounted(() => {
+  loadWeightMeta()
   nextTick(renderSeasonChart)
   if (seasonChartEl.value && typeof ResizeObserver !== 'undefined') {
     chartObserver = new ResizeObserver(() => { if (seasonChart) seasonChart.resize(); else renderSeasonChart() })
@@ -243,6 +270,8 @@ onBeforeUnmount(() => {
 .wbv-empty{ text-align:center; color:var(--el-text-color-placeholder); padding:10px !important; }
 .wbv-season{ margin-top:12px; }
 .wbv-subtitle{ font-size:13px; font-weight:600; display:block; margin-bottom:6px; }
+.wbv-weight-meta{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.wbv-weight-reason{ font-size:12px; color:var(--el-text-color-secondary); }
 .wbv-weight td{ text-align:center; }
 .wbv-cell-sel{ background:#fdf0e3; color:#d03050; font-weight:700; }
 .wbv-season-chart{ width:100%; height:180px; margin-top:10px; }
