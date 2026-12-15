@@ -22,6 +22,8 @@ import com.aec.amazon.adv.batch.dao.AutoKeywordLogMapper;
 import com.aec.amazon.adv.batch.dao.AutoKeywordRuleMapper;
 import com.aec.amazon.adv.batch.pojo.AutoKeywordLog;
 import com.aec.amazon.adv.batch.pojo.AutoKeywordRule;
+import com.aec.amazon.adv.batch.dq.ConditionEvaluator;
+import com.aec.amazon.adv.batch.action.AutoKeywordAction;
 import com.aec.amazon.adv.batch.service.IAutoKeywordService;
 import com.aec.amazon.adv.common.pojo.BaseException;
 import com.aec.amazon.adv.sp.service.IAmzAdvKeywordsService;
@@ -51,6 +53,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     @Resource private AutoKeywordRuleMapper ruleMapper;
     @Resource private AutoKeywordLogMapper logMapper;
     @Resource private IAmzAdvKeywordsService amzAdvKeywordsService;
+    @Resource private AutoKeywordAuditWriter auditWriter;
 
     /**
      * 写 Amazon 总开关：默认 true（dryRun=只预演不写）。
@@ -63,6 +66,21 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
 
     /** 扫描时向报表表多取一些候选，供去重后仍能填满 maxAddPerRun */
     private static final int SCAN_MULTIPLIER = 4;
+
+    /**
+     * 失败/跳过原因短句字典（P0 表达层）：面向运营的中文短句，不回显异常对象/JSON/技术堆栈。
+     * 写入失败等技术异常统一收敛为短句，明细仍由 writeError 返回并落服务端日志。
+     */
+    private static final class Reason {
+        static final String INVALID = "信息不全，无法加词";
+        static final String ACOS_HIGH = "ACOS超限";
+        static final String ADDED = "已加过";
+        static final String DUP = "词组已满/已存在";
+        static final String BATCH = "本批重复";
+        static final String WRITE_FAILED = "写入失败，请稍后重试";
+        static final String OK = "符合条件";
+        private Reason() {}
+    }
 
     @Override
     public List<AutoKeywordRule> listRules(String profileid, String ruleState) {
@@ -120,12 +138,18 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         List<Map<String, Object>> perRule = new ArrayList<Map<String, Object>>();
         for (AutoKeywordRule rule : rules) {
             try {
-                Map<String, Object> r = executeRule(rule.getId(), null);
+                // 定时入口按用户要求真实写入 Amazon（realWrite=true 忽略全局 dryRun）
+                Map<String, Object> r = executeRule(rule.getId(), null, true);
                 Object a = r.get("added");
                 Object s = r.get("skipped");
                 if (a instanceof Number) totalAdded += ((Number) a).intValue();
                 if (s instanceof Number) totalSkipped += ((Number) s).intValue();
                 ruleRun++;
+                Object ruleErr = r.get("error");
+                if (ruleErr != null && !String.valueOf(ruleErr).trim().isEmpty()) {
+                    totalFailed++;
+                    log.error("[auto-keyword] 规则{}定时写入返回错误: {}", rule.getId(), ruleErr);
+                }
                 perRule.add(r);
             } catch (Exception ex) {
                 totalFailed++;
@@ -146,8 +170,17 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> executeRule(Long ruleId, UserInfo operator) {
+        // 手动入口（/execute）保持原语义：受全局 dryRun 开关约束
+        return executeRule(ruleId, operator, false);
+    }
+
+    @Override
+    public Map<String, Object> executeRule(Long ruleId, UserInfo operator, boolean realWrite) {
+        // 不包裹 @Transactional：远程亚马逊 API 调用不应与本地审计日志同处一个事务，
+        // 否则 amzCreateKeywords 内部异常会把事务标记为 rollback-only，导致 FAILED 审计被回滚吞掉。
+        // 定时入口 realWrite=true 忽略全局 dryRun，直接写 Amazon；手动入口仍受开关约束
+        boolean write = realWrite || !dryRun;
         AutoKeywordRule rule = ruleMapper.selectByPrimaryKey(ruleId);
         if (rule == null) throw new BaseException("规则不存在");
         if (!"ENABLED".equalsIgnoreCase(String.valueOf(rule.getRuleState()))) {
@@ -162,12 +195,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         BigDecimal maxAcos = rule.getMaxAcos();
         BigDecimal defaultBid = rule.getDefaultBid() == null ? new BigDecimal("0.30") : rule.getDefaultBid();
 
-        // 1. 扫描候选（多取一些，供去重后填满）
-        List<Map<String, Object>> candidates = ruleMapper.scanCandidates(
-                rule.getProfileid(), rule.getCampaignid(), rule.getAdgroupid(),
-                lookback, minClicks, minConv, Math.max(50, maxAdd * SCAN_MULTIPLIER));
+        // 1. 扫描候选（多取一些，供去重后填满；双轨：新规则走DSL精筛，旧规则走扁平阈值）
+        List<Map<String, Object>> candidates = scanRows(rule, Math.max(50, maxAdd * SCAN_MULTIPLIER));
 
         int added = 0, skipped = 0;
+        String writeError = null;
         Date execTime = new Date();
         JSONArray toCreate = new JSONArray();
         List<AutoKeywordLog> pendingLogs = new ArrayList<AutoKeywordLog>();
@@ -192,9 +224,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             if (cost != null && sales != null && sales.compareTo(BigDecimal.ZERO) > 0) {
                 acos = cost.divide(sales, 4, BigDecimal.ROUND_HALF_UP);
             }
-            if (maxAcos != null && acos != null && acos.compareTo(maxAcos) > 0) {
+            if (!usesDSL(rule) && maxAcos != null && acos != null && acos.compareTo(maxAcos) > 0) {
                 writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
-                        "SKIP_THRESHOLD", "ACOS " + pct(acos) + " 超过上限 " + pct(maxAcos), execTime);
+                        "SKIP_ACOS", Reason.ACOS_HIGH, execTime);
                 skipped++;
                 continue;
             }
@@ -207,7 +239,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             // 去重2：亚马逊关键词表已存在同名 EXACT
             if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText, "EXACT") > 0) {
                 writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
-                        "SKIP_DUP", "广告组已存在该精准词", execTime);
+                        "SKIP_DUP", Reason.DUP, execTime);
                 skipped++;
                 continue;
             }
@@ -246,11 +278,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             pendingLogs.add(lg);
         }
 
-        // 2. 写 Amazon 或预演（dryRun 默认 true，绝不写 Amazon）
+        // 2. 写 Amazon 或预演：定时 realWrite=true 时强制真实写入，手动入口受全局 dryRun 约束
         int preview = 0;
         if (toCreate.size() > 0) {
-            if (dryRun) {
-                // 冻结口径：默认只读预演，扫描+阈值+去重照常执行，但不调用 amzCreateKeywords，
+            if (!write) {
+                // 预演口径：扫描+阈值+去重照常执行，但不调用 amzCreateKeywords，
                 // 日志记为 PREVIEW，added 恒为 0，不更新 lastRunTime（不伪造真实执行）。
                 preview = toCreate.size();
                 for (AutoKeywordLog lg : pendingLogs) {
@@ -264,29 +296,34 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             } else {
                 try {
                     amzAdvKeywordsService.amzCreateKeywords(user, rule.getProfileid().toString(), toCreate);
+                    // 审计幂等：已有 PREVIEW/FAILED 记录时更新为 ADDED，不因唯一键回滚已成功的写入
                     for (AutoKeywordLog lg : pendingLogs) {
-                        lg.setAction("ADDED");
-                        lg.setReason("高转化搜索词转精准加投：点击" + lg.getClicks()
+                        lg.setReason((realWrite ? "定时执行候选词：" : "手动执行扫描：") + "点击" + lg.getClicks()
                                 + " 转化" + lg.getConversions()
                                 + " ACOS" + (lg.getAcos() == null ? "N/A" : pct(lg.getAcos())));
-                        logMapper.insertSelective(lg);
+                        upsertManualAudit(lg, "ADDED");
                     }
                     added = toCreate.size();
+                    log.info("[auto-keyword] 规则{}真实写入完成，候选{}个，realWrite={}", ruleId, added, realWrite);
                 } catch (Exception ex) {
-                    // 写入失败：逐条记 FAILED，不伪造成功
-                    log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, ex.getMessage(), ex);
+                    // 写入失败：逐条记 FAILED，不伪造成功。
+                    // 关键：不再抛异常，避免 @Transactional 回滚把 FAILED 审计日志一起吞掉；
+                    // 错误随返回值 error 字段带回，供定时任务汇总与页面右上角展示。
+                    writeError = truncate(String.valueOf(ex.getMessage()), 500);
+                    log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, writeError, ex);
                     for (AutoKeywordLog lg : pendingLogs) {
-                        lg.setAction("FAILED");
-                        lg.setReason("写入失败：" + String.valueOf(ex.getMessage()));
-                        try { logMapper.insertSelective(lg); } catch (Exception ignore) {}
+                        // P0 表达层：失败原因用简短中文短句，不回显异常对象/JSON；
+                        // 技术明细仍由 writeError 经返回值 error 字段与服务端日志记录。
+                        lg.setReason(Reason.WRITE_FAILED);
                     }
-                    throw new BaseException("写Amazon失败：" + ex.getMessage());
+                    // 独立事务写 FAILED，确保失败日志不被主事务回滚吞掉（页面右上角告警依赖此记录）
+                    auditWriter.writeAudits(pendingLogs, "FAILED");
                 }
             }
         }
 
-        // 3. 更新规则上次执行时间（dryRun 不更新，避免伪造真实执行）
-        if (!dryRun) {
+        // 3. 更新规则上次执行时间（预演不更新，避免伪造真实执行）
+        if (write) {
             AutoKeywordRule upd = new AutoKeywordRule();
             upd.setId(ruleId);
             upd.setLastRunTime(execTime);
@@ -295,7 +332,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
 
         Map<String, Object> res = new HashMap<String, Object>();
         res.put("ok", true);
-        res.put("dryRun", dryRun);
+        res.put("dryRun", !write);
         res.put("ruleId", ruleId);
         res.put("profileid", String.valueOf(rule.getProfileid()));
         res.put("candidates", candidates.size());
@@ -303,6 +340,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         res.put("preview", preview);
         res.put("skipped", skipped);
         res.put("execTime", execTime);
+        res.put("error", writeError);
         return res;
     }
 
@@ -390,9 +428,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             try {
                 amzAdvKeywordsService.amzCreateKeywords(user, String.valueOf(rule.getProfileid()), toCreate);
                 for (AutoKeywordLog lg : pendingLogs) {
-                    lg.setAction("ADDED");
                     lg.setReason("手动执行候选词：" + lg.getReason());
-                    logMapper.insertSelective(lg);
+                    upsertManualAudit(lg, "ADDED");
                 }
                 added = toCreate.size();
                 AutoKeywordRule upd = new AutoKeywordRule();
@@ -402,11 +439,10 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             } catch (Exception ex) {
                 log.error("[auto-keyword] 规则{}手动执行候选词失败: {}", ruleId, ex.getMessage(), ex);
                 for (AutoKeywordLog lg : pendingLogs) {
-                    lg.setAction("FAILED");
-                    lg.setReason("手动执行写Amazon失败：" + ex.getMessage());
-                    try { logMapper.insertSelective(lg); } catch (Exception ignore) {}
+                    lg.setReason(Reason.WRITE_FAILED); // P0：短句，不回显异常/JSON
+                    upsertManualAudit(lg, "FAILED");
                 }
-                throw new BaseException("写Amazon失败：" + ex.getMessage());
+                throw new BaseException(Reason.WRITE_FAILED);
             }
         }
 
@@ -422,6 +458,20 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         return res;
     }
 
+    /** 手动执行审计幂等：已有 PREVIEW/FAILED 记录时更新为最终动作，不因唯一键回滚真实写入 */
+    private void upsertManualAudit(AutoKeywordLog lg, String action) {
+        try {
+            lg.setAction(action);
+            if (logMapper.insertIgnore(lg) == 0) {
+                logMapper.updateAudit(lg);
+            }
+        } catch (Exception auditEx) {
+            // 亚马逊已写入成功后，审计异常不能再触发事务回滚；记录日志供排查。
+            log.warn("[auto-keyword] 手动执行审计写入失败 rule={} queryid={}: {}",
+                    lg.getRuleId(), lg.getQueryid(), auditEx.getMessage());
+        }
+    }
+
     private AutoKeywordRule getEnabledRule(Long ruleId) {
         if (ruleId == null) throw new BaseException("规则ID不能为空");
         AutoKeywordRule rule = ruleMapper.selectByPrimaryKey(ruleId);
@@ -432,12 +482,35 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         return rule;
     }
 
+    /** 规则是否启用了新条件组 DSL */
+    private boolean usesDSL(AutoKeywordRule rule) {
+        return ConditionEvaluator.hasConditions(rule.getConditionGroups());
+    }
+
+    /**
+     * 扫描候选：双轨制。
+     * - 新规则（有 DSL）：放开 SQL 旧阈值粗筛（传0），回看天数取 DSL 最长窗口，
+     *   再由 ConditionEvaluator 在内存精筛；缺失指标不臆造、条件不成立。
+     * - 旧规则（无 DSL）：完全沿用原扁平阈值逻辑。
+     */
     private List<Map<String, Object>> scanRows(AutoKeywordRule rule, int limit) {
+        boolean dsl = usesDSL(rule);
         int lookback = rule.getLookbackDays() == null ? 30 : rule.getLookbackDays();
-        int minClicks = rule.getMinClicks() == null ? 5 : rule.getMinClicks();
-        int minConv = rule.getMinConversions() == null ? 1 : rule.getMinConversions();
-        return ruleMapper.scanCandidates(rule.getProfileid(), rule.getCampaignid(), rule.getAdgroupid(),
+        if (dsl) {
+            Integer derived = ConditionEvaluator.deriveLookbackDays(rule.getConditionGroups());
+            if (derived != null && derived > lookback) lookback = derived;
+        }
+        int minClicks = dsl ? 0 : (rule.getMinClicks() == null ? 5 : rule.getMinClicks());
+        int minConv = dsl ? 0 : (rule.getMinConversions() == null ? 1 : rule.getMinConversions());
+        List<Map<String, Object>> rows = ruleMapper.scanCandidates(
+                rule.getProfileid(), rule.getCampaignid(), rule.getAdgroupid(),
                 lookback, minClicks, minConv, limit);
+        if (!dsl) return rows;
+        List<Map<String, Object>> filtered = new ArrayList<Map<String, Object>>();
+        for (Map<String, Object> row : rows) {
+            if (ConditionEvaluator.matches(rule.getConditionGroups(), row)) filtered.add(row);
+        }
+        return filtered;
     }
 
     /** 把扫描行转成前端可直接展示的候选（ID/金额一律字符串，避免精度丢失） */
@@ -482,7 +555,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         }
         BigDecimal acos = calcAcos(row);
         BigDecimal maxAcos = rule.getMaxAcos();
-        if (maxAcos != null && acos != null && acos.compareTo(maxAcos) > 0) return "SKIP_ACOS";
+        // DSL 模式阈值/ACOS 已在 scanRows 由 ConditionEvaluator 精筛，不重复硬判定
+        if (!usesDSL(rule) && maxAcos != null && acos != null && acos.compareTo(maxAcos) > 0) return "SKIP_ACOS";
         if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) return "SKIP_ADDED";
         if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText.trim(), "EXACT") > 0) {
             return "SKIP_DUP";
@@ -492,12 +566,12 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     private String statusReason(String status, Map<String, Object> view) {
-        if ("SKIP_INVALID".equals(status)) return "缺少搜索词或广告活动/广告组，无法加词";
-        if ("SKIP_ACOS".equals(status)) return "ACOS " + view.get("acosText") + " 超过规则上限";
-        if ("SKIP_ADDED".equals(status)) return "该词已由自动加词日志记录";
-        if ("SKIP_DUP".equals(status)) return "广告组已存在该精准词";
-        if ("SKIP_BATCH".equals(status)) return "本批次重复候选";
-        return "符合规则阈值，可手动执行";
+        if ("SKIP_INVALID".equals(status)) return Reason.INVALID;
+        if ("SKIP_ACOS".equals(status)) return Reason.ACOS_HIGH;
+        if ("SKIP_ADDED".equals(status)) return Reason.ADDED;
+        if ("SKIP_DUP".equals(status)) return Reason.DUP;
+        if ("SKIP_BATCH".equals(status)) return Reason.BATCH;
+        return Reason.OK;
     }
 
     private BigDecimal calcAcos(Map<String, Object> row) {
@@ -508,14 +582,12 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     private JSONObject buildKeyword(Map<String, Object> view, AutoKeywordRule rule) {
-        JSONObject kw = new JSONObject();
-        kw.put("keywordtext", String.valueOf(view.get("queryText")).trim());
-        kw.put("matchtype", "EXACT");
-        kw.put("bid", new BigDecimal(String.valueOf(view.get("bid"))));
-        kw.put("campaignid", new BigInteger(String.valueOf(view.get("campaignid"))));
-        kw.put("adgroupid", new BigInteger(String.valueOf(view.get("adgroupid"))));
-        kw.put("state", "ENABLED");
-        return kw;
+        // 动作层解耦：本期固定 EXACT_ADD，未来扩展动作类型只需调整 resolve 入参来源
+        AutoKeywordAction action = AutoKeywordAction.resolve("EXACT_ADD");
+        return action.buildKeyword(view,
+                toBigInt(view.get("campaignid")),
+                toBigInt(view.get("adgroupid")),
+                new BigDecimal(String.valueOf(view.get("bid"))));
     }
 
     private AutoKeywordLog buildLog(Map<String, Object> view, AutoKeywordRule rule, Date execTime) {
@@ -587,6 +659,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     // ---------- 工具 ----------
+    /** 按列长度截断，避免写入 varchar(N) 时 Data too long */
+    private static String truncate(String s, int max) {
+        if (s == null) return null;
+        return s.length() <= max ? s : s.substring(0, max);
+    }
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }
     private static BigInteger toBigInt(Object o) {
         if (o == null) return null;

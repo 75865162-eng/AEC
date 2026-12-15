@@ -14,9 +14,13 @@
       <el-row>
         <el-button type="primary" @click="openAdd">新建自动加词规则</el-button>
         <el-button @click="openLogs()">执行日志</el-button>
+        <el-button type="danger" plain @click="openFailures()">
+          失败告警
+          <el-badge v-if="state.failureCount > 0" :value="state.failureCount" type="danger" style="margin-left:6px" />
+        </el-button>
       </el-row>
       <el-alert type="warning" :closable="false" show-icon style="margin-top:8px"
-        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会真实新增 EXACT 关键词到对应广告组。定时扫描仍保持只预演。" />
+        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会真实新增 EXACT 关键词。定时任务每天 6/12/18 点也会真实写入；广告组已满等失败会记入右上角「失败告警」，点击可查看原因。" />
     </div>
 
     <el-row>
@@ -25,11 +29,8 @@
         <template #field>
           <el-table-column prop="id" label="ID" width="80" />
           <el-table-column prop="ruleName" label="规则名称" min-width="160" show-overflow-tooltip />
-          <el-table-column label="广告档案" min-width="180" show-overflow-tooltip>
-            <template #default="s">
-              <span>{{ profileLabel(s.row.profileid) }}</span>
-              <span style="color:#909399;font-size:12px"> #{{ s.row.profileid }}</span>
-            </template>
+          <el-table-column label="站点-店铺" min-width="180" show-overflow-tooltip>
+            <template #default="s"><span>{{ profileLabel(s.row.profileid) }}</span></template>
           </el-table-column>
           <el-table-column label="目标" min-width="260" show-overflow-tooltip>
             <template #default="s">
@@ -66,7 +67,7 @@
     </el-row>
 
     <!-- 新建/编辑规则 -->
-    <el-dialog v-model="state.dialogVisible" :title="state.editId ? '编辑自动加词规则' : '新建自动加词规则'" width="640px">
+    <el-dialog v-model="state.dialogVisible" :title="state.editId ? '编辑自动加词规则' : '新建自动加词规则'" width="1000px" top="5vh">
       <el-form :model="state.form" label-width="120px" size="default">
         <el-form-item label="规则名称" required>
           <el-input v-model="state.form.ruleName" placeholder="例如：高转化搜索词转精准" />
@@ -89,6 +90,21 @@
             <el-option v-for="item in state.adgroupOptions" :key="item.id" :label="item.label" :value="String(item.id)" />
           </el-select>
         </el-form-item>
+        <el-form-item label="快速模板">
+          <div style="width:100%">
+            <el-button v-for="t in RULE_TEMPLATES" :key="t.key" size="small" :title="t.desc" @click="applyTemplate(t)">{{ t.name }}</el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="触发条件组">
+          <div style="width:100%">
+            <ConditionGroupEditor v-model="state.form.conditionGroups" />
+            <div style="font-size:12px;color:#909399;margin-top:6px">
+              条件组之间「任一命中即执行」，组内可切换「且/或」。下方旧版简化阈值仅兼容旧规则；条件组留空时回退旧阈值。
+            </div>
+          </div>
+        </el-form-item>
+        <el-collapse>
+          <el-collapse-item title="旧版简化阈值（兼容旧规则）" name="legacy">
         <el-form-item label="最小点击数">
           <el-input-number v-model="state.form.minClicks" :min="1" :max="10000" />
         </el-form-item>
@@ -114,6 +130,8 @@
         <el-form-item label="启用">
           <el-switch v-model="state.form.enabled" active-text="启用" inactive-text="停用" />
         </el-form-item>
+          </el-collapse-item>
+        </el-collapse>
       </el-form>
       <template #footer>
         <el-button @click="state.dialogVisible=false">取消</el-button>
@@ -193,6 +211,24 @@
         <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
       </el-table>
     </el-dialog>
+
+    <!-- 失败告警：右上角红色角标点击打开，集中展示亚马逊写入失败原因 -->
+    <el-dialog v-model="state.failureVisible" title="自动加词失败告警" width="1150px">
+      <el-alert type="error" :closable="false" show-icon style="margin-bottom:10px"
+        :title="'最近写入失败 ' + state.failureCount + ' 条（多为广告组已达亚马逊关键词上限 / Token 失效等）。失败不影响其他候选，修正后可重新扫描重试。'" />
+      <el-table :data="state.failureLogs" size="small" max-height="540" border v-loading="state.failureLoading">
+        <el-table-column prop="execTime" label="失败时间" width="160" />
+        <el-table-column prop="ruleId" label="规则" width="70" />
+        <el-table-column label="档案" width="150">
+          <template #default="s">{{ profileLabel(s.row.profileid) }}</template>
+        </el-table-column>
+        <el-table-column prop="queryText" label="搜索词" min-width="160" show-overflow-tooltip />
+        <el-table-column label="广告组" min-width="160" show-overflow-tooltip>
+          <template #default="s">{{ adgroupLabel(s.row.adgroupid) }} <span style="color:#909399">#{{ s.row.adgroupid }}</span></template>
+        </el-table-column>
+        <el-table-column prop="reason" label="失败原因" min-width="360" show-overflow-tooltip />
+      </el-table>
+    </el-dialog>
   </div>
 </template>
 
@@ -204,6 +240,9 @@ import GlobalTable from "@/components/Table/GlobalTable/index.vue";
 import autoKeywordApi from '@/api/amazon/advertisement/autoKeywordApi.js';
 import advertApi from '@/api/amazon/advertisement/report/advertApi.js';
 import advAdgroupApi from '@/api/amazon/advertisement/report/advAdgroupApi.js';
+import { formatSiteLabel } from '@/utils/index.js';
+import ConditionGroupEditor from './ConditionGroupEditor.vue';
+import { defaultDSL, isEmptyDSL, RULE_TEMPLATES } from './conditionDict.js';
 
 const globalTable = ref();
 const state = reactive({
@@ -211,6 +250,7 @@ const state = reactive({
   ruleStateFilter: '',
   groupId: '',
   profileLabel: '',
+  profileRawMap: {},
   profileOptions: [],
   campaignOptions: [],
   adgroupOptions: [],
@@ -221,6 +261,10 @@ const state = reactive({
   logVisible: false,
   logAction: '',
   logs: [],
+  failureVisible: false,
+  failureLoading: false,
+  failureCount: 0,
+  failureLogs: [],
   candidateVisible: false,
   candidateLoading: false,
   executingCandidates: false,
@@ -233,7 +277,8 @@ const state = reactive({
     ruleName: '', profileid: '', campaignid: '', adgroupid: '',
     minClicks: 5, minConversions: 1, maxAcosPct: 0,
     lookbackDays: 30, defaultBid: 0.30, maxAddPerRun: 20,
-    cron: '0 0 6 * * ?', enabled: true
+    cron: '0 0 6 * * ?', enabled: true,
+    conditionGroups: defaultDSL()
   }
 });
 
@@ -241,7 +286,7 @@ function changeGroup(data) {
   state.queryParams.profileid = data.profileid;
   state.groupId = data.groupid || sessionStorage.getItem('ad_group_com_groupid') || '';
   const p = data.profile || {};
-  state.profileLabel = p.name || p.sellerid || p.market || '';
+  state.profileLabel = p.name || p.market || '';
   loadProfileOptions();
   loadCampaignOptions(state.queryParams.profileid, true);
   handleQuery();
@@ -272,12 +317,24 @@ function loadProfileOptions() {
   const groupid = currentGroupId();
   if (!groupid) return;
   advertApi.loadProfile({ groupid }).then(res => {
-    const options = (res.data || []).filter(p => p && p.id != null).map(p => ({
-      id: String(p.id),
-      label: [p.name || p.market || '', p.sellerid || ''].filter(Boolean).join(' / ') + '（' + p.id + '）'
-    }));
+    const options = (res.data || []).filter(p => p && p.id != null).map(p => {
+      state.profileRawMap[String(p.id)] = p;
+      return { id: String(p.id), label: siteShopLabel(p) };
+    });
     mergeOptions(state.profileOptions, options);
   }).catch(() => {});
+}
+/** 站点-店铺名：把 profile 原始数据适配全站 formatSiteLabel（不展示 A15 sellerid 码） */
+function siteShopLabel(p) {
+  if (!p) return '';
+  const row = {
+    market: p.market || p.marketplace || p.marketname,
+    marketplacename: p.marketplacename || p.market,
+    marketplaceid: p.marketplaceid,
+    groupname: p.name || p.groupname || p.shopName || p.gname
+  };
+  const label = formatSiteLabel(row);
+  return label && label !== '--' ? label : (p.name || p.market || String(p.id || ''));
 }
 function loadCampaignOptions(profileid, merge) {
   if (!profileid) { if (!merge) state.campaignOptions = []; return; }
@@ -313,9 +370,11 @@ function optionLabel(options, id) {
   return item ? item.label : '';
 }
 function profileLabel(id) {
+  const raw = state.profileRawMap[String(id)];
+  if (raw) return siteShopLabel(raw);
   const label = optionLabel(state.profileOptions, id);
   if (label) return label;
-  if (String(id) === String(state.queryParams.profileid) && state.profileLabel) return state.profileLabel + '（' + id + '）';
+  if (String(id) === String(state.queryParams.profileid) && state.profileLabel) return state.profileLabel;
   return String(id || '');
 }
 function campaignLabel(id) { return optionLabel(state.campaignOptions, id) || String(id || ''); }
@@ -334,8 +393,13 @@ function resetForm() {
     ruleName: '', profileid: state.queryParams.profileid || '', campaignid: '', adgroupid: '',
     minClicks: 5, minConversions: 1, maxAcosPct: 0,
     lookbackDays: 30, defaultBid: 0.30, maxAddPerRun: 20,
-    cron: '0 0 6 * * ?', enabled: true
+    cron: '0 0 6 * * ?', enabled: true,
+    conditionGroups: defaultDSL()
   };
+}
+function applyTemplate(t) {
+  state.form.conditionGroups = t.build();
+  ElMessage.success('已套用模板「' + t.name + '」，可继续调整条件');
 }
 function openAdd() {
   resetForm();
@@ -354,7 +418,8 @@ function openEdit(row) {
     maxAcosPct: row.maxAcos == null ? 0 : Number((row.maxAcos*100).toFixed(0)),
     lookbackDays: row.lookbackDays, defaultBid: row.defaultBid,
     maxAddPerRun: row.maxAddPerRun, cron: row.cron || '0 0 6 * * ?',
-    enabled: row.ruleState === 'ENABLED'
+    enabled: row.ruleState === 'ENABLED',
+    conditionGroups: (row.conditionGroups && !isEmptyDSL(row.conditionGroups)) ? JSON.parse(JSON.stringify(row.conditionGroups)) : defaultDSL()
   };
   loadProfileOptions();
   loadCampaignOptions(state.form.profileid, false);
@@ -379,7 +444,8 @@ function submitRule() {
     defaultBid: state.form.defaultBid,
     maxAddPerRun: state.form.maxAddPerRun,
     cron: state.form.cron,
-    ruleState: state.form.enabled ? 'ENABLED' : 'DISABLED'
+    ruleState: state.form.enabled ? 'ENABLED' : 'DISABLED',
+    conditionGroups: isEmptyDSL(state.form.conditionGroups) ? null : state.form.conditionGroups
   };
   autoKeywordApi.save(payload).then(() => {
     ElMessage.success('保存成功'); state.dialogVisible = false; handleQuery();
@@ -450,8 +516,20 @@ function loadLogs() {
   if (state.queryParams.profileid) p.profileid = state.queryParams.profileid;
   autoKeywordApi.logs(p).then(res => { state.logs = res.data || []; });
 }
+function loadFailures() {
+  // 失败告警取全档案最近 FAILED 日志（不按当前档案过滤，避免漏看其他广告组失败）
+  return autoKeywordApi.logs({ action: 'FAILED', limit: 200 }).then(res => {
+    state.failureLogs = res.data || [];
+    state.failureCount = state.failureLogs.length;
+  }).catch(() => { state.failureLogs = []; state.failureCount = 0; });
+}
+function openFailures() {
+  state.failureVisible = true;
+  state.failureLoading = true;
+  loadFailures().finally(() => { state.failureLoading = false; });
+}
 
-onMounted(() => { handleQuery(); });
+onMounted(() => { handleQuery(); loadFailures(); });
 </script>
 
 <style scoped>

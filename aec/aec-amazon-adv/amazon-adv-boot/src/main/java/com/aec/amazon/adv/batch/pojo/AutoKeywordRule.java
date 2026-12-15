@@ -68,6 +68,18 @@ public class AutoKeywordRule {
     @Column(name = "cron")
     private String cron;
 
+    /** 条件组 DSL（JSON）。为 NULL 时后端回退旧扁平阈值逻辑（兼容旧规则） */
+    @Column(name = "condition_groups", columnDefinition = "TEXT")
+    private String conditionGroups;
+
+    /** 执行方式：AUTO=系统自动 / MANUAL=人工确认后 */
+    @Column(name = "exec_mode")
+    private String execMode;
+
+    /** 失败告警开关：OFF / ON_FAILURE */
+    @Column(name = "fail_action")
+    private String failAction;
+
     @Column(name = "rule_state")
     private String ruleState;
 

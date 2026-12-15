@@ -18,6 +18,15 @@
    - 覆盖全部基于 `readLine()` 的报告解析器（39+ 个：库存/订单/财务/FBA 费用/退货等），在入库最上游丢弃 amzn.gr. 数据行。
 2. **商品 listing 同步入口**：`aec/aec-amazon/amazon-boot/src/main/java/com/aec/amazon/product/service/impl/ProductBatchSyncServiceImpl.java` 的 `syncOne()` 中，拿到 sku 后若以 `amzn.gr.` 开头直接跳过。
    - 单测：`aec/aec-amazon/amazon-boot/src/test/java/com/aec/amazon/report/SkuFilteringBufferedReaderTest.java`（4 项全绿）。
+3. **利润重算入口（2026-12-15 新增）**：`ProfitV2ServiceImpl.recalculate()` 循环内 `skuRaw.trim().toLowerCase().startsWith("amzn.gr.")` 直接 continue。此前源表 `t_amz_settlement_summary_sku_month` 的历史 amzn.gr 残留借重算写回 `t_profit_result_v2`，再被 DQ 扫成成本问题——这是"删了又回来"的第三路径。
+4. **DQ 规则层双保险（2026-12-15 新增）**：`t_dq_rule` 的 `PROFIT_COST_MISSING` 三条 SQL 已加 `sku NOT LIKE 'amzn.gr.%' AND asin NOT LIKE 'amzn.gr.%'`，即使有残留也不生成问题。
+
+## 2026-12-15 回潮复盘（务必记住）
+
+- 12-14 清理漏了两张表：利润源表 `t_amz_settlement_summary_sku_month`、利润结果表 `t_profit_result_v2`（各 11 行 amzn.gr）。
+- 链路：源表残留 → 重算读全表无过滤 → 写回利润表（purchase_cost=NULL）→ 凌晨 04:25 DQ 定时全量扫描按 `purchase_cost IS NULL` 扫成 11 条 P0 成本问题 → 排在问题工作台前排、补不到图 → 用户观感"图片/Action 不展示 + 成本问题又跳出来"。
+- 12-15 修复：备份（前缀 `_bak2_amzngr_*`）后清理 4 处（source 11 / profit 11 / issue 11 / evidence 22）+ 新增上述第 3、4 道防线 + 关闭 127 条"成本已匹配仍 OPEN"的历史 issue（保留 19 条真缺失）。
+- **教训：清理 amzn.gr 必须扫全部约 110 张含 SKU 字段的表，尤其别漏利润源表/结果表；DQ 引擎只 upsert 不自动关闭已修复 issue，需显式走 status 接口关闭。**
 
 ## 数据清理（2026-12-14 已执行）
 
