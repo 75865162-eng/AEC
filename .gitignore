@@ -39,3 +39,6 @@ docs/memory/
 
 # Playwright 生产逐页验收证据（含 node_modules 与生产登录脚本，仅本地交付不入库）
 outputs/aec-final-acceptance/
+
+# Playwright 本地验收脚本与截图/结果（不入库）
+acceptance/
