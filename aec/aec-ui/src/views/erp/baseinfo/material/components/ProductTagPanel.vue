@@ -155,35 +155,58 @@ const weightHint = computed(() => {
 // 故按 asin 桥接：拉全量后前端过滤 asin===props.sku，打标时用 health 行里的真实子SKU 落库，
 // 这样商品策略中心按 sku 能读到，且归因到该 ASIN（"匹配过去就是该 ASIN 的属性"）。
 function loadData() {
-	Promise.all([
+	// 各接口独立容错：站点只依赖 health，标签/主档/权重任一失败不影响展示，避免全量 tags(2.7MB)解析失败拖垮整页。
+	Promise.allSettled([
 		p1StrategyApi.queryHealth({ limit: 5000 }),
-		p1StrategyApi.queryTags({ limit: 10000 }),
+		p1StrategyApi.queryTags({ dimension: 'A', limit: 10000 }),
 		p1StrategyApi.queryProfiles({ limit: 5000 }),
 		p1ForecastApi.queryWeights()
-	]).then(([hres, tres, pres, wres]) => {
+	]).then(results => {
 		const asin = props.sku;
-		const healthAll = hres.data || [];
-		const tagsAll = tres.data || [];
+		const val = i => (results[i].status === 'fulfilled' ? (results[i].value.data || []) : []);
+		const healthAll = val(0);   // 全部健康行
+		const tagsA = val(1);       // A维标签（用于定位该ASIN的子SKU，B/C/D/F 在选择站点时按需补拉）
+		const profilesAll = val(2);
+		weightRows.value = val(3);
+
 		// 该 ASIN 的站点行（每行含真实子SKU/站点）
 		let sitesRows = healthAll.filter(h => h.asin === asin);
-		// 兜底：health 无该 ASIN 时，若本地SKU恰好就是某子SKU则按 sku 取；否则单站点占位
 		if (!sitesRows.length) sitesRows = healthAll.filter(h => h.sku === asin);
-		profiles.value = (pres.data || []).filter(p => p.asin === asin || p.sku === asin);
-		weightRows.value = wres.data || [];
-		sites.value = sitesRows.length ? sitesRows : [{ sku: asin, asin: props.asin || asin, marketplaceid: props.marketplaceid }];
-		// 标签按 asin 过滤，key 用真实子SKU|站点，保证与展示/落库一致
-		for (const k of Object.keys(tagMap)) delete tagMap[k];
-		const siteSkus = new Set(sitesRows.map(s => s.sku));
-		for (const t of tagsAll) {
-			if (t.asin !== asin && !siteSkus.has(t.sku)) continue;
-			const key = t.sku + '|' + (t.marketplaceid || '');
-			if (!tagMap[key]) tagMap[key] = {};
-			tagMap[key]['tag_' + t.dimension] = t.tagCode;
-			tagMap[key]['src_' + t.dimension] = t.source;
+		// 兜底：A维标签里按 asin 也能定位站点
+		if (!sitesRows.length) {
+			const seen = {};
+			for (const t of tagsA) {
+				if (t.asin !== asin) continue;
+				const k = (t.sku || '') + '|' + (t.marketplaceid || '');
+				if (!seen[k]) { seen[k] = 1; sitesRows.push({ sku: t.sku, asin: t.asin, marketplaceid: t.marketplaceid }); }
+			}
 		}
+		sites.value = sitesRows.length ? sitesRows : [{ sku: asin, asin: props.asin || asin, marketplaceid: props.marketplaceid }];
+		profiles.value = profilesAll.filter(p => p.asin === asin || p.sku === asin);
 		activeSiteIdx.value = 0;
 		fillProfile();
-	}).catch(e => ElMessage.error('标签加载失败：' + (e.message || '未知错误')));
+		loadTagsForSites();
+	});
+}
+
+// 按维度分别拉标签（单次响应小，避免 7201 条全量 JSON 在前端解析失败），合并到 tagMap
+function loadTagsForSites() {
+	const asin = props.sku;
+	const siteSkus = new Set(sites.value.map(s => s.sku).filter(Boolean));
+	if (!siteSkus.size) return;
+	for (const k of Object.keys(tagMap)) delete tagMap[k];
+	Promise.allSettled(dims.map(d => p1StrategyApi.queryTags({ dimension: d.k, limit: 5000 }))).then(results => {
+		results.forEach(r => {
+			if (r.status !== 'fulfilled') return;
+			for (const t of (r.value.data || [])) {
+				if (t.asin !== asin && !siteSkus.has(t.sku)) continue;
+				const key = t.sku + '|' + (t.marketplaceid || '');
+				if (!tagMap[key]) tagMap[key] = {};
+				tagMap[key]['tag_' + t.dimension] = t.tagCode;
+				tagMap[key]['src_' + t.dimension] = t.source;
+			}
+		});
+	});
 }
 
 function fillProfile() {
