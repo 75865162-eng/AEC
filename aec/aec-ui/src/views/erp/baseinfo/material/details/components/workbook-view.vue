@@ -132,7 +132,9 @@ const wb = computed(() => {
     competitors: Array.isArray(d.competitors) ? d.competitors : [],
     suppliers: Array.isArray(d.suppliers) ? d.suppliers : [],
     keywords: Array.isArray(d.keywords) ? d.keywords : [],
-    improvement: (d.improvement && typeof d.improvement === 'object') ? d.improvement : {}
+    // improvement 可能是空模板(缺 rows)或缺字段,必须补 rows:[] 兜底,
+    // 否则模板里 wb.improvement.rows.length 读 undefined.length 抛错,导致整个工作簿(区域1-5)不渲染
+    improvement: Object.assign({ rows: [] }, (d.improvement && typeof d.improvement === 'object') ? d.improvement : {})
   }
 })
 
@@ -160,6 +162,7 @@ function cell(row, f) {
 
 // 移植自编辑页 calc()，公式保持一致；缺关键输入返回 null，保持 NEEDS_DATA，不补零伪造利润
 function calc(row) {
+  if (!row || typeof row !== 'object') row = {}
   const num = v => (typeof v === 'number' && isFinite(v)) ? v : null
   const L = num(row.lengthCm), W = num(row.widthCm), H = num(row.heightCm), AW = num(row.actualWeightKg)
   const SP = num(row.suggestedPrice), PC = num(row.purchaseCost), OF = num(row.oceanFreightUnitPrice), EX = num(row.exchangeRate)

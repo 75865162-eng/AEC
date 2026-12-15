@@ -74,6 +74,11 @@
 	 <el-divider />
 	 <!-- 商品详情工作簿：只读展示编辑页所填的区域1-5内容 -->
 	 <WorkbookView :raw="baseInfo.workbookDetail" />
+	 <!-- 经营标签：A/B/C/D/F 五维打标 + 经营主档（与商品策略中心共用标签表，按SKU+站点+ASIN匹配） -->
+	 <div v-if="type=='product'&&baseInfo.sku" id="optag" class="tab-scroll">
+		 <h3>经营标签</h3>
+		 <ProductTagPanel :sku="baseInfo.sku" :asin="baseInfo.asin||''" />
+	 </div>
 	 <div v-if="baseInfo.issfg=='2'&&parentList&&type=='product'">
 	 <h3 id="parent" class="tab-scroll">父SKU信息</h3>
 		<el-descriptions  :column="1"  size="default" >
@@ -475,6 +480,7 @@ import warehouseApi from '@/api/erp/warehouse/warehouseApi.js';
 import materialApi from '@/api/erp/material/materialApi.js';
 import Template_item_edit from "@/views/finance/report/templates/components/template_item_edit.vue";
 import WorkbookView from "./workbook-view.vue";
+import ProductTagPanel from "../../components/ProductTagPanel.vue";
 
 		let router = useRouter();
 		const type=router.currentRoute.value.query.type?router.currentRoute.value.query.type:"product";

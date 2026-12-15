@@ -137,6 +137,7 @@
 	        <template #default="scope">
 	          <el-space>
 	            <el-button type="primary" link @click.stop="productDetails(scope.row)">详情</el-button>
+	            <el-button type="primary" link @click.stop="openStrategyTag(scope.row)">经营打标</el-button>
 	            <el-button type="primary" v-if="!scope.row.isDelete" link @click.stop="productEdit(scope.row)">编辑</el-button>
 	            <el-dropdown v-if="!scope.row.isDelete"  :hide-on-click="false">
 	              <span class="el-dropdown-link">
@@ -170,7 +171,12 @@
 		  	</span>
 		  </template>
 	</el-dialog>
-	
+
+	<!-- 经营打标：与商品策略中心共用的 A/B/C/D/F 五维标签 + 经营主档 -->
+	<el-dialog v-model="strategyTagVisible" :title="'经营打标 · ' + strategyTagSku" width="640px" top="6vh" destroy-on-close>
+		<ProductTagPanel v-if="strategyTagVisible && strategyTagSku" :sku="strategyTagSku" :asin="strategyTagAsin" />
+	</el-dialog>
+
 </template>
 
 <script setup>
@@ -185,6 +191,7 @@
 	import {getAllTags} from '@/api/sys/admin/tag.js';
 	import {dateFormat} from "@/utils/index";
 	import inventoryApi from '@/api/erp/inventory/inventoryApi.js';
+	import ProductTagPanel from "./components/ProductTagPanel.vue";
 	const emitter = inject("emitter");
 	const headerRef=ref();
 	let router = useRouter()
@@ -199,6 +206,9 @@
 		checkTags:'',
 		nowTagProRow:{},
 		markVisable:false,
+		strategyTagVisible:false,
+		strategyTagSku:'',
+		strategyTagAsin:'',
 		inventoryList:[],
 		overseainventoryList:[],
 		pricelist:[],
@@ -206,7 +216,12 @@
 		defaultSort:{"prop": 'opttime', "order": 'descending' }
 		})
 		let {loading,tableData,tagsList,markprops,tagsValue,checkTags,nowTagProRow,markVisable,queryParams,defaultSort,
-		inventoryList,pricelist,activeName,overseainventoryList}=toRefs(state)
+		inventoryList,pricelist,activeName,overseainventoryList,strategyTagVisible,strategyTagSku,strategyTagAsin}=toRefs(state)
+		function openStrategyTag(row){
+			strategyTagSku.value=row.sku||'';
+			strategyTagAsin.value='';
+			strategyTagVisible.value=true;
+		}
 		  function handleRowClick(row,field){
 			  if(field.property=="image"||field.property=="sku"
 			  ||field.property=="category"||field.property=="createdate"
