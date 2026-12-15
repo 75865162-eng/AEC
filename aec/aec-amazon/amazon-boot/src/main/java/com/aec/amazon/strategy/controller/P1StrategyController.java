@@ -137,6 +137,12 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.queryWeightHistory(sku, marketplaceid, limit));
     }
 
+    @ApiOperation("回滚淡旺季权重到指定历史记录的旧值（形成新审计链）")
+    @PostMapping("/weight/restore")
+    public Result<Map<String, Object>> restoreWeight(@RequestParam Long historyId) {
+        return Result.success(p1StrategyService.restoreWeightFromHistory(historyId));
+    }
+
     @ApiOperation("全站复用：按 SKU 批量取产品图片可访问 URL（SKU 左侧图片默认规则）")
     @GetMapping("/product-images")
     public Result<Map<String, String>> productImages(@RequestParam List<String> skus) {

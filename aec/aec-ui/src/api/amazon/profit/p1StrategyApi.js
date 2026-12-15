@@ -55,6 +55,10 @@ function queryWeightHistory(sku, marketplaceid, limit) {
 function recalcReplenish(dryRun) {
 	return request.post('/amazon/api/v1/replenish3/recalculate', null, { params: { dryRun: dryRun !== false } });
 }
+// 回滚权重到指定历史记录的旧值
+function restoreWeight(historyId) {
+	return request.post('/amazon/api/v1/strategy/weight/restore', null, { params: { historyId } });
+}
 
 // 全站复用：按 SKU 批量取产品图片可访问 URL（SKU 左侧图片默认规则）
 function productImages(skus) {
@@ -74,5 +78,5 @@ function productImages(skus) {
 
 export default {
 	queryHealth, queryTags, recalculate, saveTag, batchImportTags, queryProfiles, saveProfile, productImages,
-	queryWeights, queryWeight, saveWeight, batchImportWeights, queryWeightHistory, recalcReplenish
+	queryWeights, queryWeight, saveWeight, batchImportWeights, queryWeightHistory, recalcReplenish, restoreWeight
 };

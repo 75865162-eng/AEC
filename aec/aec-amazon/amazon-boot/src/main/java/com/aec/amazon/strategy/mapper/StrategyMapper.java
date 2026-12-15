@@ -74,6 +74,7 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
     List<Map<String, Object>> selectWeightHistory(@Param("sku") String sku,
                                                   @Param("marketplaceid") String marketplaceid,
                                                   @Param("limit") Integer limit);
+    Map<String, Object> selectWeightHistoryById(@Param("id") Long id);
 
     // ===== 需求预测：查询 + 幂等写 =====
     List<ProductDemandForecast> selectForecasts(@Param("sku") String sku,

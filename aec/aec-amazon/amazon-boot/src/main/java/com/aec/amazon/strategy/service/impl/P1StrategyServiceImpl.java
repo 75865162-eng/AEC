@@ -613,20 +613,22 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         String confidence = cnt >= 12 ? "HIGH" : cnt >= 6 ? "MEDIUM" : "LOW";
         w.setConfidence(confidence);
         int rows = baseMapper.upsertWeight(w);
-        // 变化历史：仅当旧值存在且 12 月权重/来源发生实质变化才记录
-        if (old != null) {
-            String oldW = weightJson(old), newW = weightJson(w);
-            boolean changed = !oldW.equals(newW) || !str(old.getSource()).equalsIgnoreCase(str(w.getSource()));
-            if (changed) {
-                baseMapper.insertWeightHistory(w.getSellerAccountId(), w.getSku(), market,
-                    oldW, newW, old.getSource(), w.getSource(), old.getConfidence(), confidence,
-                    str(w.getReason()).isEmpty() ? "人工保存权重" : w.getReason(), w.getSellerAccountId());
-            }
+        // 变化历史：新增（old=null，old_weights 记 null 表示新增前无值）或权重/来源实质变化都记录，支撑审计与回滚。
+        String oldW = weightJson(old), newW = weightJson(w);
+        boolean changed = old == null
+                || !oldW.equals(newW)
+                || !str(old.getSource()).equalsIgnoreCase(str(w.getSource()));
+        if (changed) {
+            baseMapper.insertWeightHistory(w.getSellerAccountId(), w.getSku(), market,
+                oldW, newW, old == null ? null : old.getSource(), w.getSource(),
+                old == null ? null : old.getConfidence(), confidence,
+                str(w.getReason()).isEmpty() ? (old == null ? "初始导入权重" : "人工保存权重") : w.getReason(),
+                w.getSellerAccountId());
         }
         r.put("ok", rows > 0);
         r.put("configuredMonths", cnt);
         r.put("version", w.getVersion());
-        r.put("changed", old != null && !weightJson(old).equals(weightJson(w)));
+        r.put("changed", changed);
         return r;
     }
 
@@ -713,6 +715,57 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     public List<Map<String, Object>> queryWeightHistory(String sku, String marketplaceid, Integer limit) {
         int lim = limit == null || limit <= 0 ? 50 : Math.min(limit, 500);
         return baseMapper.selectWeightHistory(sku, marketplaceid, lim);
+    }
+
+    @Override
+    public Map<String, Object> restoreWeightFromHistory(Long historyId) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        if (historyId == null) { r.put("ok", false); r.put("reason", "历史ID不能为空"); return r; }
+        Map<String, Object> h = baseMapper.selectWeightHistoryById(historyId);
+        if (h == null) { r.put("ok", false); r.put("reason", "历史记录不存在"); return r; }
+        String sku = str(h.get("sku"));
+        String market = h.get("marketplaceid") == null ? "" : str(h.get("marketplaceid"));
+        String oldWeights = h.get("old_weights") == null ? null : str(h.get("old_weights"));
+        if (sku.isEmpty() || oldWeights == null || oldWeights.isEmpty() || "null".equalsIgnoreCase(oldWeights)) {
+            r.put("ok", false); r.put("reason", "该历史为初始新增（无旧值），无法回滚到更早版本"); return r;
+        }
+        Integer[] arr = parseWeightJson(oldWeights);
+        if (arr == null) { r.put("ok", false); r.put("reason", "历史权重格式非法"); return r; }
+        ProductSeasonalityWeights w = new ProductSeasonalityWeights();
+        w.setSku(sku); w.setMarketplaceid(market);
+        Object asin = h.get("asin"); w.setAsin(asin == null ? null : str(asin));
+        Object sa = h.get("seller_account_id"); w.setSellerAccountId(sa == null ? null : parseLong(sa));
+        Integer[] keys = arr;
+        w.setW1(keys[0]); w.setW2(keys[1]); w.setW3(keys[2]); w.setW4(keys[3]);
+        w.setW5(keys[4]); w.setW6(keys[5]); w.setW7(keys[6]); w.setW8(keys[7]);
+        w.setW9(keys[8]); w.setW10(keys[9]); w.setW11(keys[10]); w.setW12(keys[11]);
+        String src = h.get("old_source") == null ? "SYSTEM" : str(h.get("old_source"));
+        w.setSource(src.isEmpty() ? "SYSTEM" : src);
+        w.setReason("回滚到历史记录 #" + historyId + " 的旧值");
+        Map<String, Object> saved = saveWeight(w);
+        boolean ok = Boolean.TRUE.equals(saved.get("ok"));
+        r.put("ok", ok);
+        r.put("sku", sku);
+        r.put("restoredFromHistoryId", historyId);
+        r.put("reason", ok ? null : saved.get("reason"));
+        return r;
+    }
+
+    /** 解析 [100,null,90,...] 形式的12月权重JSON数组；非法返回 null。 */
+    private Integer[] parseWeightJson(String json) {
+        String s = json == null ? "" : json.trim();
+        if (!s.startsWith("[") || !s.endsWith("]")) return null;
+        String body = s.substring(1, s.length() - 1).trim();
+        if (body.isEmpty()) return null;
+        String[] parts = body.split(",", -1);
+        if (parts.length != 12) return null;
+        Integer[] out = new Integer[12];
+        for (int i = 0; i < 12; i++) {
+            String p = parts[i].trim();
+            if ("null".equalsIgnoreCase(p) || p.isEmpty()) { out[i] = null; continue; }
+            try { out[i] = Integer.valueOf(p); } catch (NumberFormatException e) { return null; }
+        }
+        return out;
     }
 
     // ===== 类型转换辅助 =====

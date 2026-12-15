@@ -49,6 +49,12 @@
 						</el-table-column>
 						<el-table-column prop="change_reason" label="原因" min-width="160" show-overflow-tooltip />
 						<el-table-column prop="change_time" label="时间" width="160" />
+						<el-table-column label="操作" width="80" fixed="right">
+							<template #default="s">
+								<el-button size="mini" type="text" :disabled="!s.row.old_weights || s.row.old_weights==='null'"
+									@click="doRestore(s.row)">回滚</el-button>
+							</template>
+						</el-table-column>
 					</el-table>
 				</el-tab-pane>
 			</el-tabs>
@@ -239,6 +245,15 @@ function loadHistory() {
 		.then(res => { historyRows.value = res.data || []; })
 		.catch(() => { historyRows.value = []; })
 		.finally(() => { histLoading.value = false; });
+}
+function doRestore(row) {
+	ElMessageBox.confirm(`确认回滚 SKU ${row.sku} 的权重到此记录变更前的值？将形成新的审计历史。`, '回滚确认', { type: 'warning' })
+		.then(() => p1StrategyApi.restoreWeight(row.id))
+		.then(res => {
+			const d = res.data || {};
+			if (d.ok) { ElMessage.success('已回滚到历史版本'); loadHistory(); }
+			else ElMessage.error('回滚失败：' + (d.reason || '未知'));
+		}).catch(() => {});
 }
 function fmtWeights(json) {
 	if (!json) return '—';

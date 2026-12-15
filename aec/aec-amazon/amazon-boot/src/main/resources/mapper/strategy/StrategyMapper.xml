@@ -187,6 +187,9 @@
 		ORDER BY change_time DESC, id DESC
 		LIMIT #{limit}
 	</select>
+	<select id="selectWeightHistoryById" resultType="java.util.HashMap">
+		SELECT * FROM product_seasonality_weight_history WHERE id = #{id}
+	</select>
 
 	<!-- 需求预测查 -->
 	<select id="selectForecasts" resultType="com.aec.amazon.strategy.pojo.entity.ProductDemandForecast">

@@ -74,6 +74,9 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
     /** 查询权重变化历史（审计/回滚依据）。 */
     List<Map<String, Object>> queryWeightHistory(String sku, String marketplaceid, Integer limit);
 
+    /** 回滚到指定历史记录的旧值（取该记录 old_weights 写回，形成新的审计链）。 */
+    Map<String, Object> restoreWeightFromHistory(Long historyId);
+
     /**
      * 全站复用：按 SKU 批量取商品主档图片可访问 URL（国家-店铺名/SKU 图片默认规则的数据源）。
      * 复用 selectProductImages + FileUpload.getPictureImage，不补造 URL；返回 key 含 sku 与 sku|marketplaceid 两种。
