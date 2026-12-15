@@ -11,8 +11,11 @@
     </sql>
 
     <!-- ASIN 补齐：t_dq_issue 的问题多为规则按 SKU 采集，规则 SQL 常不带 asin 列导致 issue.asin 全 NULL。
-         产品主档 t_product_info 是 SKU→ASIN 唯一事实源，查询时按 object_id(sku) 实时补齐：
-         优先用 issue 自带 asin（如 PRODUCT_KEY_MISSING 采集到的），无值才取主档；主档无此 SKU 则保持 NULL（不臆造）。
+         产品主档 t_product_info 是 SKU→ASIN 唯一事实源，查询时按 object_id 实时补齐：
+         优先用 issue 自带 asin，无值才取主档；主档无匹配则保持 NULL（不臆造）。
+         【修复】016 迁移后 PRODUCT_KEY_MISSING 的 object_id 改为「主档主键 id」（数字串），
+         原逻辑仅按 sku/fnsku 匹配，主键 id 永远匹配不上 → ASIN 列空、图片全灰，看似数据不完整。
+         这里把 CAST(id AS CHAR) 也作为匹配键纳入，主键 id / SKU / FNSKU 三种 object_id 均能补出真实 ASIN。
          只作用于列表查询，不写库，主档变化自动同步，显示与按 ASIN 筛选同时生效。 -->
     <sql id="asinJoin">
         LEFT JOIN (
@@ -22,6 +25,9 @@
                 UNION ALL
                 SELECT fnsku AS key_sku, asin FROM db_amazon.t_product_info
                 WHERE fnsku IS NOT NULL AND fnsku &lt;&gt; '' AND asin IS NOT NULL AND asin &lt;&gt; ''
+                UNION ALL
+                SELECT CAST(id AS CHAR) AS key_sku, asin FROM db_amazon.t_product_info
+                WHERE asin IS NOT NULL AND asin &lt;&gt; ''
             ) u GROUP BY key_sku
         ) pi ON pi.key_sku = i.object_id AND (i.asin IS NULL OR i.asin = '')
     </sql>

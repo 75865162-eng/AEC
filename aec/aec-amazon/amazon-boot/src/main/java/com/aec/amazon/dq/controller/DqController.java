@@ -139,6 +139,12 @@ public class DqController {
         return Result.success(dqRepairService.repairCapability(ruleCode));
     }
 
+    @ApiOperation("补录预检：按问题定位真实记录，带出已有字段并标注真正缺失项（只读）")
+    @GetMapping("/repair-preview")
+    public Result<Map<String, Object>> repairPreview(@RequestParam String issueKey) {
+        return Result.success(dqRepairService.repairPreview(issueKey));
+    }
+
     /**
      * 首页补录闭环：按 issueKey 定位真实问题对象，把值补录到真实源表，写审计留痕。
      * 前端不能伪造对象/租户/站点；操作人记录留痕。未知规则或无源表定位一律拒绝。

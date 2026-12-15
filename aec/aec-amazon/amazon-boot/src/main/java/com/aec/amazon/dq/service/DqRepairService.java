@@ -17,4 +17,13 @@ public interface DqRepairService {
 
     /** 某规则码是否支持首页补录（前端据此显示表单还是仅跳转）。 */
     Map<String, Object> repairCapability(String ruleCode);
+
+    /**
+     * 补录预检：按 issueKey 定位真实问题对象，读取其关联业务记录的真实当前值，
+     * 供前端「自动带出已有字段、只让补真正缺失字段」使用（只读，不写库、不臆造）。
+     *
+     * @param issueKey 问题幂等键
+     * @return 含 ruleCode、existing（真实字段值）、missing（缺失字段名列表）、reason（无法定位时）
+     */
+    Map<String, Object> repairPreview(String issueKey);
 }
