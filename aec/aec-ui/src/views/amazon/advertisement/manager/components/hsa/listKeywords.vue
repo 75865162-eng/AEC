@@ -291,7 +291,7 @@
 			{label:'应用建议竞价',value:'suggested'},
 		],
 		emits:null,
-		defaultSort:{ prop: 'keywordText', order: 'ascending' },
+		defaultSort:{ prop: 'impressions', order: 'descending' },
 		bindParams:{},
 		adStatesOptions:[
 				{name:'全部广告状态',value:'all',},

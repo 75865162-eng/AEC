@@ -235,7 +235,7 @@
 		times:'近7天',
 		queryParams:{},
 		emits:null,
-		defaultSort:{ prop: 'query', order: 'ascending' },
+		defaultSort:{ prop: 'impressions', order: 'descending' },
 		bindParams:{},
 		adStatesOptions:[
 				{name:'全部广告状态',value:'all',},

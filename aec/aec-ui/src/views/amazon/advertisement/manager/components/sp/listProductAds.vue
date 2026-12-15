@@ -490,7 +490,7 @@
 		queryParams:{},
 		batch:{text:'',input:false,value:'',},
 		emits:null,
-		defaultSort:{ prop: 'sku', order: 'ascending' },
+		defaultSort:{ prop: 'impressions', order: 'descending' },
 		bindParams:{},
 		adStatesOptions:[
 				{name:'全部广告状态',value:'all',},
