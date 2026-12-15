@@ -35,7 +35,10 @@ public class DqServiceImpl implements IDqService {
         for (Map<String, Object> r : bySeverity) {
             total += toLong(r.get("cnt"));
             open += toLong(r.get("open_cnt"));
-            if ("P0".equals(String.valueOf(r.get("severity")))) p0 += toLong(r.get("cnt"));
+            // P0 口径统一为「未闭环」：已 RESOLVED 的成本问题不再计入严重项，
+            // 与问题工作台默认只展示未闭环保持一致，避免出现「P0=146 但工作台看不到」的矛盾。
+            // 历史累计仍可经 bySeverity.cnt 追溯（cnt=历史全量，open_cnt=未闭环）。
+            if ("P0".equals(String.valueOf(r.get("severity")))) p0 += toLong(r.get("open_cnt"));
         }
         out.put("totalIssues", total);
         out.put("openIssues", open);

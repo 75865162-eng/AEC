@@ -358,7 +358,9 @@ export default {
       scanning: false,
       loading: false,
       page: 1,
-      q: { sellerAccountId:'', asin:'', marketplace:'', domainCode:'', issueType:'', severity:'', issueStatus:'', assignedUserId:'', limit:500 },
+      // 问题工作台默认只看未闭环：已 RESOLVED/IGNORED 的问题（如已补齐真实成本的成本缺失项）
+      // 不再占据工作台首屏——"没问题就不展示"。需要追溯历史时用上方「状态」下拉切到 RESOLVED/全部。
+      q: { sellerAccountId:'', asin:'', marketplace:'', domainCode:'', issueType:'', severity:'', issueStatus:'OPEN', assignedUserId:'', limit:500 },
       timeRange: [],
       domains: [
         {v:'PRODUCT',l:'商品'},{v:'ORDER',l:'订单'},{v:'FINANCE',l:'财务'},{v:'PROFIT',l:'利润'},
@@ -395,7 +397,7 @@ export default {
         {label:'健康评分', value: (o.healthScore!=null?o.healthScore:'--'), cls:'', sub:'参考值，非门禁依据'},
         {label:'问题总数', value: o.totalIssues||0, cls:'', sub:'跨全站业务域'},
         {label:'未闭环', value: o.openIssues||0, cls:'dq-warn', sub:'OPEN 状态'},
-        {label:'P0 严重', value: o.p0Issues||0, cls:'dq-danger', sub:'影响财务/利润/链路'}
+        {label:'P0 严重', value: o.p0Issues||0, cls:'dq-danger', sub:'未闭环·影响财务/利润/链路'}
       ];
     },
     // 待补录问题（未闭环；支持补录的优先，全部列出去掉纯跳转的由表单提示）
