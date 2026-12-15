@@ -33,6 +33,18 @@
 		</el-descriptions-item>
 	    <el-descriptions-item label="产品名称"  :span="2">{{baseInfo.name}}</el-descriptions-item>
 	    <el-descriptions-item label="英文名"  :span="2">{{baseInfo.englishName || '-'}}</el-descriptions-item>
+	  </el-descriptions>
+
+	  <!-- 利润试算（区域1-5）：紧跟产品名称/英文名，置顶展示；数据来自商品详情工作簿，只读 -->
+	  <WorkbookView :raw="baseInfo.workbookDetail" />
+
+	  <!-- 经营标签：A/B/C/D/F 五维打标 + 经营主档，放在区域1-5下面 -->
+	  <div v-if="type=='product'&&baseInfo.sku" id="optag" class="tab-scroll">
+		 <h3>经营标签</h3>
+		 <ProductTagPanel :sku="baseInfo.sku" :asin="baseInfo.asin||''" />
+	  </div>
+
+	  <el-descriptions  :column="1"  size="default" >
 	    <el-descriptions-item  label="SKU" :span="2">{{baseInfo.sku}}</el-descriptions-item>
 		<el-descriptions-item  v-if="type=='product'" label="产品类型" :span="2">
 			 <el-tag v-if="baseInfo.issfg=='0'" type="success" class="ml-2"  effect="plain">单独产品</el-tag>
@@ -72,13 +84,6 @@
 	    </el-descriptions-item>
 	  </el-descriptions>
 	 <el-divider />
-	 <!-- 商品详情工作簿：只读展示编辑页所填的区域1-5内容 -->
-	 <WorkbookView :raw="baseInfo.workbookDetail" />
-	 <!-- 经营标签：A/B/C/D/F 五维打标 + 经营主档（与商品策略中心共用标签表，按SKU+站点+ASIN匹配） -->
-	 <div v-if="type=='product'&&baseInfo.sku" id="optag" class="tab-scroll">
-		 <h3>经营标签</h3>
-		 <ProductTagPanel :sku="baseInfo.sku" :asin="baseInfo.asin||''" />
-	 </div>
 	 <div v-if="baseInfo.issfg=='2'&&parentList&&type=='product'">
 	 <h3 id="parent" class="tab-scroll">父SKU信息</h3>
 		<el-descriptions  :column="1"  size="default" >

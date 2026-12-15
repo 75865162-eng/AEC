@@ -8,51 +8,51 @@
 							 <el-link :underline="false"  href="#base">基本信息</el-link>
 						</template>
 					</el-tab-pane>
-					<el-tab-pane  v-if="(data.assemblyList&&data.assemblyList.length>0)||(data.parentList&&data.parentList.length>0)&&type=='product'" label="组合信息" name="2">
+					<el-tab-pane label="利润试算" name="2">
+						<template #label>
+							 <el-link :underline="false" href="#workbook">利润试算</el-link>
+						</template>
+					</el-tab-pane>
+					<el-tab-pane v-if="type=='product'" label="经营打标" name="3">
+						<template #label>
+							 <el-link :underline="false" href="#optag">经营打标</el-link>
+						</template>
+					</el-tab-pane>
+					<el-tab-pane  v-if="(data.assemblyList&&data.assemblyList.length>0)||(data.parentList&&data.parentList.length>0)&&type=='product'" label="组合信息" name="4">
 						<template #label>
 							 <el-link v-if="issfg=='1'" :underline="false"  href="#children">组合信息</el-link>
 							 <el-link v-else-if="issfg=='2'" :underline="false"  href="#parent">组合信息</el-link>
 							 <el-link v-else :underline="false"  href="#normal">组合信息</el-link>
 						</template>
 					</el-tab-pane>
-				    <el-tab-pane label="采购信息" name="3">
+				    <el-tab-pane label="采购信息" name="5">
 						<template #label>
 							 <el-link :underline="false" href="#purchase">采购信息</el-link>
 						</template>
 					</el-tab-pane>
-					<el-tab-pane label="规格信息" name="4">
+					<el-tab-pane label="规格信息" name="6">
 						<template #label>
 							 <el-link :underline="false" href="#specs">规格信息</el-link>
 						</template>
 					</el-tab-pane>
-					<el-tab-pane v-if="data.consumableList&&data.consumableList.length>0&&type=='product'" label="辅料关联" name="5">
+					<el-tab-pane v-if="data.consumableList&&data.consumableList.length>0&&type=='product'" label="辅料关联" name="7">
 						<template #label>
 							 <el-link :underline="false" href="#consumables">辅料关联</el-link>
 						</template>
 					</el-tab-pane>
-					<el-tab-pane v-if="data.consumablePList&&data.consumablePList.length>0&&type=='consumable'" label="辅料关联" name="5">
+					<el-tab-pane v-if="data.consumablePList&&data.consumablePList.length>0&&type=='consumable'" label="辅料关联" name="7">
 						<template #label>
 							 <el-link :underline="false" href="#consumablePs">辅料关联</el-link>
 						</template>
 					</el-tab-pane>
-				    <el-tab-pane v-if="data.customs&&type=='product'" label="物流信息" name="6">
+				    <el-tab-pane v-if="data.customs&&type=='product'" label="物流信息" name="8">
 						<template #label>
 							 <el-link :underline="false" href="#logistics">物流信息</el-link>
 						</template>
 					</el-tab-pane>
-					<el-tab-pane label="库存信息" name="7">
+					<el-tab-pane label="库存信息" name="9">
 						<template #label>
 							 <el-link :underline="false" href="#inv">库存信息</el-link>
-						</template>
-					</el-tab-pane>
-					<el-tab-pane label="工作簿" name="8">
-						<template #label>
-							 <el-link :underline="false" href="#workbook">工作簿</el-link>
-						</template>
-					</el-tab-pane>
-					<el-tab-pane v-if="type=='product'" label="经营打标" name="9">
-						<template #label>
-							 <el-link :underline="false" href="#optag">经营打标</el-link>
 						</template>
 					</el-tab-pane>
 				  </el-tabs>
