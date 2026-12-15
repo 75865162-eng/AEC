@@ -1,88 +1,198 @@
 <template>
 	<div class="main-sty">
 		<div class="stat-bar">
-			<span class="title">智能补货中心 · P3</span>
-			<span class="tip">总需求=自然需求+广告增量（不重复计历史广告归因）；低基数/低置信度禁止放大；在途按到货日抵扣，晚于断货日的在途不提前抵扣；只出建议草稿，不自动下采购单。</span>
-			<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
-			<el-button size="small" type="primary" @click="writeRun">正式重算写库</el-button>
+			<span class="title">智能补货中心</span>
+			<span class="tip">补货总需求=自然需求+广告增量（不重复计历史广告归因）；低基数/低置信度禁止放大；在途按到货日抵扣，晚于断货日的在途不提前抵扣；只出建议草稿，不自动下采购单。</span>
 		</div>
 
-		<div class="insight-bar" v-if="alertCount.length">
-			<el-tag v-for="c in alertCount" :key="c.alertType" :type="alertTagType(c.alertType)">
-				{{ alertLabel(c.alertType) }} {{ c.cnt }}
-			</el-tag>
-			<span class="tip">断货优先于冗余；NEEDS_DATA 表示数据不足，不臆造补货量。</span>
-		</div>
+		<el-tabs v-model="activeTab" type="card" class="merge-tabs">
+			<!-- ============ Tab 1：补货建议 P3 ============ -->
+			<el-tab-pane name="replenish">
+				<span slot="label"><i class="el-icon-s-goods"></i> 补货建议</span>
+				<div class="stat-bar inner">
+					<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
+					<el-button size="small" type="primary" @click="writeRun">正式重算写库</el-button>
+				</div>
 
-		<el-form :inline="true" class="filter-bar" size="small">
-			<el-form-item label="场景">
-				<el-select v-model="form.scenario" clearable placeholder="全部场景" style="width:150px">
-					<el-option label="保守 CONSERVATIVE" value="CONSERVATIVE" />
-					<el-option label="基准 BASE" value="BASE" />
-					<el-option label="增长 GROWTH" value="GROWTH" />
-				</el-select>
-			</el-form-item>
-			<el-form-item label="预警">
-				<el-select v-model="form.alertType" clearable placeholder="全部" style="width:130px">
-					<el-option label="断货 STOCKOUT" value="STOCKOUT" />
-					<el-option label="冗余 OVERSTOCK" value="OVERSTOCK" />
-					<el-option label="正常 NONE" value="NONE" />
-					<el-option label="数据不足 NEEDS_DATA" value="NEEDS_DATA" />
-				</el-select>
-			</el-form-item>
-			<el-form-item label="SKU"><el-input v-model="form.sku" clearable placeholder="SKU" style="width:150px" /></el-form-item>
-			<el-form-item label="模拟天数">
-				<el-select v-model="form.simulationDays" style="width:110px">
-					<el-option v-for="d in [90,120,180]" :key="d" :label="d + '天'" :value="d" />
-				</el-select>
-			</el-form-item>
-			<el-form-item><el-button @click="loadRows">查询</el-button></el-form-item>
-		</el-form>
+				<div class="insight-bar" v-if="alertCount.length">
+					<el-tag v-for="c in alertCount" :key="c.alertType" :type="alertTagType(c.alertType)">
+						{{ alertLabel(c.alertType) }} {{ c.cnt }}
+					</el-tag>
+					<span class="tip">断货优先于冗余；NEEDS_DATA 表示数据不足，不臆造补货量。</span>
+				</div>
 
-		<el-table :data="rows" border stripe size="small" v-loading="loading" height="calc(100vh - 400px)" @row-click="onRowClick">
-			<el-table-column label="SKU" width="180" fixed="left" prop="sku" sortable>
-				<template #default="{ row }"><SkuImageCell :row="row" /></template>
-			</el-table-column>
-			<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
-				<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
-			</el-table-column>
-			<el-table-column label="场景" width="110">
-				<template #default="{ row }"><el-tag size="small" :type="scenarioTag(row.scenario)">{{ scenarioName(row.scenario) }}</el-tag></template>
-			</el-table-column>
-			<el-table-column label="30天总需求" width="110" align="right"><template #default="{ row }">{{ num(row.forecast30) }}</template></el-table-column>
-			<el-table-column label="自然" width="90" align="right"><template #default="{ row }">{{ num(row.naturalForecast30) }}</template></el-table-column>
-			<el-table-column label="广告增量" width="90" align="right"><template #default="{ row }">{{ num(row.adIncremental30) }}</template></el-table-column>
-			<el-table-column label="置信度" width="90"><template #default="{ row }"><el-tag size="small" :type="confType(row.confidence)">{{ row.confidence }}</el-tag></template></el-table-column>
-			<el-table-column label="首次断货" width="110"><template #default="{ row }">{{ row.firstStockoutDay == null ? '模拟期内不断' : ('第' + row.firstStockoutDay + '天') }}</template></el-table-column>
-			<el-table-column label="缺口量" width="90" align="right"><template #default="{ row }">{{ num(row.gapQty) }}</template></el-table-column>
-			<el-table-column label="建议补货" width="100" align="right"><template #default="{ row }">{{ row.suggestQty == null ? '--' : row.suggestQty }}</template></el-table-column>
-			<el-table-column label="最晚发货日" width="120"><template #default="{ row }">{{ row.latestShipDate || '--' }}</template></el-table-column>
-			<el-table-column label="旺季阶段" width="120"><template #default="{ row }">{{ phaseName(row.seasonPhase) }}</template></el-table-column>
-			<el-table-column label="预警" width="120"><template #default="{ row }"><el-tag size="small" :type="alertTagType(row.alertType)">{{ alertLabel(row.alertType) }}</el-tag></template></el-table-column>
-			<el-table-column prop="reason" label="说明" min-width="200" show-overflow-tooltip />
-		</el-table>
+				<el-form :inline="true" class="filter-bar" size="small">
+					<el-form-item label="场景">
+						<el-select v-model="form.scenario" clearable placeholder="全部场景" style="width:150px">
+							<el-option label="保守 CONSERVATIVE" value="CONSERVATIVE" />
+							<el-option label="基准 BASE" value="BASE" />
+							<el-option label="增长 GROWTH" value="GROWTH" />
+						</el-select>
+					</el-form-item>
+					<el-form-item label="预警">
+						<el-select v-model="form.alertType" clearable placeholder="全部" style="width:130px">
+							<el-option label="断货 STOCKOUT" value="STOCKOUT" />
+							<el-option label="冗余 OVERSTOCK" value="OVERSTOCK" />
+							<el-option label="正常 NONE" value="NONE" />
+							<el-option label="数据不足 NEEDS_DATA" value="NEEDS_DATA" />
+						</el-select>
+					</el-form-item>
+					<el-form-item label="SKU"><el-input v-model="form.sku" clearable placeholder="SKU" style="width:150px" /></el-form-item>
+					<el-form-item label="模拟天数">
+						<el-select v-model="form.simulationDays" style="width:110px">
+							<el-option v-for="d in [90,120,180]" :key="d" :label="d + '天'" :value="d" />
+						</el-select>
+					</el-form-item>
+					<el-form-item><el-button @click="loadRows">查询</el-button></el-form-item>
+				</el-form>
 
-		<el-drawer :title="'逐日模拟推演 - ' + curSku" v-model="drawerVisible" size="55%" v-if="curSku">
-			<div class="drawer-tip">按天扣减预测销量、按到货日加入在途；库存转负即为断货日。此推演不写库。</div>
-			<div ref="chart" style="width:100%;height:360px"></div>
-			<div class="sim-stat" v-if="simResult">
-				<el-tag>基准30天需求 {{ num(simResult.baseForecast30) }}</el-tag>
-				<el-tag type="danger" v-if="simResult.firstStockoutDay != null">首次断货 第{{ simResult.firstStockoutDay }}天</el-tag>
-				<el-tag v-else type="success">模拟期内不断货</el-tag>
-				<el-tag type="warning">缺口 {{ num(simResult.gapQty) }}</el-tag>
-			</div>
-		</el-drawer>
+				<el-table :data="rows" border stripe size="small" v-loading="loading" height="calc(100vh - 430px)" @row-click="onRowClick">
+					<el-table-column label="SKU" width="180" fixed="left" prop="sku" sortable>
+						<template #default="{ row }"><SkuImageCell :row="row" /></template>
+					</el-table-column>
+					<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+						<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
+					</el-table-column>
+					<el-table-column label="场景" width="110">
+						<template #default="{ row }"><el-tag size="small" :type="scenarioTag(row.scenario)">{{ scenarioName(row.scenario) }}</el-tag></template>
+					</el-table-column>
+					<el-table-column label="30天总需求" width="110" align="right"><template #default="{ row }">{{ num(row.forecast30) }}</template></el-table-column>
+					<el-table-column label="自然" width="90" align="right"><template #default="{ row }">{{ num(row.naturalForecast30) }}</template></el-table-column>
+					<el-table-column label="广告增量" width="90" align="right"><template #default="{ row }">{{ num(row.adIncremental30) }}</template></el-table-column>
+					<el-table-column label="置信度" width="90"><template #default="{ row }"><el-tag size="small" :type="confType(row.confidence)">{{ row.confidence }}</el-tag></template></el-table-column>
+					<el-table-column label="首次断货" width="110"><template #default="{ row }">{{ row.firstStockoutDay == null ? '模拟期内不断' : ('第' + row.firstStockoutDay + '天') }}</template></el-table-column>
+					<el-table-column label="缺口量" width="90" align="right"><template #default="{ row }">{{ num(row.gapQty) }}</template></el-table-column>
+					<el-table-column label="建议补货" width="100" align="right"><template #default="{ row }">{{ row.suggestQty == null ? '--' : row.suggestQty }}</template></el-table-column>
+					<el-table-column label="最晚发货日" width="120"><template #default="{ row }">{{ row.latestShipDate || '--' }}</template></el-table-column>
+					<el-table-column label="旺季阶段" width="120"><template #default="{ row }">{{ phaseName(row.seasonPhase) }}</template></el-table-column>
+					<el-table-column label="预警" width="120"><template #default="{ row }"><el-tag size="small" :type="alertTagType(row.alertType)">{{ alertLabel(row.alertType) }}</el-tag></template></el-table-column>
+					<el-table-column prop="reason" label="说明" min-width="200" show-overflow-tooltip />
+				</el-table>
+
+				<el-drawer :title="'逐日模拟推演 - ' + curSku" v-model="drawerVisible" size="55%" v-if="curSku">
+					<div class="drawer-tip">按天扣减预测销量、按到货日加入在途；库存转负即为断货日。此推演不写库。</div>
+					<div ref="chart" style="width:100%;height:360px"></div>
+					<div class="sim-stat" v-if="simResult">
+						<el-tag>基准30天需求 {{ num(simResult.baseForecast30) }}</el-tag>
+						<el-tag type="danger" v-if="simResult.firstStockoutDay != null">首次断货 第{{ simResult.firstStockoutDay }}天</el-tag>
+						<el-tag v-else type="success">模拟期内不断货</el-tag>
+						<el-tag type="warning">缺口 {{ num(simResult.gapQty) }}</el-tag>
+					</div>
+				</el-drawer>
+			</el-tab-pane>
+
+			<!-- ============ Tab 2：需求预测 P1（原季节预测中心，整体移植） ============ -->
+			<el-tab-pane name="forecast">
+				<span slot="label"><i class="el-icon-trend-charts"></i> 需求预测</span>
+				<div class="stat-bar inner">
+					<span class="tip">权重取值 10~100（100=中性不放大）；缺失月份留空=NEEDS_DATA，不伪造预销量。权重变更留版本，不自动触发预算/采购。</span>
+					<el-button size="small" @click="dryRunForecast">预测预演(不写库)</el-button>
+					<el-button size="small" type="primary" @click="writeForecast">正式重算写库</el-button>
+				</div>
+
+				<el-form :inline="true" class="filter-bar" size="small">
+					<el-form-item label="模式">
+						<el-select v-model="fcForm.mode" style="width:200px">
+							<el-option label="基准月对比 BASE_MONTH" value="BASE_MONTH" />
+							<el-option label="全年标准化 YEAR_NORMALIZED" value="YEAR_NORMALIZED" />
+						</el-select>
+					</el-form-item>
+					<el-form-item label="目标月">
+						<el-select v-model="fcForm.targetMonth" style="width:110px">
+							<el-option v-for="m in 12" :key="m" :label="m + '月'" :value="m" />
+						</el-select>
+					</el-form-item>
+					<el-form-item label="置信度">
+						<el-select v-model="fcForm.confidence" clearable placeholder="全部" style="width:130px">
+							<el-option label="HIGH" value="HIGH" />
+							<el-option label="MEDIUM" value="MEDIUM" />
+							<el-option label="LOW" value="LOW" />
+						</el-select>
+					</el-form-item>
+					<el-form-item label="国家">
+						<Market ref="marketRef" @change="onMarketChange" />
+					</el-form-item>
+					<el-form-item label="SKU"><el-input v-model="fcForm.sku" clearable placeholder="SKU" style="width:150px" /></el-form-item>
+					<el-form-item><el-button @click="loadForecasts">查询预测</el-button></el-form-item>
+				</el-form>
+
+				<div class="insight-bar" v-if="recalcStat">
+					<el-tag>扫描 {{ recalcStat.scanned }}</el-tag>
+					<el-tag type="warning">低基数风险 {{ recalcStat.lowBaseRisk }}</el-tag>
+					<el-tag type="danger">数据不足 {{ recalcStat.needsData }}</el-tag>
+					<el-tag type="info">{{ recalcStat.mode }} / 目标月{{ recalcStat.targetMonth }}</el-tag>
+					<span class="tip">低基数商品禁止按权重放大，须人工确认——杜绝误备货。</span>
+				</div>
+
+				<el-table :data="fcRows" border stripe size="small" v-loading="fcLoading" height="calc(100vh - 470px)">
+					<el-table-column label="SKU" width="180" fixed prop="sku" sortable>
+						<template #default="{ row }"><SkuImageCell :row="row" /></template>
+					</el-table-column>
+					<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+						<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
+					</el-table-column>
+					<el-table-column label="近7天" width="90" align="right" prop="salesSeven" sortable>
+						<template #default="{ row }">{{ row.salesSeven ?? '--' }}</template>
+					</el-table-column>
+					<el-table-column label="近15天" width="90" align="right" prop="salesFifteen" sortable>
+						<template #default="{ row }">{{ row.salesFifteen ?? '--' }}</template>
+					</el-table-column>
+					<el-table-column label="近30天" width="90" align="right" prop="salesMonth" sortable>
+						<template #default="{ row }">{{ row.salesMonth ?? '--' }}</template>
+					</el-table-column>
+					<el-table-column label="30天预测" width="110" align="right" prop="forecast30" sortable>
+						<template #default="{ row }">{{ num(row.forecast30) }}</template>
+					</el-table-column>
+					<el-table-column label="90天预测" width="110" align="right" prop="forecast90" sortable>
+						<template #default="{ row }">{{ num(row.forecast90) }}</template>
+					</el-table-column>
+					<el-table-column label="自然需求" width="110" align="right" prop="naturalForecast" sortable>
+						<template #default="{ row }">{{ num(row.naturalForecast) }}</template>
+					</el-table-column>
+					<el-table-column label="广告增量" width="110" align="right" prop="adIncremental" sortable>
+						<template #default="{ row }">{{ num(row.adIncremental) }}</template>
+					</el-table-column>
+					<el-table-column label="置信度" width="130" prop="confidence" sortable>
+						<template #default="{ row }">
+							<el-tag :type="confType(row.confidence)" size="small">{{ row.confidence }}</el-tag>
+							<el-tooltip :content="confidenceSource(row)" placement="top" effect="light">
+								<span class="conf-help">?</span>
+							</el-tooltip>
+						</template>
+					</el-table-column>
+					<el-table-column label="趋势" width="80" prop="trend" sortable>
+						<template #default="{ row }">{{ trendIcon(row.trend) }}</template>
+					</el-table-column>
+					<el-table-column label="低基数风险" width="100" prop="lowBaseRisk" sortable>
+						<template #default="{ row }">
+							<el-tag v-if="row.lowBaseRisk" type="danger" size="small">禁止放大</el-tag>
+							<span v-else>--</span>
+						</template>
+					</el-table-column>
+					<el-table-column prop="formulaVersion" label="公式版本" width="150" sortable />
+					<el-table-column label="说明" min-width="180">
+						<template #default="{ row }">
+							<el-tooltip :content="row.reason || '数据充分'" placement="top"><span class="reason-cell">{{ row.reason || '--' }}</span></el-tooltip>
+						</template>
+					</el-table-column>
+				</el-table>
+			</el-tab-pane>
+		</el-tabs>
 	</div>
 </template>
 
 <script>
 import api from '@/api/amazon/sales/replenish3Api';
+import fcApi from '@/api/amazon/profit/p1ForecastApi';
+import Market from '@/components/header/market.vue';
 import * as echarts from 'echarts';
 
 export default {
 	name: 'Replenish3Center',
+	components: { Market },
 	data() {
 		return {
+			activeTab: 'replenish',
 			loading: false,
 			form: { scenario: '', alertType: '', sku: '', simulationDays: 90 },
 			rows: [],
@@ -92,12 +202,28 @@ export default {
 			curSku: '',
 			curMarket: '',
 			simResult: null,
-			chart: null
+			chart: null,
+			// 需求预测 Tab（原季节预测中心）
+			fcLoading: false,
+			fcForm: { mode: 'BASE_MONTH', targetMonth: new Date().getMonth() + 1, confidence: '', sku: '', marketplaceid: '' },
+			fcRows: [],
+			fcLoaded: false
 		};
 	},
-	mounted() { this.loadRows(); this.loadCount(); },
+	mounted() {
+		this.loadRows();
+		this.loadCount();
+		this.loadForecasts();
+	},
 	beforeDestroy() { if (this.chart) this.chart.dispose(); },
+	watch: {
+		activeTab(val) {
+			// 切到预测 Tab 时刷新一次，保证数据最新
+			if (val === 'forecast') this.loadForecasts();
+		}
+	},
 	methods: {
+		// ===== 补货建议 P3 =====
 		loadRows() {
 			this.loading = true;
 			api.queryScenarios({ sku: this.form.sku, scenario: this.form.scenario, alertType: this.form.alertType, limit: 500 })
@@ -159,7 +285,47 @@ export default {
 		scenarioTag(s) { return s === 'BASE' ? '' : s === 'CONSERVATIVE' ? 'info' : 'success'; },
 		alertLabel(a) { return ({ STOCKOUT: '断货', OVERSTOCK: '冗余', NONE: '正常', NEEDS_DATA: '数据不足' })[a] || a; },
 		alertTagType(a) { return a === 'STOCKOUT' ? 'danger' : a === 'OVERSTOCK' ? 'warning' : a === 'NEEDS_DATA' ? 'info' : 'success'; },
-		phaseName(p) { return ({ PRE_SEASON: '旺季前准备', IN_SEASON: '旺季中增长', POST_SEASON: '旺季后回落', NORMAL: '常态', NEEDS_DATA: '数据不足' })[p] || p || '--'; }
+		phaseName(p) { return ({ PRE_SEASON: '旺季前准备', IN_SEASON: '旺季中增长', POST_SEASON: '旺季后回落', NORMAL: '常态', NEEDS_DATA: '数据不足' })[p] || p || '--'; },
+
+		// ===== 需求预测 P1（原季节预测中心） =====
+		onMarketChange(val) {
+			this.fcForm.marketplaceid = typeof val === 'string' ? val : (val && val.marketplaceid) || '';
+			this.loadForecasts();
+		},
+		loadForecasts() {
+			this.fcLoading = true;
+			fcApi.queryForecasts({ sku: this.fcForm.sku, confidence: this.fcForm.confidence, marketplaceid: this.fcForm.marketplaceid || undefined, limit: 300 })
+				.then(res => { this.fcRows = res.data || []; this.fcLoaded = true; })
+				.finally(() => { this.fcLoading = false; });
+		},
+		runForecast(dryRun) {
+			this.fcLoading = true;
+			fcApi.recalcForecast({ mode: this.fcForm.mode, targetMonth: this.fcForm.targetMonth, dryRun })
+				.then(res => {
+					this.recalcStat = res.data;
+					this.$message.success(dryRun ? '预演完成（未写库）' : '重算写库完成');
+					if (!dryRun) this.loadForecasts();
+				})
+				.finally(() => { this.fcLoading = false; });
+		},
+		dryRunForecast() { this.runForecast(true); },
+		writeForecast() {
+			this.$confirm('正式重算将写入需求预测表，是否继续？', '确认', { type: 'warning' })
+				.then(() => this.runForecast(false)).catch(() => {});
+		},
+		confidenceSource(row) {
+			const parts = [];
+			parts.push('判定依据：' + (row.reason || '数据充分'));
+			parts.push('数据完整：' + (row.dataEnough === true ? '是' : row.dataEnough === false ? '否' : '未知'));
+			parts.push('月销量基准：' + (row.salesMonth != null ? row.salesMonth : '缺失'));
+			if (row.lowBaseRisk) parts.push('低基数风险：禁止按权重放大');
+			if (row.baseWeight != null && row.targetWeight != null) {
+				parts.push('季节权重：基准' + row.baseWeight + ' → 目标' + row.targetWeight);
+			}
+			if (row.formulaVersion) parts.push('规则版本：' + row.formulaVersion);
+			return parts.join('；');
+		},
+		trendIcon(t) { return t === 'UP' ? '↑ 上升' : t === 'DOWN' ? '↓ 下降' : t === 'FLAT' ? '→ 平稳' : '--'; }
 	}
 };
 </script>
@@ -168,9 +334,14 @@ export default {
 .main-sty { padding: 12px; }
 .stat-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .stat-bar .title { font-size: 16px; font-weight: bold; }
+.stat-bar.inner { margin: 8px 0; }
+.merge-tabs >>> .el-tabs__header { margin-bottom: 6px; }
 .insight-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px; background: #f5f7fa; }
 .filter-bar { margin-bottom: 8px; }
 .tip { color: #909399; font-size: 12px; }
 .drawer-tip { color: #909399; font-size: 12px; margin-bottom: 8px; }
 .sim-stat { display: flex; gap: 10px; margin-top: 12px; }
+.reason-cell { display: inline-block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conf-help { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 4px; border-radius: 50%; background: #e4e7ed; color: #909399; font-size: 11px; cursor: help; vertical-align: middle; }
+.conf-help:hover { background: #409eff; color: #fff; }
 </style>

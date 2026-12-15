@@ -37,6 +37,18 @@
 - **判断口径**：字段值以 `amzn.gr.` 开头即命中；文本中偶然出现（描述、邮箱域名）不误伤。
 - **新增同步代码**：不走报告解析器的拉取路径，写入前必须显式过滤该前缀。详见 `outputs/AEC-长期规则-amzn.gr开头SKU永不拉取.md`。
 
+## 规则五：全站组件必须统一复用，禁止为单个页面复制一整组组件（2026-12-15 永久规则）
+
+- **硬性要求**：任何页面能复用的组件/工具必须统一复用。新增组件、弹窗、单元格、站点显示、分页、空状态等之前，**先查 `aec-ui/src/components/` 与 `main.js` 全局注册（`$require`/`formatSiteLabel`/`formatSkuImage`/`enrichRowsWithImages`/`SkuImageCell`/`SkuThumb`/`GlobalTable`/`Pagination` 等）**，已存在即复用，禁止在本页面另写一套私有实现。
+- **SKU 单元格**：一律用全局 `<SkuImageCell :row="row" />`；**站点显示**：一律用全局 `formatSiteLabel(row)`。禁止页面内手写 `<img + sku>` 单元格或本地 `siteLabel/formatSiteLabel` 方法遮蔽全局工具（遮蔽正是历史重复与 `require is not defined` 崩溃的根源）。
+- **已收口的重复组件组（单一来源，务必保持）**：
+  - 商品 listing：`products/components` 为主副本，`product_customs/components` 原 9 个相同组件（batchmodifypriceDialog/follow_dialog/matching/parentasin.json/prostatus/remarks_dialog/sale_formula/sale_status_dialog/sale_status_select）已删除，改 import 指向 `../../products/components/`。注意 prostatus 被 ERP 页面跨目录引用，主副本必须留在 products。
+  - 订单：`fbm/components` 为主副本，`order_manager/components` 原 4 个相同组件（order_detail/invoice_template/invoice_view/invoice_view_refund）已删除，改 import 指向 `../../fbm/components/`。
+  - 海外仓：`order/components/platform.vue` 为主副本，`simpleplan/components/platform.vue` 已删除，改 import 指向 `../../order/components/platform.vue`。
+- **相对路径层级**：从 `xxx/components/` 子目录引用兄弟页面组件是 `../../<页面>/components/`（两级上溯），不是 `../`；改完必须 `npm run build` 验证 + 全仓 grep 确认零断链。
+- **不宜强合的例外**：① 字节相同但内部依赖同目录差异化文件的组件簇（如广告 `bidding_dialog.vue` 依赖 `bidding_tactics_sp.vue`，而 sd 目录内容不同）——按 md5 强合会改变行为，须业务确认后专项处理；② 带页面特有交互的手写单元格（点击跳详情、父子行加载、产品名/ASIN 多行、尺寸特殊）——非纯展示，替换会破坏功能，保留。
+- **合并原则**：保留含外部引用的一方为主副本，删除其余副本并改 import 指向主副本；内容字节级不同的一律不合并。详见 `outputs/全站组件复用审计与收口报告-20261215.md`。
+
 ---
 
 ## 落地检查清单（每个任务收尾自检）
@@ -46,3 +58,5 @@
 4. 缺失数据是否留空/占位，而非补零/补造（G-DATA / G-NO-FAKE）？
 5. 若改菜单 → 是否同步清路由缓存并复核生产 DB？
 6. 若涉及数据拉取/同步 → 是否过滤了 `amzn.gr.` 开头的 SKU（规则四）？
+7. 新增组件/弹窗/单元格/显示逻辑前 → 是否已查全局组件与工具、确认无现成可复用（规则五）？
+8. 是否出现"同一组件被多页面各自复制"或"本地方法遮蔽全局工具"？有则收口为单一来源（规则五）？

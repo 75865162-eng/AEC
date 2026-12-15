@@ -102,7 +102,7 @@
 	import { useRouter } from 'vue-router';
 	import dispatchApi from '@/api/erp/inventory/dispatchApi.js';
 	import planFormApi from "@/api/erp/order/planFormApi.js";
-	import Platform from './platform.vue';
+	import Platform from '../../order/components/platform.vue';
 	import orderApi from "@/api/erp/order/orderApi.js";
 	import PlanCreate from "@/views/erp/warehouse/overseas/inv/components/plan_create_dialog.vue";
 	import Helper from '@/components/header/helper.vue';

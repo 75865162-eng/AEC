@@ -250,7 +250,7 @@
   <FollowDialog ref="followDialogRef"></FollowDialog>
   </template>
 <script>
-	import testData from"./parentasin.json"
+	import testData from"../../products/components/parentasin.json"
 	import {ref,reactive,onMounted,watch,h,inject} from 'vue'
 	import {useRouter } from 'vue-router'
 	import {Help,Plus,MenuUnfold,ChartHistogram,Slide,ChartLine,DownTwo,UpTwo} from '@icon-park/vue-next';
@@ -260,15 +260,16 @@
 	import '@/assets/css/packbox_table.css'
 	import OwnerAll from '@/components/header/ownerAll.vue';
 	import Salechart from "@/views/amazon/listing/common/salechart.vue";
-	import Matching from"./matching.vue";
+	import Matching from"../../products/components/matching.vue";
 	import ArrivalDialog from"@/views/amazon/listing/common/arrival_dialog.vue";
 	import PorfitDetails from './profit_details.vue'
 	import OtherCost from"@/views/amazon/payment/costSharing/cost_dialog.vue";
 	import productinfoApi from '@/api/amazon/product/productinfoApi.js'
 	import ModifyPriceDialog from "./modifypriceDialog.vue"
-	import FollowDialog from "./follow_dialog.vue"
-	import SaleStatusSelect from "./sale_status_select.vue"
-	import RemarksDialog from "./remarks_dialog.vue"
+	// 复用 products 下的公共组件（两页实现字节级一致，单一来源）
+	import FollowDialog from "../../products/components/follow_dialog.vue"
+	import SaleStatusSelect from "../../products/components/sale_status_select.vue"
+	import RemarksDialog from "../../products/components/remarks_dialog.vue"
 	import GlobalTable from "@/components/Table/GlobalTable/index.vue";
 	import {formatFloat,formatPercent,formatInteger,decodeText} from '@/utils/index.js';
 	import NullTransform from"@/utils/null-transform";

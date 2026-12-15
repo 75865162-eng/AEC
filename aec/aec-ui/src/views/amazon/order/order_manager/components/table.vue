@@ -94,7 +94,7 @@
 	import GlobalTable from "@/components/Table/GlobalTable/index.vue";
 	import FeedStatus from "@/components/feedstatus/index.vue";
 	import Message from "./message.vue";
-	import OrderDetail from "./order_detail.vue";
+	import OrderDetail from "../../fbm/components/order_detail.vue";
 	import Invoice from "./invoice.vue";
 	import Header from "./header.vue";
 	let tableRef = ref();

@@ -36,17 +36,11 @@
 
 		<el-table :data="pagedRows" border stripe size="small" v-loading="loading" height="calc(100vh - 250px)" @sort-change="onSortChange">
 			<el-table-column label="SKU" width="180" fixed sortable="custom" prop="sku">
-				<template #default="{ row }">
-					<div class="sku-cell">
-						<img v-if="row.image" :src="row.image" class="sku-thumb" />
-						<img v-else :src="$require('empty/noimage40.png')" class="sku-thumb" />
-						<span :title="row.sku">{{ row.sku }}</span>
-					</div>
-				</template>
+				<template #default="{ row }"><SkuImageCell :row="row" /></template>
 			</el-table-column>
 			<el-table-column prop="asin" label="ASIN" width="130" sortable="custom" />
 			<el-table-column label="站点" width="120" prop="marketplaceid" sortable="custom">
-				<template #default="{ row }">{{ siteLabel(row) }}</template>
+				<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
 			</el-table-column>
 			<el-table-column label="库存状态" width="150" sortable="custom" prop="healthStatus">
 				<template #default="{ row }">
@@ -180,7 +174,6 @@ import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 import p1ForecastApi from '@/api/amazon/profit/p1ForecastApi';
-import { getCountryCode } from '@/utils/index';
 import Market from '@/components/header/market.vue';
 
 const marketRef = ref();
@@ -253,13 +246,6 @@ function statusClass(s) {
 	return '';
 }
 function riskType(r) { return r <= 1 ? 'danger' : (r === 2 ? 'warning' : 'info'); }
-
-// 站点显示：国家-店铺名（如 US-AECOB）；后端补 marketplacename/groupname，缺失时前端兜底用 getCountryCode
-function siteLabel(row) {
-	const country = row.marketplacename || getCountryCode(row.marketplaceid) || row.marketplaceid || '';
-	const shop = row.groupname ? String(row.groupname).toUpperCase() : 'AECOB';
-	return country && country !== row.marketplaceid ? country + '-' + shop : (row.marketplaceid || '--');
-}
 
 // 季节标签权重依据：从12个月权重(10-100)算旺季月份数与峰值，不自动改标签，仅提示
 function weightHint(w) {
@@ -515,8 +501,6 @@ onMounted(() => {
 .stat-bar { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; font-size: 13px; }
 .stat-bar .tip { color: #909399; flex: 1; }
 .pager { margin-top: 10px; text-align: right; }
-.sku-cell { display: flex; align-items: center; gap: 6px; }
-.sku-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 3px; flex-shrink: 0; }
 .stock-detail { font-size: 11px; color: #909399; display: flex; gap: 8px; margin-top: 2px; }
 .weight-hint { font-size: 11px; color: #909399; margin-left: 4px; white-space: nowrap; }
 .tag-cell { cursor: pointer; padding: 2px 4px; border-radius: 3px; }

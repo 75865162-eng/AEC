@@ -237,15 +237,16 @@
 	import {ElMessage,ElDivider} from 'element-plus';
 	import {Search,ArrowDown,Check} from '@element-plus/icons-vue';
 	import Table from"./components/table.vue"
-	import BatchModifypriceDialog from"./components/batchmodifypriceDialog.vue"
-	import SaleFormula from"./components/sale_formula.vue"
+	// 复用 products 下的公共组件（两页实现字节级一致，单一来源）
+	import BatchModifypriceDialog from"../products/components/batchmodifypriceDialog.vue"
+	import SaleFormula from"../products/components/sale_formula.vue"
 	import Group from '@/views/amazon/listing/common/group_only.vue';
 	import {useRouter } from 'vue-router'
 	import Owner from '@/components/header/owner.vue';
 	import filtericon from "@/components/icon/filtericon.vue";
 	import Tags from '@/components/header/tags.vue';
 	import Category from '@/components/header/category.vue';
-	import Status from './components/prostatus.vue';
+	import Status from '../products/components/prostatus.vue';
 	import RefreshProDialog from './components/refreshProduct.vue';
 	import OwnerAll from '@/components/header/ownerAll.vue';
 	import productRefreshApi from '@/api/amazon/product/productRefreshApi.js';

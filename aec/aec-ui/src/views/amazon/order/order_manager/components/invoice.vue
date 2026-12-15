@@ -60,9 +60,10 @@
 	import myUtil from "@/hooks/amazon/order/financial.js";
 	import GlobalTable from "@/components/Table/GlobalTable/index.vue";
 	import FeedStatus from "@/components/feedstatus/index.vue";
-	import InvoiceTemplate from "./invoice_template.vue";
-	import InvoiceView from "./invoice_view.vue";
-	import InvoiceRefundView from "./invoice_view_refund.vue";
+	// 复用 fbm 下的公共发票组件（两页实现字节级一致，单一来源）
+	import InvoiceTemplate from "../../fbm/components/invoice_template.vue";
+	import InvoiceView from "../../fbm/components/invoice_view.vue";
+	import InvoiceRefundView from "../../fbm/components/invoice_view_refund.vue";
 	const invoiceTemplateRef=ref();
 	const invoiceViewRef=ref();
 	const invoiceRefundViewRef=ref();

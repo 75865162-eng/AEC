@@ -1,7 +1,7 @@
 <template>
 	<div class="sku-cell" :title="skuText">
 		<img v-if="src" :src="src" class="sku-thumb" @error="onImgError" />
-		<img v-else :src="emptyImg" class="sku-thumb" />
+		<img v-else :src="$require('empty/noimage40.png')" class="sku-thumb" />
 		<span class="sku-text">{{ skuText }}</span>
 	</div>
 </template>
@@ -25,7 +25,8 @@ export default {
 		width: { type: Number, default: 34 }
 	},
 	data() {
-		return { broken: false, emptyImg: require('@/assets/image/empty/noimage40.png') };
+		// 占位图走模板 $require；此处不调用原生 require（Vite 生产构建会报 require is not defined，导致整表崩溃）
+		return { broken: false };
 	},
 	computed: {
 		skuText() {
