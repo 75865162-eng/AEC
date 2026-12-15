@@ -5,6 +5,11 @@
 			<div class="flex-center">
 				<el-space>
 					<Group @change="groupChange" ref="groupRef" :init="true" />
+					<el-radio-group v-model="queryParams.groupBy" @change="onGroupByChange" class="dim-switch">
+						<el-radio-button label="sku" title="按子SKU逐行查看">SKU</el-radio-button>
+						<el-radio-button label="parentsku" title="按父SKU(本地SKU)聚合查看，可加指标求和、率值重算">父SKU</el-radio-button>
+					</el-radio-group>
+					<el-divider direction="vertical" />
 					<el-radio-group v-model="queryParams.ftype" @change="handleQuery">
 						<el-radio-button label="sku">SKU</el-radio-button>
 						<el-radio-button label="asin">ASIN</el-radio-button>
@@ -21,7 +26,7 @@
 					</el-input>
 				</el-space>
 			</div>
-			<Helper name="产品分析" />
+			<Helper name="销售利润" />
 		</div>
 
 		<!-- 时间段 + 对比 + 列组：合并为单行，整体两行布局 -->
@@ -177,7 +182,7 @@
 </template>
 
 <script>
-export default { name: "产品分析宽表" };
+export default { name: "销售利润" };
 </script>
 <script setup>
 import { Search, EditPen, QuestionFilled } from '@element-plus/icons-vue';
@@ -362,6 +367,7 @@ const state = reactive({
 		currentpage: 1,
 		pagesize: 50,
 		ftype: 'sku',
+		groupBy: 'sku',
 		search: '',
 		groupid: 'all',
 		marketplaceid: '',
@@ -374,14 +380,22 @@ const state = reactive({
 });
 const { queryParams, tableData } = toRefs(state);
 
-// 最终展示列 = 字段配置 ∩ 列组快捷筛选
+// 最终展示列 = 字段配置 ∩ 列组快捷筛选；父SKU模式下 SKU 列标题改为"父SKU"
 const displayColumns = computed(() => {
+	const parentSku = state.queryParams.groupBy === 'parentsku';
 	return state.fieldCols.filter(col => {
 		if (colGroup.value === 'all') return true;
 		if (col.group === 'base') return true; // 基础列常驻
 		return col.group === colGroup.value;
-	});
+	}).map(col => (parentSku && col.prop === 'sku')
+		? Object.assign({}, col, { title: '父SKU' }) : col);
 });
+
+// 切换 SKU / 父SKU 聚合维度：重置到第一页并重查
+function onGroupByChange() {
+	state.queryParams.currentpage = 1;
+	handleQuery();
+}
 
 // 打开自定义列弹窗（复用项目 column_set.vue：卡片网格 + 显示开关 + 拖拽排序 + 保存）
 function openColumnSet() {
@@ -568,6 +582,7 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 <style scoped="scoped">
 .main-sty { padding: 0; }
 .gird-line-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
+.dim-switch { margin-right: 2px; }
 .period-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; margin-top: 8px; flex-wrap: nowrap; }
 .period-bar .ic-btn { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .period-bar .cmp-tag { margin-left: 0; }

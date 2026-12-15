@@ -128,6 +128,8 @@ public class ProductAnalysisController {
 		// 排序（SQL 白名单，仅允许已知列；缺省由 SQL 按 sales7 降序）
 		parameter.put("sort", query.getSort());
 		parameter.put("order", query.getOrder());
+		// 聚合维度：sku(默认) / parentsku(按父SKU=本地SKU聚合)
+		parameter.put("groupBy", query.getGroupBy());
 		IPage<com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo> list =
 				iProductInfoService.getAnalysisWideList(query.getPage(), parameter);
 		return Result.success(list);
@@ -178,6 +180,8 @@ public class ProductAnalysisController {
 		// 排序（SQL 白名单，仅允许已知列；缺省由 SQL 按 sales7 降序）
 		parameter.put("sort", query.getSort());
 		parameter.put("order", query.getOrder());
+		// 聚合维度：sku(默认) / parentsku(按父SKU=本地SKU聚合)
+		parameter.put("groupBy", query.getGroupBy());
 		IPage<com.aec.amazon.product.pojo.vo.ProductAnalysisWideVo> list =
 				iProductInfoService.getAnalysisWideByPeriod(query.getPage(), parameter);
 		return Result.success(list);

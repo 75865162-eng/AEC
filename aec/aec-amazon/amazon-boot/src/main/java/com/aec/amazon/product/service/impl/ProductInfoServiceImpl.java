@@ -64,6 +64,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.*;
+import java.util.function.Function;
 
 /**
  * <p>
@@ -1232,13 +1233,208 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 		}
 		@Override
 		public IPage<ProductAnalysisWideVo> getAnalysisWideList(Page<?> page, Map<String, Object> parameter) {
-			return this.baseMapper.selectAnalysisWideList(page, parameter);
+			Object groupBy = parameter.get("groupBy");
+			if (!"parentsku".equalsIgnoreCase(String.valueOf(groupBy))) {
+				// 默认：子SKU明细，沿用原分页查询，零回归
+				return this.baseMapper.selectAnalysisWideList(page, parameter);
+			}
+			// 父SKU模式：按本地SKU(msku)聚合。宽表 SQL 权限/搜索/过滤口径完全复用，
+			// 仅取全量后在内存按父键聚合，可加指标求和、率值用汇总分子分母重算，
+			// 缺失数据保持 null（不补零、不臆造），再按原分页参数手工分页返回。
+			return aggregateByParentSku(page, parameter);
+		}
+
+		/**
+		 * 销售利润宽表——按父SKU(=本地SKU msku，回退平台sku)聚合。
+		 * 说明：数据库无独立 parentSku 字段；本地SKU 是 ERP 侧父级编码，一个本地SKU下挂多个子变体，
+		 * 与"父ASIN"是不同聚合维度。取全量子体行后按父键合并，避免分页下同一父键跨页拆散。
+		 */
+		private IPage<ProductAnalysisWideVo> aggregateByParentSku(Page<?> page, Map<String, Object> parameter) {
+			// 取全量：以足够大的单页拉取，聚合后再按前端当前页/每页条数截取
+			Page<?> allPage = new Page<>(1, 50000);
+			IPage<ProductAnalysisWideVo> all = this.baseMapper.selectAnalysisWideList(allPage, parameter);
+			List<ProductAnalysisWideVo> rows = all.getRecords() == null
+					? new ArrayList<ProductAnalysisWideVo>() : all.getRecords();
+			return manualPage(groupByParentSku(rows), page);
+		}
+
+		/** 按父键分组聚合，保持子体首次出现顺序 */
+		private List<ProductAnalysisWideVo> groupByParentSku(List<ProductAnalysisWideVo> rows) {
+			Map<String, List<ProductAnalysisWideVo>> grouped =
+					new LinkedHashMap<String, List<ProductAnalysisWideVo>>();
+			for (ProductAnalysisWideVo r : rows) {
+				String key = parentSkuKey(r);
+				List<ProductAnalysisWideVo> bucket = grouped.get(key);
+				if (bucket == null) { bucket = new ArrayList<ProductAnalysisWideVo>(); grouped.put(key, bucket); }
+				bucket.add(r);
+			}
+			List<ProductAnalysisWideVo> merged = new ArrayList<ProductAnalysisWideVo>();
+			for (Map.Entry<String, List<ProductAnalysisWideVo>> e : grouped.entrySet()) {
+				merged.add(mergeParentSku(e.getKey(), e.getValue()));
+			}
+			return merged;
+		}
+
+		/** 对已聚合列表按前端 current/size 手工分页 */
+		private IPage<ProductAnalysisWideVo> manualPage(List<ProductAnalysisWideVo> merged, Page<?> page) {
+			long current = page.getCurrent() <= 0 ? 1L : page.getCurrent();
+			long size = page.getSize() <= 0 ? 20L : page.getSize();
+			long total = merged.size();
+			long fromIndex = (current - 1) * size;
+			List<ProductAnalysisWideVo> pageRows = new ArrayList<ProductAnalysisWideVo>();
+			if (fromIndex < total) {
+				int to = (int) Math.min(fromIndex + size, total);
+				pageRows.addAll(merged.subList((int) fromIndex, to));
+			}
+			Page<ProductAnalysisWideVo> result = new Page<ProductAnalysisWideVo>(current, size, total);
+			result.setRecords(pageRows);
+			return result;
+		}
+
+		/** 父SKU键：优先本地SKU(msku)，空则回退平台sku；再空用 id 兜底保证不丢行 */
+		private String parentSkuKey(ProductAnalysisWideVo r) {
+			if (r.getMsku() != null && !r.getMsku().trim().isEmpty()) return r.getMsku().trim();
+			if (r.getSku() != null && !r.getSku().trim().isEmpty()) return r.getSku().trim();
+			return "__id_" + String.valueOf(r.getId());
+		}
+
+		/** 把同一父SKU下的多个子体行合并成一行：可加求和、率值重算、维度取代表值、缺失不补零 */
+		private ProductAnalysisWideVo mergeParentSku(String key, List<ProductAnalysisWideVo> gs) {
+			ProductAnalysisWideVo o = new ProductAnalysisWideVo();
+			ProductAnalysisWideVo first = gs.get(0);
+			// 维度/展示字段：取首行代表值；父SKU模式下 SKU 列显示父键
+			o.setId(first.getId());
+			o.setSku(key);
+			o.setMsku(key);
+			o.setParentAsin(first.getParentAsin());
+			o.setSpu(first.getSpu());
+			o.setName(first.getName());
+			o.setImage(first.getImage());
+			o.setGroupid(first.getGroupid());
+			o.setGroupname(first.getGroupname());
+			o.setMarketplaceid(first.getMarketplaceid());
+			o.setMarketplacename(first.getMarketplacename());
+			o.setCountry(first.getCountry());
+			o.setBrand(first.getBrand());
+			o.setPrice(first.getPrice());
+			o.setOpendate(first.getOpendate());
+
+			// 可加指标：可加字段求和（全组均缺失则保持 null，不补零）
+			o.setSales7(sumInt(gs, ProductAnalysisWideVo::getSales7));
+			o.setSales15(sumInt(gs, ProductAnalysisWideVo::getSales15));
+			o.setSales30(sumInt(gs, ProductAnalysisWideVo::getSales30));
+			o.setOrder7(sumInt(gs, ProductAnalysisWideVo::getOrder7));
+			o.setOrder30(sumInt(gs, ProductAnalysisWideVo::getOrder30));
+			o.setSalesAmount7(sumDec(gs, ProductAnalysisWideVo::getSalesAmount7));
+			o.setSessions(sumInt(gs, ProductAnalysisWideVo::getSessions));
+			o.setPv(sumLong(gs, ProductAnalysisWideVo::getPv));
+			o.setUnitsOrdered(sumInt(gs, ProductAnalysisWideVo::getUnitsOrdered));
+			o.setAdImpressions(sumDec(gs, ProductAnalysisWideVo::getAdImpressions));
+			o.setAdClicks(sumDec(gs, ProductAnalysisWideVo::getAdClicks));
+			o.setAdSpend(sumDec(gs, ProductAnalysisWideVo::getAdSpend));
+			o.setAdSales(sumDec(gs, ProductAnalysisWideVo::getAdSales));
+			o.setGrossProfit(sumDec(gs, ProductAnalysisWideVo::getGrossProfit));
+			o.setReturnCount(sumInt(gs, ProductAnalysisWideVo::getReturnCount));
+			o.setNegativeMentions(sumInt(gs, ProductAnalysisWideVo::getNegativeMentions));
+			o.setFbaFulfillable(sumInt(gs, ProductAnalysisWideVo::getFbaFulfillable));
+			o.setFbaAvailable(sumInt(gs, ProductAnalysisWideVo::getFbaAvailable));
+			o.setFbaInbound(sumInt(gs, ProductAnalysisWideVo::getFbaInbound));
+			o.setReservedTransfers(sumInt(gs, ProductAnalysisWideVo::getReservedTransfers));
+			o.setReservedProcessing(sumInt(gs, ProductAnalysisWideVo::getReservedProcessing));
+			o.setReservedCustomerOrders(sumInt(gs, ProductAnalysisWideVo::getReservedCustomerOrders));
+			o.setInboundWorking(sumInt(gs, ProductAnalysisWideVo::getInboundWorking));
+			o.setInboundShipped(sumInt(gs, ProductAnalysisWideVo::getInboundShipped));
+			o.setInboundReceiving(sumInt(gs, ProductAnalysisWideVo::getInboundReceiving));
+			o.setFbaUnsellable(sumInt(gs, ProductAnalysisWideVo::getFbaUnsellable));
+			o.setResearching(sumInt(gs, ProductAnalysisWideVo::getResearching));
+			o.setSuggestedReplenish(sumInt(gs, ProductAnalysisWideVo::getSuggestedReplenish));
+			o.setAge0to90(sumInt(gs, ProductAnalysisWideVo::getAge0to90));
+			o.setAge91to180(sumInt(gs, ProductAnalysisWideVo::getAge91to180));
+			o.setAge181to270(sumInt(gs, ProductAnalysisWideVo::getAge181to270));
+			o.setAge271to365(sumInt(gs, ProductAnalysisWideVo::getAge271to365));
+			o.setAge365plus(sumInt(gs, ProductAnalysisWideVo::getAge365plus));
+			o.setAvgSalesDay(sumDec(gs, ProductAnalysisWideVo::getAvgSalesDay));
+
+			// 率值：7日窗口口径，用汇总分子/分母重算（分母缺失或为0则 null，前端显示 '-'）
+			o.setConversionRate(divPct(dec(o.getOrder7()), dec(o.getSessions())));
+			o.setAdCtr(divRatio(dec(o.getAdClicks()), dec(o.getAdImpressions())));
+			o.setAdCpc(divPlain(dec(o.getAdSpend()), dec(o.getAdClicks()), 2));
+			o.setAdAcos(divRatio(dec(o.getAdSpend()), dec(o.getAdSales())));
+			// 毛利率/单件毛利为结算月口径，宽表未保留结算分母(principal/结算销量)，
+			// 无法用子体销售额正确重算——遵循"不臆造"置 null（前端显示 '--'）。
+			o.setGrossMargin(null);
+			o.setAvgGrossProfit(null);
+			// 占比/均值型快照无简单分子分母，按子体做 null 安全算术平均（合理聚合近似）
+			o.setBuybox(avgDec(gs, ProductAnalysisWideVo::getBuybox));
+			o.setNegativeStarImpact(avgDec(gs, ProductAnalysisWideVo::getNegativeStarImpact));
+			o.setDaysOfSupplyFba(avgDec(gs, ProductAnalysisWideVo::getDaysOfSupplyFba));
+
+			// 对比字段（时间段接口 usePeriod 时子体已算好）：主区间/对比期值可加求和，变化率用汇总重算
+			o.setPeriodDays(first.getPeriodDays());
+			o.setCompareMode(first.getCompareMode());
+			o.setSalesCmp(sumInt(gs, ProductAnalysisWideVo::getSalesCmp));
+			o.setOrderCmp(sumInt(gs, ProductAnalysisWideVo::getOrderCmp));
+			o.setSalesAmountCmp(sumDec(gs, ProductAnalysisWideVo::getSalesAmountCmp));
+			o.setSalesDelta(divPct(dec(sumInt(gs, ProductAnalysisWideVo::getSales7)), dec(o.getSalesCmp())));
+			o.setOrderDelta(divPct(dec(sumInt(gs, ProductAnalysisWideVo::getOrder7)), dec(o.getOrderCmp())));
+			o.setSalesAmountDelta(divPct(sumDec(gs, ProductAnalysisWideVo::getSalesAmount7), o.getSalesAmountCmp()));
+
+			// 毛利诊断：任一子体有结算真实毛利即 ok
+			boolean anyOk = false;
+			for (ProductAnalysisWideVo g : gs) {
+				if ("ok".equals(g.getProfitDiagnosis())) { anyOk = true; break; }
+			}
+			o.setProfitDiagnosis(anyOk ? "ok" : "missing_settlement");
+			o.setLocalCost(first.getLocalCost());
+			o.setFbaFeeReady(first.getFbaFeeReady());
+			o.setMajorNegativeTopic(first.getMajorNegativeTopic());
+			return o;
+		}
+
+		/** null 安全的 Integer 求和：全组缺失返回 null，否则累加非 null 值 */
+		private Integer sumInt(List<ProductAnalysisWideVo> gs, Function<ProductAnalysisWideVo, Integer> f) {
+			Integer s = null;
+			for (ProductAnalysisWideVo g : gs) { Integer v = f.apply(g); if (v != null) s = (s == null ? 0 : s) + v; }
+			return s;
+		}
+		private Long sumLong(List<ProductAnalysisWideVo> gs, Function<ProductAnalysisWideVo, Long> f) {
+			Long s = null;
+			for (ProductAnalysisWideVo g : gs) { Long v = f.apply(g); if (v != null) s = (s == null ? 0L : s) + v; }
+			return s;
+		}
+		private BigDecimal sumDec(List<ProductAnalysisWideVo> gs, Function<ProductAnalysisWideVo, BigDecimal> f) {
+			BigDecimal s = null;
+			for (ProductAnalysisWideVo g : gs) { BigDecimal v = f.apply(g); if (v != null) s = (s == null ? BigDecimal.ZERO : s).add(v); }
+			return s;
+		}
+		private BigDecimal avgDec(List<ProductAnalysisWideVo> gs, Function<ProductAnalysisWideVo, BigDecimal> f) {
+			BigDecimal s = null; int n = 0;
+			for (ProductAnalysisWideVo g : gs) { BigDecimal v = f.apply(g); if (v != null) { s = (s == null ? BigDecimal.ZERO : s).add(v); n++; } }
+			return (s == null || n == 0) ? null : s.divide(BigDecimal.valueOf(n), 4, RoundingMode.HALF_UP);
+		}
+		private BigDecimal dec(Number n) { return n == null ? null : new BigDecimal(n.toString()); }
+		/** 比率×100（百分数，如 12.3456） */
+		private BigDecimal divPct(BigDecimal num, BigDecimal den) {
+			if (num == null || den == null || den.compareTo(BigDecimal.ZERO) == 0) return null;
+			return num.multiply(BigDecimal.valueOf(100)).divide(den, 2, RoundingMode.HALF_UP);
+		}
+		/** 小数比率（如 0.8935，前端 fmtRatio 再×100 显示） */
+		private BigDecimal divRatio(BigDecimal num, BigDecimal den) {
+			if (num == null || den == null || den.compareTo(BigDecimal.ZERO) == 0) return null;
+			return num.divide(den, 4, RoundingMode.HALF_UP);
+		}
+		/** 普通除法（如 CPC=花费/点击） */
+		private BigDecimal divPlain(BigDecimal num, BigDecimal den, int scale) {
+			if (num == null || den == null || den.compareTo(BigDecimal.ZERO) == 0) return null;
+			return num.divide(den, scale, RoundingMode.HALF_UP);
 		}
 
 		@Override
 		public IPage<ProductAnalysisWideVo> getAnalysisWideByPeriod(Page<?> page, Map<String, Object> parameter) {
-			// 1) 主列表：完全复用生产宽表 SQL，权限/口径/分页零改动
-			IPage<ProductAnalysisWideVo> result = this.baseMapper.selectAnalysisWideList(page, parameter);
+			boolean parentSku = "parentsku".equalsIgnoreCase(String.valueOf(parameter.get("groupBy")));
+			// 1) 主列表：复用生产宽表 SQL；父SKU模式取全量以便跨子体聚合后分页
+			Page<?> queryPage = parentSku ? new Page<>(1, 50000) : page;
+			IPage<ProductAnalysisWideVo> result = this.baseMapper.selectAnalysisWideList(queryPage, parameter);
 			List<ProductAnalysisWideVo> records = result.getRecords();
 			String mode = (String) parameter.get("compareMode");
 			for (ProductAnalysisWideVo vo : records) {
@@ -1331,6 +1527,10 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 				vo.setSalesDelta(cmpQty == 0 ? null : pct(curQty, cmpQty));
 				vo.setOrderDelta(cmpOrders == 0 ? null : pct(curOrders, cmpOrders));
 				vo.setSalesAmountDelta(cmpAmt == 0 ? null : pct(curAmt, cmpAmt));
+			}
+			// 父SKU模式：子体对比值已算好，按父键聚合（对比值随之合并）+ 手工分页
+			if (parentSku) {
+				return manualPage(groupByParentSku(records), page);
 			}
 			return result;
 		}

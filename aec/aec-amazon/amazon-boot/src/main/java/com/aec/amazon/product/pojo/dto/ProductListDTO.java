@@ -62,4 +62,8 @@ public class ProductListDTO extends BasePageQuery{
 	@ApiModelProperty(value = "排序方向 asc/desc")
 	String order;
 
+	/* ===== 销售利润宽表聚合维度 ===== */
+	@ApiModelProperty(value = "聚合维度: sku(默认,子SKU明细) / parentsku(按父SKU=本地SKU聚合)")
+	String groupBy;
+
 }
