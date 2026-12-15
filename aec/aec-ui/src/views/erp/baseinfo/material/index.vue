@@ -124,10 +124,18 @@
 	         <span class='tag-mr' v-if='scope.row.TagNameList'  v-for='(s,index) in scope.row.TagNameList' :key='index'>
 	             <el-tag size="small"  effect="plain" :title="s.name" :type="s.color">  {{s.name}}</el-tag>
 	         </span>
-			 <span v-else>-</span>
+			<span v-else>-</span>
 			<span class="edit-text" @click.stop="editTags(scope.row)" :class="scope.row.active">修改</span>
 	       </template>
 	    </el-table-column>
+		<el-table-column label="经营标签" width="220" >
+		   <template #default="scope">
+			 <span class='tag-mr' v-if='scope.row.strategyTags && scope.row.strategyTags.length' v-for='(t,i) in scope.row.strategyTags' :key='i'>
+			   <el-tag size="small" effect="plain" :title="t.label+'：'+t.text+(t.source==='MANUAL'?'（人工锁定）':'')" :type="t.source==='MANUAL'?'warning':'info'">{{t.dim}}·{{t.text}}</el-tag>
+			 </span>
+			 <span v-else>-</span>
+		   </template>
+		</el-table-column>
 	    <el-table-column prop="remark" label="备注"  show-overflow-tooltip sortable="custom" >
 			 <template #default="scope">
 				 {{NullTransform(scope.row.remark)}}
@@ -173,7 +181,7 @@
 	</el-dialog>
 
 	<!-- 经营打标：与商品策略中心共用的 A/B/C/D/F 五维标签 + 经营主档 -->
-	<el-dialog v-model="strategyTagVisible" :title="'经营打标 · ' + strategyTagSku" width="640px" top="6vh" destroy-on-close>
+	<el-dialog v-model="strategyTagVisible" :title="'经营打标 · ' + strategyTagSku" width="640px" top="6vh" destroy-on-close @closed="onTagDialogClosed">
 		<ProductTagPanel v-if="strategyTagVisible && strategyTagSku" :sku="strategyTagSku" :asin="strategyTagAsin" />
 	</el-dialog>
 
@@ -192,6 +200,7 @@
 	import {dateFormat} from "@/utils/index";
 	import inventoryApi from '@/api/erp/inventory/inventoryApi.js';
 	import ProductTagPanel from "./components/ProductTagPanel.vue";
+	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf} from "./components/strategyTagCols.js";
 	const emitter = inject("emitter");
 	const headerRef=ref();
 	let router = useRouter()
@@ -213,10 +222,11 @@
 		overseainventoryList:[],
 		pricelist:[],
 		queryParams:{supplier:""},
+		strategyTagIndex:null,
 		defaultSort:{"prop": 'opttime', "order": 'descending' }
 		})
 		let {loading,tableData,tagsList,markprops,tagsValue,checkTags,nowTagProRow,markVisable,queryParams,defaultSort,
-		inventoryList,pricelist,activeName,overseainventoryList,strategyTagVisible,strategyTagSku,strategyTagAsin}=toRefs(state)
+		inventoryList,pricelist,activeName,overseainventoryList,strategyTagVisible,strategyTagSku,strategyTagAsin,strategyTagIndex}=toRefs(state)
 		function openStrategyTag(row){
 			strategyTagSku.value=row.sku||'';
 			strategyTagAsin.value='';
@@ -298,7 +308,26 @@ function loadTableData(params){
 	materialApi.getMaterialList(params).then((res)=>{
 		state.tableData.records = res.data.records
 		state.tableData.total =res.data.total
+		fillStrategyTags();
 	})
+}
+// 按本页 SKU(即ASIN) 填充经营标签，索引一次加载多页复用，不逐行请求
+function fillStrategyTags(){
+	getStrategyTagIndex().then((idx)=>{
+		state.strategyTagIndex=idx;
+		(state.tableData.records||[]).forEach(row=>{
+			row.strategyTags=tagListOf(row.sku||row.asin, idx);
+		});
+	}).catch(()=>{ /* 标签索引加载失败不影响列表主数据展示 */ });
+}
+// 打标弹窗关闭后刷新索引，让经营标签列同步最新打标结果
+function onTagDialogClosed(){
+	refreshStrategyTagIndex().then((idx)=>{
+		state.strategyTagIndex=idx;
+		(state.tableData.records||[]).forEach(row=>{
+			row.strategyTags=tagListOf(row.sku||row.asin, idx);
+		});
+	}).catch(()=>{});
 }
 function editTags(rows){
 	state.nowTagProRow=rows;

@@ -50,6 +50,11 @@
 							 <el-link :underline="false" href="#workbook">工作簿</el-link>
 						</template>
 					</el-tab-pane>
+					<el-tab-pane v-if="type=='product'" label="经营打标" name="9">
+						<template #label>
+							 <el-link :underline="false" href="#optag">经营打标</el-link>
+						</template>
+					</el-tab-pane>
 				  </el-tabs>
 			</el-col>
 			<el-col  :xl="16" :lg="21">

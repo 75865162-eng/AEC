@@ -34,6 +34,11 @@
 							 <el-link :underline="false" href="#logistics">物流信息</el-link>
 						</template>
 					</el-tab-pane>
+					<el-tab-pane label="经营打标" v-if="type=='product'" name="9">
+						<template #label>
+							 <el-link :underline="false" href="#optag">经营打标</el-link>
+						</template>
+					</el-tab-pane>
 				  </el-tabs>
 			</el-col>
 			<el-col :xl="16" :lg="21">
@@ -70,6 +75,12 @@
 						    <!--物流信息 -->
 							<Logistics v-if="type=='product'" @clear="forms.logisforms=[]"  :dataForms="forms.baseforms" :custom="forms.custom" :listForms="forms.logisforms" />
 					 </el-form>
+					 <!-- 经营打标：与详情页/列表共用的 A/B/C/D/F 五维打标面板，独立保存不随表单提交 -->
+					 <div v-if="type=='product'&&forms.baseforms.sku" id="optag" class="tab-scroll" style="margin-top:16px;">
+						 <el-divider content-position="left">经营打标</el-divider>
+						 <ProductTagPanel :sku="forms.baseforms.sku" :asin="forms.baseforms.asin||''" />
+					 </div>
+					 <div v-else-if="type=='product'" style="margin-top:16px;color:#909399;">保存产品并生成 SKU 后即可经营打标。</div>
 						</el-scrollbar>
 						<div class='text-center mar-top-16'>
 							<el-space>
@@ -95,6 +106,7 @@ import Consumables from"./components/consumables.vue"
 import Specs from"./components/specs.vue"
 import Assemble from"./components/assemble_info.vue"
 import Parents from "./components/parent_info.vue"
+import ProductTagPanel from "../components/ProductTagPanel.vue"
 import tabScroll from"@/utils/tab_scroll"
 import {useRouter } from 'vue-router'
 import {checkVisiable} from '@/utils/jquery/table/float-header';
