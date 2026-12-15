@@ -42,8 +42,6 @@ public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
         "<if test='campaignid != null'> AND a.campaignid = #{campaignid,jdbcType=BIGINT} </if>",
         "<if test='adgroupid != null'> AND a.adgroupid = #{adgroupid,jdbcType=BIGINT} </if>",
         "GROUP BY q.id, q.query, a.campaignid, a.adgroupid, c.name, g.name",
-        "HAVING SUM(a.clicks) >= #{minClicks}",
-        "   AND SUM(IFNULL(att.attributedConversions7d,0)) >= #{minConversions}",
         "ORDER BY conversions DESC, cost DESC",
         "LIMIT #{limit}",
         "</script>"
@@ -52,8 +50,6 @@ public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
                                              @Param("campaignid") BigInteger campaignid,
                                              @Param("adgroupid") BigInteger adgroupid,
                                              @Param("lookbackDays") int lookbackDays,
-                                             @Param("minClicks") int minClicks,
-                                             @Param("minConversions") int minConversions,
                                              @Param("limit") int limit);
 
     /** 查询某广告组下是否已存在同名同匹配类型的关键词（去重） */

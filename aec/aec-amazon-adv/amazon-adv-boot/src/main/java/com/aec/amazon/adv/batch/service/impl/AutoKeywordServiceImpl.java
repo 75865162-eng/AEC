@@ -37,7 +37,7 @@ import tk.mybatis.mapper.entity.Example;
  * 自动加词（搜索词转精准加投）实现。
  *
  * 数据链：搜索词报表(近N天) JOIN 文本表 JOIN 归因表 → 按 queryid 聚合
- *        → 阈值过滤(点击/转化/ACOS) → 双重去重(已有关键词 + 已加日志)
+ *        → 条件组精筛(DSL) → 双重去重(已有关键词 + 已加日志)
  *        → 复用 amzCreateKeywords 写 EXACT 词 → 写执行日志。
  *
  * 安全护栏：
@@ -73,7 +73,6 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
      */
     private static final class Reason {
         static final String INVALID = "信息不全，无法加词";
-        static final String ACOS_HIGH = "ACOS超限";
         static final String ADDED = "已加过";
         static final String DUP = "词组已满/已存在";
         static final String BATCH = "本批重复";
@@ -189,13 +188,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         UserInfo user = (operator != null) ? operator : systemUser();
 
         int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
-        int lookback = rule.getLookbackDays() == null ? 30 : rule.getLookbackDays();
-        int minClicks = rule.getMinClicks() == null ? 5 : rule.getMinClicks();
-        int minConv = rule.getMinConversions() == null ? 1 : rule.getMinConversions();
-        BigDecimal maxAcos = rule.getMaxAcos();
         BigDecimal defaultBid = rule.getDefaultBid() == null ? new BigDecimal("0.30") : rule.getDefaultBid();
 
-        // 1. 扫描候选（多取一些，供去重后填满；双轨：新规则走DSL精筛，旧规则走扁平阈值）
+        // 1. 扫描候选（多取一些，供去重后填满；统一走条件组 DSL 精筛）
         List<Map<String, Object>> candidates = scanRows(rule, Math.max(50, maxAdd * SCAN_MULTIPLIER));
 
         int added = 0, skipped = 0;
@@ -217,19 +212,10 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             }
             queryText = queryText.trim();
 
-            // ACOS 护栏：有花费有销售才算得出 ACOS；有花费无销售(=0转化)已被 minConv 过滤
+            // ACOS 仅用于日志展示，达标与否已由条件组 DSL 精筛决定
             BigDecimal cost = toDec(row.get("cost"));
             BigDecimal sales = toDec(row.get("sales"));
-            BigDecimal acos = null;
-            if (cost != null && sales != null && sales.compareTo(BigDecimal.ZERO) > 0) {
-                acos = cost.divide(sales, 4, BigDecimal.ROUND_HALF_UP);
-            }
-            if (!usesDSL(rule) && maxAcos != null && acos != null && acos.compareTo(maxAcos) > 0) {
-                writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
-                        "SKIP_ACOS", Reason.ACOS_HIGH, execTime);
-                skipped++;
-                continue;
-            }
+            BigDecimal acos = calcAcos(row);
 
             // 去重1：日志表已加过
             if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) {
@@ -482,30 +468,22 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         return rule;
     }
 
-    /** 规则是否启用了新条件组 DSL */
-    private boolean usesDSL(AutoKeywordRule rule) {
-        return ConditionEvaluator.hasConditions(rule.getConditionGroups());
-    }
-
     /**
-     * 扫描候选：双轨制。
-     * - 新规则（有 DSL）：放开 SQL 旧阈值粗筛（传0），回看天数取 DSL 最长窗口，
-     *   再由 ConditionEvaluator 在内存精筛；缺失指标不臆造、条件不成立。
-     * - 旧规则（无 DSL）：完全沿用原扁平阈值逻辑。
+     * 扫描候选：统一走条件组 DSL 单轨。
+     * 回看天数取 DSL 最长窗口；SQL 不再做扁平阈值粗筛，
+     * 全部候选交由 ConditionEvaluator 在内存精筛；缺失指标不臆造、条件不成立。
      */
     private List<Map<String, Object>> scanRows(AutoKeywordRule rule, int limit) {
-        boolean dsl = usesDSL(rule);
-        int lookback = rule.getLookbackDays() == null ? 30 : rule.getLookbackDays();
-        if (dsl) {
-            Integer derived = ConditionEvaluator.deriveLookbackDays(rule.getConditionGroups());
-            if (derived != null && derived > lookback) lookback = derived;
+        // 单轨 DSL：无有效条件组的规则不产生候选，避免全量放行误加词
+        if (!ConditionEvaluator.hasConditions(rule.getConditionGroups())) {
+            return new ArrayList<Map<String, Object>>();
         }
-        int minClicks = dsl ? 0 : (rule.getMinClicks() == null ? 5 : rule.getMinClicks());
-        int minConv = dsl ? 0 : (rule.getMinConversions() == null ? 1 : rule.getMinConversions());
+        int lookback = 30;
+        Integer derived = ConditionEvaluator.deriveLookbackDays(rule.getConditionGroups());
+        if (derived != null && derived > lookback) lookback = derived;
         List<Map<String, Object>> rows = ruleMapper.scanCandidates(
                 rule.getProfileid(), rule.getCampaignid(), rule.getAdgroupid(),
-                lookback, minClicks, minConv, limit);
-        if (!dsl) return rows;
+                lookback, limit);
         List<Map<String, Object>> filtered = new ArrayList<Map<String, Object>>();
         for (Map<String, Object> row : rows) {
             if (ConditionEvaluator.matches(rule.getConditionGroups(), row)) filtered.add(row);
@@ -553,10 +531,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         if (queryText == null || queryText.trim().isEmpty() || campaignid == null || adgroupid == null) {
             return "SKIP_INVALID";
         }
-        BigDecimal acos = calcAcos(row);
-        BigDecimal maxAcos = rule.getMaxAcos();
-        // DSL 模式阈值/ACOS 已在 scanRows 由 ConditionEvaluator 精筛，不重复硬判定
-        if (!usesDSL(rule) && maxAcos != null && acos != null && acos.compareTo(maxAcos) > 0) return "SKIP_ACOS";
+        // 阈值/ACOS 已在 scanRows 由条件组 DSL 精筛，此处只做去重判定
         if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) return "SKIP_ADDED";
         if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText.trim(), "EXACT") > 0) {
             return "SKIP_DUP";
@@ -567,7 +542,6 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
 
     private String statusReason(String status, Map<String, Object> view) {
         if ("SKIP_INVALID".equals(status)) return Reason.INVALID;
-        if ("SKIP_ACOS".equals(status)) return Reason.ACOS_HIGH;
         if ("SKIP_ADDED".equals(status)) return Reason.ADDED;
         if ("SKIP_DUP".equals(status)) return Reason.DUP;
         if ("SKIP_BATCH".equals(status)) return Reason.BATCH;

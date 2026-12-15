@@ -39,12 +39,6 @@
               <span v-if="s.row.adgroupid"> / {{ adgroupLabel(s.row.adgroupid) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="转化门槛" width="160">
-            <template #default="s">点击≥{{ s.row.minClicks }} / 转化≥{{ s.row.minConversions }}</template>
-          </el-table-column>
-          <el-table-column label="ACOS上限" width="110">
-            <template #default="s">{{ s.row.maxAcos == null ? '不限' : (s.row.maxAcos*100).toFixed(0)+'%' }}</template>
-          </el-table-column>
           <el-table-column prop="maxAddPerRun" label="单次上限" width="100" />
           <el-table-column prop="ruleState" label="状态" width="100">
             <template #default="s">
@@ -99,24 +93,9 @@
           <div style="width:100%">
             <ConditionGroupEditor v-model="state.form.conditionGroups" />
             <div style="font-size:12px;color:#909399;margin-top:6px">
-              条件组之间「任一命中即执行」，组内可切换「且/或」。下方旧版简化阈值仅兼容旧规则；条件组留空时回退旧阈值。
+              条件组之间「任一命中即执行」，组内可切换「且/或」。仅命中条件组的候选词才会进入加词清单。
             </div>
           </div>
-        </el-form-item>
-        <el-collapse>
-          <el-collapse-item title="旧版简化阈值（兼容旧规则）" name="legacy">
-        <el-form-item label="最小点击数">
-          <el-input-number v-model="state.form.minClicks" :min="1" :max="10000" />
-        </el-form-item>
-        <el-form-item label="最小转化数">
-          <el-input-number v-model="state.form.minConversions" :min="1" :max="1000" />
-        </el-form-item>
-        <el-form-item label="ACOS上限">
-          <el-input-number v-model="state.form.maxAcosPct" :min="0" :max="500" :precision="0" />
-          <span style="margin-left:8px;color:#909399">%（0=不限）</span>
-        </el-form-item>
-        <el-form-item label="回看天数">
-          <el-input-number v-model="state.form.lookbackDays" :min="1" :max="90" />
         </el-form-item>
         <el-form-item label="竞价">
           <el-input-number v-model="state.form.defaultBid" :min="0.01" :max="100" :precision="2" :step="0.05" />
@@ -130,8 +109,6 @@
         <el-form-item label="启用">
           <el-switch v-model="state.form.enabled" active-text="启用" inactive-text="停用" />
         </el-form-item>
-          </el-collapse-item>
-        </el-collapse>
       </el-form>
       <template #footer>
         <el-button @click="state.dialogVisible=false">取消</el-button>
@@ -190,7 +167,6 @@
           <el-select v-model="state.logAction" placeholder="动作" clearable style="width:160px">
             <el-option label="已添加" value="ADDED" />
             <el-option label="重复跳过" value="SKIP_DUP" />
-            <el-option label="阈值跳过" value="SKIP_THRESHOLD" />
             <el-option label="失败" value="FAILED" />
           </el-select>
           <el-button @click="loadLogs">查询</el-button>
@@ -275,8 +251,7 @@ const state = reactive({
   selectedCandidateKeys: [],
   form: {
     ruleName: '', profileid: '', campaignid: '', adgroupid: '',
-    minClicks: 5, minConversions: 1, maxAcosPct: 0,
-    lookbackDays: 30, defaultBid: 0.30, maxAddPerRun: 20,
+    defaultBid: 0.30, maxAddPerRun: 20,
     cron: '0 0 6 * * ?', enabled: true,
     conditionGroups: defaultDSL()
   }
@@ -391,8 +366,7 @@ function resetForm() {
   state.editId = null;
   state.form = {
     ruleName: '', profileid: state.queryParams.profileid || '', campaignid: '', adgroupid: '',
-    minClicks: 5, minConversions: 1, maxAcosPct: 0,
-    lookbackDays: 30, defaultBid: 0.30, maxAddPerRun: 20,
+    defaultBid: 0.30, maxAddPerRun: 20,
     cron: '0 0 6 * * ?', enabled: true,
     conditionGroups: defaultDSL()
   };
@@ -414,9 +388,7 @@ function openEdit(row) {
     profileid: String(row.profileid || ''),
     campaignid: row.campaignid ? String(row.campaignid) : '',
     adgroupid: row.adgroupid ? String(row.adgroupid) : '',
-    minClicks: row.minClicks, minConversions: row.minConversions,
-    maxAcosPct: row.maxAcos == null ? 0 : Number((row.maxAcos*100).toFixed(0)),
-    lookbackDays: row.lookbackDays, defaultBid: row.defaultBid,
+    defaultBid: row.defaultBid,
     maxAddPerRun: row.maxAddPerRun, cron: row.cron || '0 0 6 * * ?',
     enabled: row.ruleState === 'ENABLED',
     conditionGroups: (row.conditionGroups && !isEmptyDSL(row.conditionGroups)) ? JSON.parse(JSON.stringify(row.conditionGroups)) : defaultDSL()
@@ -437,10 +409,6 @@ function submitRule() {
     profileid: state.form.profileid,
     campaignid: state.form.campaignid || null,
     adgroupid: state.form.adgroupid || null,
-    minClicks: state.form.minClicks,
-    minConversions: state.form.minConversions,
-    maxAcos: state.form.maxAcosPct > 0 ? Number((state.form.maxAcosPct/100).toFixed(4)) : null,
-    lookbackDays: state.form.lookbackDays,
     defaultBid: state.form.defaultBid,
     maxAddPerRun: state.form.maxAddPerRun,
     cron: state.form.cron,
@@ -482,7 +450,7 @@ function onCandidateSelectionChange(rows) {
 }
 function candidateStatusLabel(status) {
   const map = {
-    ELIGIBLE: '可加', SKIP_ACOS: 'ACOS超限', SKIP_ADDED: '已加过',
+    ELIGIBLE: '可加', SKIP_ADDED: '已加过',
     SKIP_DUP: '已存在', SKIP_BATCH: '重复', SKIP_INVALID: '无效'
   };
   return map[status] || status;

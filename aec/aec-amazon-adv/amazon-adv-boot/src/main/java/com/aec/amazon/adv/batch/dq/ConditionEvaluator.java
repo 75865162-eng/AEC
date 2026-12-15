@@ -47,7 +47,7 @@ public final class ConditionEvaluator {
 
     /**
      * 从 DSL 推导扫描回看天数：取所有条件 window 中最大的天数。
-     * 用于下推 SQL，保证扫描数据覆盖最长窗口；无有效窗口返回 null（调用方用旧 lookback）。
+     * 用于下推 SQL，保证扫描数据覆盖最长窗口；无有效窗口返回 null（调用方用默认天数）。
      */
     public static Integer deriveLookbackDays(String dslJson) {
         if (!hasConditions(dslJson)) return null;

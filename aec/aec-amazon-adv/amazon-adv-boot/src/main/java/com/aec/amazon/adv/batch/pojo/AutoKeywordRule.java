@@ -47,18 +47,6 @@ public class AutoKeywordRule {
     @JsonSerialize(using = JsonBigIntergeSerializer.class)
     private BigInteger adgroupid;
 
-    @Column(name = "min_clicks")
-    private Integer minClicks;
-
-    @Column(name = "min_conversions")
-    private Integer minConversions;
-
-    @Column(name = "max_acos")
-    private BigDecimal maxAcos;
-
-    @Column(name = "lookback_days")
-    private Integer lookbackDays;
-
     @Column(name = "default_bid")
     private BigDecimal defaultBid;
 
@@ -68,7 +56,7 @@ public class AutoKeywordRule {
     @Column(name = "cron")
     private String cron;
 
-    /** 条件组 DSL（JSON）。为 NULL 时后端回退旧扁平阈值逻辑（兼容旧规则） */
+    /** 条件组 DSL（JSON）：执行筛选的唯一条件来源 */
     @Column(name = "condition_groups", columnDefinition = "TEXT")
     private String conditionGroups;
 
