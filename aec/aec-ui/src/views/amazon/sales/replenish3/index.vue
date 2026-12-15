@@ -59,7 +59,14 @@
 					<el-table-column label="30天总需求" width="110" align="right"><template #default="{ row }">{{ num(row.forecast30) }}</template></el-table-column>
 					<el-table-column label="自然" width="90" align="right"><template #default="{ row }">{{ num(row.naturalForecast30) }}</template></el-table-column>
 					<el-table-column label="广告增量" width="90" align="right"><template #default="{ row }">{{ num(row.adIncremental30) }}</template></el-table-column>
-					<el-table-column label="置信度" width="90"><template #default="{ row }"><el-tag size="small" :type="confType(row.confidence)">{{ row.confidence }}</el-tag></template></el-table-column>
+					<el-table-column label="置信度" width="110">
+						<template #default="{ row }">
+							<span class="conf-cell" @click.stop="openConfidenceDiagnosis(row)">
+								<el-tag size="small" :type="confType(row.confidence)">{{ row.confidence }}</el-tag>
+								<i class="el-icon-question conf-q" />
+							</span>
+						</template>
+					</el-table-column>
 					<el-table-column label="首次断货" width="110"><template #default="{ row }">{{ row.firstStockoutDay == null ? '模拟期内不断' : ('第' + row.firstStockoutDay + '天') }}</template></el-table-column>
 					<el-table-column label="缺口量" width="90" align="right"><template #default="{ row }">{{ num(row.gapQty) }}</template></el-table-column>
 					<el-table-column label="建议补货" width="100" align="right"><template #default="{ row }">{{ row.suggestQty == null ? '--' : row.suggestQty }}</template></el-table-column>
@@ -178,6 +185,36 @@
 				</el-table>
 			</el-tab-pane>
 		</el-tabs>
+
+		<!-- 置信度诊断弹窗：点击补货建议置信度查看具体缺失数据，快速定位补录来源 -->
+		<el-dialog :title="'置信度诊断 - ' + diagSku + (diagMarket ? '（' + formatSiteLabel({ marketplaceid: diagMarket }) + '）' : '')" :visible.sync="diagVisible" width="720px" append-to-body>
+			<div v-loading="diagLoading" class="diag-wrap">
+				<template v-if="diagForecast">
+					<div class="diag-summary">
+						<el-tag :type="confType(diagForecast.confidence)" size="small">置信度 {{ diagForecast.confidence || '--' }}</el-tag>
+						<el-tag v-if="diagForecast.lowBaseRisk" type="danger" size="small">低基数风险·禁止放大</el-tag>
+						<el-tag :type="diagForecast.dataEnough ? 'success' : 'warning'" size="small">数据完整：{{ diagForecast.dataEnough === true ? '是' : diagForecast.dataEnough === false ? '否' : '未知' }}</el-tag>
+						<span class="tip">规则版本：{{ diagForecast.formulaVersion || '--' }}</span>
+					</div>
+					<el-alert v-if="diagForecast.reason" :title="'判定依据：' + diagForecast.reason" type="info" :closable="false" show-icon class="diag-reason" />
+					<div class="diag-section-title">数据窗口核对（缺失项标红，不补零、不臆造）</div>
+					<el-table :data="diagDataItems" border size="mini" class="diag-table">
+						<el-table-column prop="label" label="数据项" width="150" />
+						<el-table-column label="当前值" width="110" align="center">
+							<template #default="{ row }"><span :class="row.missing ? 'diag-missing' : ''">{{ row.value }}</span></template>
+						</el-table-column>
+						<el-table-column prop="role" label="在预测中的作用" min-width="200" show-overflow-tooltip />
+						<el-table-column prop="source" label="数据来源 / 补录方向" min-width="240" show-overflow-tooltip />
+					</el-table>
+					<div class="diag-section-title">诊断结论</div>
+					<ul class="diag-conclusion">
+						<li v-for="(c, i) in diagConclusions" :key="i">{{ c }}</li>
+					</ul>
+				</template>
+				<el-empty v-else-if="!diagLoading" description="未找到该 SKU/站点的需求预测记录，请先到「需求预测」页执行重算写库" />
+			</div>
+			<span slot="footer"><el-button @click="diagVisible = false">关闭</el-button></span>
+		</el-dialog>
 	</div>
 </template>
 
@@ -207,7 +244,15 @@ export default {
 			fcLoading: false,
 			fcForm: { mode: 'BASE_MONTH', targetMonth: new Date().getMonth() + 1, confidence: '', sku: '', marketplaceid: '' },
 			fcRows: [],
-			fcLoaded: false
+			fcLoaded: false,
+			// 置信度诊断弹窗
+			diagVisible: false,
+			diagLoading: false,
+			diagSku: '',
+			diagMarket: '',
+			diagForecast: null,
+			diagDataItems: [],
+			diagConclusions: []
 		};
 	},
 	mounted() {
@@ -325,6 +370,82 @@ export default {
 			if (row.formulaVersion) parts.push('规则版本：' + row.formulaVersion);
 			return parts.join('；');
 		},
+
+		// ===== 置信度诊断（点击补货建议置信度，定位缺失数据来源）=====
+		openConfidenceDiagnosis(row) {
+			this.diagSku = row.sku;
+			this.diagMarket = row.marketplaceid;
+			this.diagForecast = null;
+			this.diagDataItems = [];
+			this.diagConclusions = [];
+			this.diagVisible = true;
+			this.diagLoading = true;
+			// 复用现有 P1 需求预测查询接口，按 sku + 站点取该行完整诊断字段
+			fcApi.queryForecasts({ sku: row.sku, marketplaceid: row.marketplaceid, limit: 20 })
+				.then(res => {
+					const list = res.data || [];
+					// 同一 sku+site 取目标月权重相关那条；记录可能有多条（不同目标月），取第一条有诊断意义的
+					this.diagForecast = list.find(f => f && (f.lowBaseRisk || f.confidence === 'LOW' || f.dataEnough === false)) || list[0] || null;
+					if (this.diagForecast) {
+						this.diagDataItems = this.buildDiagDataItems(this.diagForecast);
+						this.diagConclusions = this.buildDiagConclusions(this.diagForecast);
+					}
+				})
+				.finally(() => { this.diagLoading = false; });
+		},
+		buildDiagDataItems(f) {
+			const has = v => v !== null && v !== undefined;
+			const disp = v => has(v) ? String(v) : '缺失';
+			return [
+				{ label: '近30天销量', value: disp(f.salesMonth), missing: !has(f.salesMonth),
+				  role: '需求预测基准（无有效月销量则整行判 NEEDS_DATA）', source: '来自订单/销量报表同步（补货结果 sales_month）' },
+				{ label: '近15天销量', value: disp(f.salesFifteen), missing: !has(f.salesFifteen),
+				  role: '多窗口中位数降噪，提升短期预测稳定性', source: '来自订单/销量报表同步（补货结果 sales_fifteen）' },
+				{ label: '近7天销量', value: disp(f.salesSeven), missing: !has(f.salesSeven),
+				  role: '短期趋势判定（上升/下降/平稳）', source: '来自订单/销量报表同步（补货结果 sales_seven）' },
+				{ label: '今日销量', value: disp(f.salesToday), missing: !has(f.salesToday),
+				  role: '当日销量参考', source: '来自订单/销量报表同步（补货结果 sales_today）' },
+				{ label: '目标月季节权重', value: disp(f.targetWeight), missing: !has(f.targetWeight),
+				  role: '按旺季权重放大/收缩自然需求；缺失则不放大并降置信度为 LOW', source: '在「商品经营策略中枢 / 季节权重」按站点+类目维护' },
+				{ label: '基准月权重', value: disp(f.baseWeight), missing: !has(f.baseWeight),
+				  role: '与目标月权重对比计算放大系数', source: '同上，季节权重表对应基准月' },
+				{ label: '低基数风险', value: f.lowBaseRisk === true ? '是' : f.lowBaseRisk === false ? '否' : '缺失',
+				  missing: f.lowBaseRisk === null || f.lowBaseRisk === undefined,
+				  role: '命中则完全禁止按权重放大，须人工确认', source: '月销<30 或 新品(上架≤30天) 或 断货信号，自动判定' },
+				{ label: '数据完整标记', value: f.dataEnough === true ? '是' : f.dataEnough === false ? '否' : '缺失',
+				  missing: f.dataEnough === null || f.dataEnough === undefined,
+				  role: '数据是否足以支撑预测', source: '由断货/数据充足信号（补货结果 data_enough）判定' }
+			];
+		},
+		buildDiagConclusions(f) {
+			const out = [];
+			if (f.confidence === 'HIGH') {
+				out.push('该预测置信度为 HIGH：销量窗口与季节权重齐备，数据充分，无需补录。');
+				return out;
+			}
+			const has = v => v !== null && v !== undefined;
+			if (!has(f.salesMonth) || (has(f.salesMonth) && Number(f.salesMonth) <= 0)) {
+				out.push('【关键缺失】近30天销量缺失或为0 → 预测无法启动，整行判 NEEDS_DATA。补录方向：核对订单/销量报表同步是否正常，补回该 SKU 在该站点的销量数据。');
+			}
+			if (!has(f.salesSeven) || !has(f.salesFifteen)) {
+				const miss = [!has(f.salesSeven) ? '近7天' : '', !has(f.salesFifteen) ? '近15天' : ''].filter(Boolean).join('、');
+				out.push('【历史不足】' + miss + '销量缺失 → 无法做多窗口降噪与趋势判定，置信度最多 MEDIUM。补录方向：恢复对应窗口的销量同步数据。');
+			}
+			if (!has(f.targetWeight)) {
+				out.push('【权重缺失】目标月季节权重未维护 → 不做旺季放大，置信度降为 LOW。补录方向：在「商品经营策略中枢 / 季节权重」按站点+类目补录该月权重（10~100，100=中性）。');
+			}
+			if (f.lowBaseRisk === true) {
+				const why = (f.reason && /断货/.test(f.reason)) ? '因断货' : (f.reason && /新品|无历史/.test(f.reason)) ? '因新品/无历史' : '月销量低于 30';
+				out.push('【低基数风险】' + why + ' → 系统已完全禁止按权重放大，须人工确认真实需求后再决策补货。补录方向：如为断货导致，先补齐断货期销量/库存数据；如为新品，补充历史销售后重算。');
+			}
+			if (f.dataEnough === false) {
+				out.push('【数据不足信号】补货结果 data_enough=0 / 断货状态异常 → 触发低基数保护。补录方向：核对库存与断货状态数据后重算需求预测。');
+			}
+			if (!out.length) {
+				out.push('置信度为 ' + (f.confidence || '--') + '，但未识别到明确缺失项，判定依据：' + (f.reason || '无') + '。可结合上方数据窗口核对具体字段。');
+			}
+			return out;
+		},
 		trendIcon(t) { return t === 'UP' ? '↑ 上升' : t === 'DOWN' ? '↓ 下降' : t === 'FLAT' ? '→ 平稳' : '--'; }
 	}
 };
@@ -344,4 +465,17 @@ export default {
 .reason-cell { display: inline-block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conf-help { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 4px; border-radius: 50%; background: #e4e7ed; color: #909399; font-size: 11px; cursor: help; vertical-align: middle; }
 .conf-help:hover { background: #409eff; color: #fff; }
+/* 置信度诊断：可点击 */
+.conf-cell { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; }
+.conf-cell:hover .el-tag { box-shadow: 0 0 0 2px rgba(64,158,255,.35); }
+.conf-q { color: #909399; font-size: 12px; }
+.conf-cell:hover .conf-q { color: #409eff; }
+.diag-wrap { min-height: 120px; }
+.diag-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.diag-reason { margin-bottom: 12px; }
+.diag-section-title { font-weight: 600; font-size: 13px; margin: 12px 0 8px; padding-left: 8px; border-left: 3px solid #409eff; }
+.diag-table { font-size: 12px; }
+.diag-missing { color: #f56c6c; font-weight: 600; }
+.diag-conclusion { margin: 0; padding-left: 20px; font-size: 13px; line-height: 22px; color: #606266; }
+.diag-conclusion li { margin-bottom: 4px; }
 </style>
