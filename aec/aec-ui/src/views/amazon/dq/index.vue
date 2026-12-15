@@ -59,10 +59,10 @@
       </el-row>
       <el-row :gutter="12" style="margin-top:12px">
         <el-col :span="12">
-          <el-card shadow="never" header="按严重程度分布">
-            <el-table :data="overview.bySeverity||[]" size="small">
-              <el-table-column prop="severity" label="严重程度" width="110"/>
-              <el-table-column prop="cnt" label="问题数" sortable/>
+          <el-card shadow="never" header="按严重程度分布（点击行下钻；问题数=历史累计，未闭环=当前待处理）">
+            <el-table :data="overview.bySeverity||[]" size="small" @row-click="drillSeverity" style="cursor:pointer">
+              <el-table-column prop="severity" label="严重程度" width="100"/>
+              <el-table-column prop="cnt" label="问题数(累计)" sortable/>
               <el-table-column prop="open_cnt" label="未闭环" sortable/>
             </el-table>
           </el-card>
@@ -275,7 +275,7 @@
         <p><b>进度：</b>{{repairIndex+1}} / {{repairLoopList.length}}　<span style="color:#909399">操作人：{{repairOperator||'未填写'}}</span></p>
       </div>
       <el-form :inline="true" size="small" style="margin:10px 0">
-        <el-form-item label="操作人"><el-input v-model="repairOperator" placeholder="姓名/工号" style="width:160px"/></el-form-item>
+        <el-form-item label="操作人"><el-tag type="info" size="small">{{ repairOperator || '当前登录账号' }}</el-tag><span style="color:#909399;margin-left:8px;font-size:12px">自动取当前登录账号，无需填写</span></el-form-item>
       </el-form>
 
       <el-alert v-if="repairCap && repairCap.mode==='REPULL'" type="info" show-icon :closable="false" style="margin-bottom:10px"
@@ -298,9 +298,26 @@
             <el-form-item label="采购成本"><el-input-number v-model="repairForm.purchaseCost" :min="0" :precision="4" :controls="false" placeholder="真实采购成本(原币)" style="width:220px"/></el-form-item>
           </template>
           <template v-else-if="repairCurrent.ruleCode==='PRODUCT_KEY_MISSING'">
-            <el-form-item label="SKU"><el-input v-model="repairForm.sku" placeholder="真实SKU" style="width:220px"/></el-form-item>
-            <el-form-item label="ASIN"><el-input v-model="repairForm.asin" placeholder="真实ASIN" style="width:220px"/></el-form-item>
-            <el-form-item label="站点ID"><el-input v-model="repairForm.marketplaceid" placeholder="marketplaceid" style="width:220px"/></el-form-item>
+            <el-alert v-if="repairPreviewLoading" type="info" :closable="false" title="正在读取商品主档真实数据…" show-icon style="margin-bottom:10px"/>
+            <el-alert v-if="repairPreviewData && repairPreviewData.reason" type="warning" :closable="false" :title="repairPreviewData.reason" show-icon style="margin-bottom:10px"/>
+            <template v-if="repairPreviewData && !repairPreviewData.reason">
+              <el-form-item label="商品名">
+                <span style="color:#606266;font-size:12px">{{ repairPreviewData.existing.name || '—' }}</span>
+              </el-form-item>
+              <el-form-item label="ASIN">
+                <el-tag v-if="repairPreviewData.existing.asin" type="success" size="small">{{ repairPreviewData.existing.asin }}（API/主档已有，自动采用）</el-tag>
+                <el-input v-else v-model="repairForm.asin" placeholder="主档确实缺失，请补真实ASIN" style="width:260px"/>
+              </el-form-item>
+              <el-form-item label="站点ID">
+                <el-tag v-if="repairPreviewData.existing.marketplaceid" type="success" size="small">{{ repairPreviewData.existing.marketplaceid }}（API/主档已有，自动采用）</el-tag>
+                <el-input v-else v-model="repairForm.marketplaceid" placeholder="主档确实缺失，请补 marketplaceid" style="width:260px"/>
+              </el-form-item>
+              <el-form-item label="SKU">
+                <el-input v-model="repairForm.sku" :placeholder="repairPreviewData.existing.sku ? ('主档已有：'+repairPreviewData.existing.sku+'（留空则不改）') : '填写与 ASIN 配对的本地 SKU'" style="width:280px"/>
+              </el-form-item>
+              <el-alert type="info" :closable="false" show-icon style="margin-top:4px"
+                title="SKU 用于与 ASIN 配对本地商品；ASIN 与站点由 API/主档自动带出，无需手填。只提交你填写的字段。"/>
+            </template>
           </template>
         </el-form>
       </div>
@@ -349,6 +366,7 @@
 
 <script>
 import dqApi from '@/api/amazon/dq/dqApi';
+import useUserStore from '@/hooks/store/useUserStore';
 
 export default {
   name: 'DataHealthCenter',
@@ -381,8 +399,11 @@ export default {
       repairIndex: 0,
       repairCurrent: null,
       repairCap: null,
+      repairPreviewData: null,
+      repairPreviewLoading: false,
       repairForm: {},
-      repairOperator: '',
+      // 操作人默认取当前登录账号，不要求手填（谁修复就是谁）
+      repairOperator: (useUserStore.name && useUserStore.name.value) || '',
       repairResult: null,
       repairLogs: [],
       repairSubmitting: false,
@@ -408,7 +429,17 @@ export default {
       return (this.issues || []).filter(r => r.issueStatus === 'RESOLVED').length;
     }
   },
-  created() { this.loadAll(); },
+  async created() {
+    this.loadAll();
+    // 操作人自动取当前登录账号：若用户信息尚未加载，触发加载后回填。
+    try {
+      if (!useUserStore.name.value) {
+        await useUserStore.loadUserInfo();
+      }
+      const nm = useUserStore.name.value || (useUserStore.userInfo.value && (useUserStore.userInfo.value.name || useUserStore.userInfo.value.userName));
+      if (nm) this.repairOperator = nm;
+    } catch (e) { /* 取不到时用空串，提交由后端记 unknown，不阻断页面 */ }
+  },
   methods: {
     buildQuery() {
       const q = Object.assign({}, this.q);
@@ -450,6 +481,15 @@ export default {
     },
     drillDomain(row) {
       this.q.domainCode = row.domain_code;
+      this.activeTab = 'issues';
+      dqApi.issues(this.buildQuery()).then(r => { this.issues = r.data || []; });
+    },
+    drillSeverity(row) {
+      // 从健康总览下钻：按级别查看。清空默认 OPEN 筛选，展示该级别历史全量
+      // （P0 的 146 条多为已闭环 RESOLVED，若沿用默认 OPEN 会空白，看似与总览矛盾）。
+      this.q.severity = row.severity;
+      this.q.issueStatus = '';
+      this.q.domainCode = '';
       this.activeTab = 'issues';
       dqApi.issues(this.buildQuery()).then(r => { this.issues = r.data || []; });
     },
@@ -534,8 +574,20 @@ export default {
       this.repairResult = null;
       this.repairLogs = [];
       this.repairForm = {};
+      this.repairPreviewData = null;
       this.repairVisible = true;
       this.loadRepairCap(row);
+      this.loadRepairPreview(row);
+    },
+    loadRepairPreview(row) {
+      if (row.ruleCode !== 'PRODUCT_KEY_MISSING') { this.repairPreviewData = null; return; }
+      this.repairPreviewLoading = true;
+      const key = row.issueKey || row.issue_key;
+      dqApi.repairPreview(key).then(r => {
+        this.repairPreviewData = r.data || {};
+      }).catch(() => {
+        this.repairPreviewData = { reason: '读取商品主档失败，请稍后重试或走既有修复入口' };
+      }).finally(() => { this.repairPreviewLoading = false; });
     },
     loadRepairCap(row) {
       const rule = row.ruleCode;
@@ -558,6 +610,13 @@ export default {
         const v = this.repairForm[k];
         if (v !== null && v !== undefined && v !== '') values[k] = v;
       });
+      // 商品主数据补录：ASIN/站点由 API/主档真实带出，用户无需手填，自动采用预检真实值；
+      // 仅当用户确实手填了才用输入值覆盖（主档该字段真缺的场景）。
+      if (this.repairCurrent.ruleCode === 'PRODUCT_KEY_MISSING' && this.repairPreviewData && !this.repairPreviewData.reason) {
+        const ex = this.repairPreviewData.existing || {};
+        if (ex.asin && !values.asin) values.asin = ex.asin;
+        if (ex.marketplaceid && !values.marketplaceid) values.marketplaceid = ex.marketplaceid;
+      }
       this.repairSubmitting = true;
       this.repairResult = null;
       dqApi.repair(key, values, this.repairOperator).then(r => {

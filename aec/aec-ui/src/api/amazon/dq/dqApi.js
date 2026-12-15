@@ -35,6 +35,9 @@ function updateStatus(issueKey, status, assignedUserId) {
 function repairCapability(ruleCode) {
 	return request.get('/amazon/api/v1/dq/repair-capability', { params: { ruleCode } });
 }
+function repairPreview(issueKey) {
+	return request.get('/amazon/api/v1/dq/repair-preview', { params: { issueKey } });
+}
 function repair(issueKey, values, operator) {
 	return request.post('/amazon/api/v1/dq/repair', values || {}, {
 		params: { issueKey, operator }
@@ -44,4 +47,4 @@ function repairLog(issueKey) {
 	return request.get('/amazon/api/v1/dq/repair-log', { params: { issueKey } });
 }
 
-export default { overview, issues, evidence, rules, scan, formulas, syncChain, refreshSyncChain, updateStatus, repairCapability, repair, repairLog };
+export default { overview, issues, evidence, rules, scan, formulas, syncChain, refreshSyncChain, updateStatus, repairCapability, repairPreview, repair, repairLog };

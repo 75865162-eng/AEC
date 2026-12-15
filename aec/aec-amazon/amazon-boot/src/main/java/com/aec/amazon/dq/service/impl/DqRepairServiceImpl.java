@@ -62,6 +62,53 @@ public class DqRepairServiceImpl implements DqRepairService {
     }
 
     @Override
+    public Map<String, Object> repairPreview(String issueKey) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ruleCode", null);
+        if (issueKey == null || issueKey.trim().isEmpty()) {
+            out.put("reason", "issueKey 不能为空");
+            return out;
+        }
+        DqIssue issue = issueMapper.selectOne(new LambdaQueryWrapper<DqIssue>().eq(DqIssue::getIssueKey, issueKey));
+        if (issue == null) { out.put("reason", "问题不存在或已被清除"); return out; }
+        String rule = issue.getRuleCode();
+        out.put("ruleCode", rule);
+        Map<String, Object> existing = new LinkedHashMap<>();
+        List<String> missing = new ArrayList<>();
+        // 仅商品主数据类问题支持「按真实记录带出已有字段」；其它规则由前端既有表单处理。
+        if ("PRODUCT_KEY_MISSING".equals(rule)) {
+            String objId = issue.getObjectId();
+            Long id;
+            try { id = Long.valueOf(objId); }
+            catch (Exception e) { out.put("reason", "商品对象标识不是真实主键ID，无法预检（object_id=" + str(objId) + "）"); return out; }
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT id, sku, asin, marketplaceid, name FROM db_amazon.t_product_info WHERE id = ?", id);
+            if (rows.isEmpty()) { out.put("reason", "商品主数据未找到该ID，禁止臆造（id=" + id + "）"); return out; }
+            Map<String, Object> cur = rows.get(0);
+            // ASIN / 站点：按 issue 已带值优先，否则取主档真实值（不臆造、不补造）。
+            String asin = firstNonBlank(issue.getAsin(), str(cur.get("asin")));
+            String market = firstNonBlank(issue.getMarketplace(), str(cur.get("marketplaceid")));
+            String sku = str(cur.get("sku"));
+            existing.put("asin", asin);
+            existing.put("marketplaceid", market);
+            existing.put("sku", sku);
+            existing.put("name", str(cur.get("name")));
+            existing.put("objectId", String.valueOf(id));
+            if (asin.isEmpty()) missing.add("asin");
+            if (market.isEmpty()) missing.add("marketplaceid");
+            if (sku.isEmpty()) missing.add("sku");
+        }
+        out.put("existing", existing);
+        out.put("missing", missing);
+        return out;
+    }
+
+    private static String firstNonBlank(String... vals) {
+        for (String v : vals) if (v != null && !v.trim().isEmpty()) return v.trim();
+        return "";
+    }
+
+    @Override
     public Map<String, Object> repair(String issueKey, Map<String, Object> values, String operator) {
         long t0 = System.currentTimeMillis();
         String op = (operator == null || operator.trim().isEmpty()) ? "unknown" : operator.trim();
