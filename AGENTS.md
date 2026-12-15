@@ -66,6 +66,7 @@
 ## 开发优先级
 
 - 先找任务对应的现有入口、调用链和测试，复用现有模块、类型、service/repository、组件及脚本。
+- 全站组件统一复用（永久规则）：新增组件/弹窗/单元格/显示逻辑前，先查 `aec-ui/src/components/` 与 main.js 全局注册（`$require`、`formatSiteLabel`、`formatSkuImage`、`enrichRowsWithImages`、`SkuImageCell`、`SkuThumb`、`GlobalTable`、`Pagination` 等），已存在即复用，禁止为单个页面另写一套私有实现或整组复制组件。SKU 列一律用全局 `<SkuImageCell :row="row"/>`，站点显示一律用全局 `formatSiteLabel(row)`，禁止本地方法遮蔽全局工具。合并重复组件时保留含外部引用的一方为主副本，删除其余副本并改 import 指向主副本；字节级不同或带页面特有交互的组件不强合。详见 `outputs/AEC-全站默认规则-站点显示与SKU图片列.md` 规则五。
 - 优先基于现有代码继续开发，不重写已有功能；先完成核心功能和可运行、可验证 MVP，再优化细节。
 - 默认只读任务直接相关文件；不要进行无必要的全仓审计、架构规划、文档扩写或反复讨论。
 - 只有真实阻塞、数据安全风险、重大架构问题或用户明确要求时，才扩大调查范围。
