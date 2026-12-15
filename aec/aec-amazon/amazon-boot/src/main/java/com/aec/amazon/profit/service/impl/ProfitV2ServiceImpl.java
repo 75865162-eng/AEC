@@ -113,6 +113,12 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
             if (s.getSku() == null || s.getSku().isEmpty()) {
                 continue;
             }
+            // 【amzn.gr 永久规则】希腊站残留虚拟物流 SKU 一律不参与重算、不写回利润表。
+            // 源头过滤，杜绝历史残留借重算再次污染 t_profit_result_v2 并被 DQ 扫成成本问题。
+            String skuRaw = s.getSku();
+            if (skuRaw.trim().toLowerCase().startsWith("amzn.gr.")) {
+                continue;
+            }
 
             // ---- 1) 源字段 -> 引擎输入（唯一口径映射）----
             ProfitEngineResult r = new ProfitEngineResult();
@@ -246,6 +252,28 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
         } catch (Exception e) {
             // 本地主档不可达不应中断利润重算；退化为无本地成本（保持 null，不臆造）
             log.warn("[profit-v2] 加载本地产品成本映射失败，本次重算不做本地成本兜底: {}", e.toString());
+        }
+
+        // B0 开头的 ASIN 型 SKU：结算源表部分行的 sku 本身就是 ASIN（asin 字段为 Non-ASIN），
+        // 这类行在 t_product_info 中无 seller-sku 记录，走不通上面的主档链路。
+        // 本地产品主档 t_erp_material.sku 实为 ASIN，故直接按 sku(=ASIN) 匹配 price。
+        // putIfAbsent 保证 seller-sku 链路优先，仅其未命中时补入，不改变既有口径；匹配不到仍保持 null。
+        try {
+            String asinSql = "SELECT sku AS asin_sku, MIN(price) AS cost "
+                    + "FROM db_erp.t_erp_material "
+                    + "WHERE sku LIKE 'B0%' AND isDelete = 0 "
+                    + "AND price IS NOT NULL AND price > 0 "
+                    + "GROUP BY sku";
+            for (Map<String, Object> row : jdbcTemplate.queryForList(asinSql)) {
+                Object sku = row.get("asin_sku");
+                Object cost = row.get("cost");
+                if (sku == null || cost == null) continue;
+                BigDecimal c = (cost instanceof BigDecimal)
+                        ? (BigDecimal) cost : new BigDecimal(String.valueOf(cost));
+                if (c.signum() > 0) out.putIfAbsent(String.valueOf(sku), c);
+            }
+        } catch (Exception e) {
+            log.warn("[profit-v2] 加载 ASIN 型本地成本映射失败，跳过该兜底: {}", e.toString());
         }
         return out;
     }

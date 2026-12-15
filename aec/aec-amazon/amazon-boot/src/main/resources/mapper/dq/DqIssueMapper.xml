@@ -24,7 +24,7 @@
     </sql>
     <sql id="colsJoined">
         i.id,i.issue_key,i.rule_code,i.rule_version,i.tenant_id,i.seller_account_id,i.marketplace,
-        i.domain_code,i.object_type,i.object_id,COALESCE(NULLIF(i.asin,''),pi.asin) AS asin,
+        i.domain_code,i.object_type,i.object_id,COALESCE(NULLIF(i.asin,''),pi.asin,CASE WHEN i.object_id LIKE 'B0%' THEN i.object_id END) AS asin,
         i.field_code,i.issue_type,i.severity,i.issue_status,
         i.issue_title,i.issue_description,i.current_value,i.expected_value,i.affected_count,i.affected_amount,i.currency,
         i.first_detected_at,i.last_detected_at,i.last_verified_at,i.recurrence_count,i.assigned_user_id,i.repair_route,
@@ -42,9 +42,9 @@
             <if test="q.severity != null and q.severity != ''">AND i.severity = #{q.severity}</if>
             <if test="q.issueStatus != null and q.issueStatus != ''">AND i.issue_status = #{q.issueStatus}</if>
             <if test="q.assignedUserId != null and q.assignedUserId != ''">AND i.assigned_user_id = #{q.assignedUserId}</if>
-            <if test="q.asin != null and q.asin != ''">AND COALESCE(NULLIF(i.asin,''),pi.asin) = #{q.asin}</if>
+            <if test="q.asin != null and q.asin != ''">AND COALESCE(NULLIF(i.asin,''),pi.asin,CASE WHEN i.object_id LIKE 'B0%' THEN i.object_id END) = #{q.asin}</if>
             <if test="q.keyword != null and q.keyword != ''">
-                AND (i.object_id LIKE CONCAT('%',#{q.keyword},'%') OR COALESCE(NULLIF(i.asin,''),pi.asin) LIKE CONCAT('%',#{q.keyword},'%') OR i.issue_title LIKE CONCAT('%',#{q.keyword},'%'))
+                AND (i.object_id LIKE CONCAT('%',#{q.keyword},'%') OR COALESCE(NULLIF(i.asin,''),pi.asin,CASE WHEN i.object_id LIKE 'B0%' THEN i.object_id END) LIKE CONCAT('%',#{q.keyword},'%') OR i.issue_title LIKE CONCAT('%',#{q.keyword},'%'))
             </if>
             <if test="q.timeFrom != null and q.timeFrom != ''">AND i.last_detected_at &gt;= #{q.timeFrom}</if>
             <if test="q.timeTo != null and q.timeTo != ''">AND i.last_detected_at &lt;= #{q.timeTo}</if>
