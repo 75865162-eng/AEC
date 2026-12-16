@@ -16,14 +16,27 @@ RELEASES="$ROOT/releases"
 CURRENT="$ROOT/current"
 LOG_DIR="$ROOT/logs"
 # Nacos 健康检查参数（回滚段也会用，故在脚本早处统一初始化，避免 set -u 下未定义）。
-# 凭据由部署环境注入；未注入时不带认证 header（实测 prod namespace 实例查询无需认证）。
+# 【2026-12-16 修复】Nacos 鉴权已开启(2.3.0)，实例查询必须用 accessToken，旧的 username/password header 不再生效。
 NACOS_NS="${NACOS_NAMESPACE:-prod}"
 NACOS_USER="${NACOS_USERNAME:-}"
 NACOS_PASS="${NACOS_PASSWORD:-}"
-NACOS_AUTH_HDRS=()
-if [ -n "$NACOS_USER" ] && [ -n "$NACOS_PASS" ]; then
-  NACOS_AUTH_HDRS=(-H "username:${NACOS_USER}" -H "password:${NACOS_PASS}")
+# 凭据优先取部署环境注入；未注入时从服务器 600 凭据文件读取（不落日志）。
+if { [ -z "$NACOS_USER" ] || [ -z "$NACOS_PASS" ]; } && [ -f /opt/aec/config/nacos.env ]; then
+  . /opt/aec/config/nacos.env 2>/dev/null || true
+  NACOS_USER="${NACOS_USER:-${NACOS_USERNAME:-}}"
+  NACOS_PASS="${NACOS_PASS:-${NACOS_PASSWORD:-}}"
 fi
+# 登录取 accessToken（Nacos 2.x 鉴权实例查询必需）；返回拼好的 URL 查询串（含 & 前缀或空）。
+nacos_token_q() {
+  local tok=""
+  if [ -n "$NACOS_USER" ] && [ -n "$NACOS_PASS" ]; then
+    tok=$(curl -s --max-time 5 -X POST "http://127.0.0.1:8848/nacos/v1/auth/login" \
+      -d "username=${NACOS_USER}&password=${NACOS_PASS}" 2>/dev/null \
+      | python3.11 -c "import sys,json;print(json.load(sys.stdin).get('accessToken',''))" 2>/dev/null || echo "")
+  fi
+  [ -n "$tok" ] && printf '&accessToken=%s' "$tok"
+}
+NACOS_TOKEN_Q="$(nacos_token_q)"
 # 前端：nginx 的 bind-mount 源是一个固定软链，指向当前版本的 html 目录。
 # 切换 current 后重启 nginx 使其重新解析新 inode（历史 html swap 旧 inode 500 的根因）。
 # 默认值跟随 ROOT（生产 ROOT=/opt/aec → /opt/aec/html），不再硬编码旧项目路径 /home/ubuntu/tt。
@@ -442,8 +455,8 @@ if [ "$ok" -eq 1 ]; then
   # 超时输出 admin 进程/JAR/端口/最近日志，便于定位而非盲目回滚。
   admin_ready=0
   for i in $(seq 1 100); do
-    inst=$(curl -s --max-time 3 "http://127.0.0.1:8848/nacos/v1/ns/instance/list?serviceName=aec-admin&namespaceId=${NACOS_NS}&groupName=DEFAULT_GROUP" \
-      "${NACOS_AUTH_HDRS[@]}" 2>/dev/null \
+    inst=$(curl -s --max-time 3 "http://127.0.0.1:8848/nacos/v1/ns/instance/list?serviceName=aec-admin&namespaceId=${NACOS_NS}&groupName=DEFAULT_GROUP${NACOS_TOKEN_Q}" \
+      2>/dev/null \
       | python3.11 -c "import sys,json; d=json.load(sys.stdin); print(len([h for h in d.get('hosts',[]) if h.get('healthy')]))" 2>/dev/null || echo 0)
     if [ "${inst:-0}" -gt 0 ] 2>/dev/null; then admin_ready=1; break; fi
     sleep 3
@@ -552,8 +565,8 @@ if [ "$ok" -ne 1 ] || [ "$AC_OK" -ne 1 ]; then
     rb_admin=0
     if [ "$rb" -eq 1 ]; then
       for i in $(seq 1 40); do
-        ri=$(curl -s --max-time 3 "http://127.0.0.1:8848/nacos/v1/ns/instance/list?serviceName=aec-admin&namespaceId=${NACOS_NS}&groupName=DEFAULT_GROUP" \
-          "${NACOS_AUTH_HDRS[@]}" 2>/dev/null \
+        ri=$(curl -s --max-time 3 "http://127.0.0.1:8848/nacos/v1/ns/instance/list?serviceName=aec-admin&namespaceId=${NACOS_NS}&groupName=DEFAULT_GROUP${NACOS_TOKEN_Q}" \
+          2>/dev/null \
           | python3.11 -c "import sys,json; d=json.load(sys.stdin); print(len([h for h in d.get('hosts',[]) if h.get('healthy')]))" 2>/dev/null || echo 0)
         [ "${ri:-0}" -gt 0 ] 2>/dev/null && { rb_admin=1; break; }
         sleep 3

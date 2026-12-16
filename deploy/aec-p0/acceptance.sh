@@ -153,20 +153,30 @@ RPONG=$(docker exec wm-p0-redis redis-cli -a 123456 ping 2>/dev/null | tr -d '\r
 NACOS_NS="${NACOS_NAMESPACE:-prod}"
 NACOS_USER="${NACOS_USERNAME:-}"
 NACOS_PASS="${NACOS_PASSWORD:-}"
-# 凭据由部署环境注入（与 nacos.env 一致）；未注入时不带 header（实测实例查询接口无需认证）。
-NACOS_AUTH_HDRS=()
-if [ -n "$NACOS_USER" ] && [ -n "$NACOS_PASS" ]; then
-  NACOS_AUTH_HDRS=(-H "username:${NACOS_USER}" -H "password:${NACOS_PASS}")
+# 【2026-12-16 修复】Nacos 鉴权已开启(2.3.0)，实例查询必须用 accessToken，旧的 username/password header 不再生效。
+# 凭据优先取部署环境注入；未注入时从服务器 600 凭据文件读取（不落日志）。
+if { [ -z "$NACOS_USER" ] || [ -z "$NACOS_PASS" ]; } && [ -f /opt/aec/config/nacos.env ]; then
+  . /opt/aec/config/nacos.env 2>/dev/null || true
+  NACOS_USER="${NACOS_USER:-${NACOS_USERNAME:-}}"
+  NACOS_PASS="${NACOS_PASS:-${NACOS_PASSWORD:-}}"
 fi
+NACOS_TOKEN=""
+if [ -n "$NACOS_USER" ] && [ -n "$NACOS_PASS" ]; then
+  NACOS_TOKEN=$(curl -s --max-time 5 -X POST "http://127.0.0.1:8848/nacos/v1/auth/login" \
+    -d "username=${NACOS_USER}&password=${NACOS_PASS}" 2>/dev/null \
+    | python3.11 -c "import sys,json;print(json.load(sys.stdin).get('accessToken',''))" 2>/dev/null || echo "")
+fi
+NACOS_TOKEN_Q=""
+[ -n "$NACOS_TOKEN" ] && NACOS_TOKEN_Q="&accessToken=${NACOS_TOKEN}"
 NREADY=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:8848/nacos/v1/console/health/readiness 2>/dev/null || echo 000)
 if [ "$NREADY" = "200" ]; then
-  inst=$(curl -s --max-time 5 "http://127.0.0.1:8848/nacos/v1/ns/instance/list?serviceName=aec-admin&namespaceId=${NACOS_NS}&groupName=DEFAULT_GROUP" \
-    "${NACOS_AUTH_HDRS[@]}" 2>/dev/null \
+  inst=$(curl -s --max-time 5 "http://127.0.0.1:8848/nacos/v1/ns/instance/list?serviceName=aec-admin&namespaceId=${NACOS_NS}&groupName=DEFAULT_GROUP${NACOS_TOKEN_Q}" \
+    2>/dev/null \
     | python3.11 -c "import sys,json; d=json.load(sys.stdin); print(len([h for h in d.get('hosts',[]) if h.get('healthy')]))" 2>/dev/null || echo 0)
   if [ "${inst:-0}" -gt 0 ] 2>/dev/null; then
     result "nacos" PASS "ready，prod namespace admin 健康实例=$inst"
   else
-    result "nacos" FAIL "ready 但 prod namespace admin 健康实例=${inst:-0}（服务未注册/健康检查未过）"
+    result "nacos" FAIL "ready 但 prod namespace admin 健康实例=${inst:-0}（服务未注册/健康检查未过，鉴权开启需 aecop token）"
   fi
 else
   result "nacos" FAIL "readiness HTTP $NREADY"

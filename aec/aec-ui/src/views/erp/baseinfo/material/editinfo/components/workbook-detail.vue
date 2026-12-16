@@ -131,9 +131,9 @@
               <tr v-for="lv in weightLevels" :key="lv">
                 <td class="wb-matrix-axis">{{ lv }}</td>
                 <td v-for="(w,mi) in wb.improvement.peakSeasonWeights" :key="mi"
-                    :class="wb.improvement.peakSeasonWeights[mi]>=lv ? (wb.improvement.peakSeasonWeights[mi]===lv?'wb-cell-sel':'wb-cell-on') : 'wb-cell-off'"
+                    :class="w>=lv ? (isTopCell(w,lv)?'wb-cell-sel':'wb-cell-on') : 'wb-cell-off'"
                     @click="wb.improvement.peakSeasonWeights[mi]=lv; weightsDirty=true">
-                  {{ wb.improvement.peakSeasonWeights[mi]===lv ? lv : '' }}
+                  {{ isTopCell(w,lv) ? w : '' }}
                 </td>
               </tr>
               <tr>
@@ -288,6 +288,15 @@ const supplierFields = ['productUrl','factoryName','configuration','moq','leadTi
 const improvementHeaders = ['差评','数量','材质改进','尺寸改进','功能改进','外观（款式）','配件（搭配）','包装改进','说明书','文案/主图附图建议','备注']
 const improvementFields = ['painPoint','count','material','size','functionImprovement','appearance','accessories','packaging','manual','imageCopySuggestion','remark']
 const weightLevels = [100,90,80,70,60,50,40,30,20,10]
+// 该格是否为某月柱子的"顶端格"：权重达到本行刻度，且低于上一档刻度（即最高点亮行）。
+// 顶端格才显示该月实际权重值（含非整十，如 65），避免非整十值所有行都不 === 导致顶部空白。
+function isTopCell(w, lv){
+  const v = Number(w)
+  if (!isFinite(v)) return false
+  const idx = weightLevels.indexOf(lv)
+  const higher = idx > 0 ? weightLevels[idx-1] : Infinity // 上一档（更高的刻度）
+  return v >= lv && v < higher
+}
 
 function emptyPricing(){ return { name:'', lengthCm:null, widthCm:null, heightCm:null, actualWeightKg:null, suggestedPrice:null, purchaseCost:null, oceanFreightUnitPrice:null, fbaFee:null, exchangeRate:6.7 } }
 function emptyCompetitor(){ const r={type:'直接竞品',asin:''}; competitorTextFields.forEach(f=>r[f]=''); return r }
