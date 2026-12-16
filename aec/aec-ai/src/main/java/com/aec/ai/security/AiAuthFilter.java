@@ -1,16 +1,20 @@
 package com.aec.ai.security;
 
+import com.aec.ai.lili.McpApiKeyAuth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
@@ -38,6 +42,8 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class AiAuthFilter extends OncePerRequestFilter {
 
+    private static final Logger log = LoggerFactory.getLogger(AiAuthFilter.class);
+
     /** 与 CacheConstants.LOGIN_TOKEN_KEY 保持一致（AI 服务不依赖 common-core，故本地定义）。 */
     private static final String LOGIN_TOKEN_KEY = "login_tokens:";
     private static final String HEADER_JSESSIONID = "jsessionid";
@@ -46,6 +52,32 @@ public class AiAuthFilter extends OncePerRequestFilter {
     private StringRedisTemplate stringRedisTemplate;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** 是否启用 MCP 鉴权（默认启用；仅本机可信开发可显式关闭）。 */
+    @Value("${ai.mcp.auth.enabled:true}")
+    private boolean mcpAuthEnabled = true;
+
+    /** 商用级 MCP API Key 鉴权（与登录态并行）；未配置 key 时 fail-closed。 */
+    private volatile McpApiKeyAuth mcpApiKeyAuth;
+
+    private McpApiKeyAuth mcpKeyAuth() {
+        McpApiKeyAuth a = mcpApiKeyAuth;
+        if (a == null) {
+            synchronized (this) {
+                a = mcpApiKeyAuth;
+                if (a == null) {
+                    String raw = System.getenv("AEC_MCP_API_KEYS");
+                    if (raw == null) raw = System.getProperty("AEC_MCP_API_KEYS", "");
+                    a = new McpApiKeyAuth(raw, (o, u, act, et, ei, meta) ->
+                        log.info("[MCP_AUDIT] action={} keyId={} source={} meta={}", act, u, o, meta));
+                    mcpApiKeyAuth = a;
+                    log.info("[ai-auth] MCP API Key auth initialized: configured={} keys={}",
+                        a.isConfigured(), a.keyCount());
+                }
+            }
+        }
+        return a;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -59,6 +91,12 @@ public class AiAuthFilter extends OncePerRequestFilter {
             return;
         }
 
+        boolean isMcp = isMcpPath(path);
+        // 显式关闭鉴权（仅本机可信开发环境）：MCP 完全放行
+        if (isMcp && !mcpAuthEnabled) {
+            filterChain.doFilter(request, response);
+            return;
+        }
         String token = request.getHeader(HEADER_JSESSIONID);
         boolean valid = false;
         if (token != null && !token.isEmpty()) {
@@ -77,19 +115,54 @@ public class AiAuthFilter extends OncePerRequestFilter {
                 }
             } catch (Exception e) {
                 // Redis 异常或 JSON 解析失败一律视为鉴权失败（fail-closed）
-                logger.warn("[ai-auth] 鉴权校验异常，拒绝访问: " + e.getMessage());
+                logger.warn("[ai-auth] 鉴权校验异常: " + e.getMessage());
                 valid = false;
+            }
+        }
+
+        // MCP 端点：登录态无效时，允许 API Key 旁路（供外部 AI 客户端/IDE 使用）
+        if (!valid && isMcp) {
+            McpApiKeyAuth.Result r = mcpKeyAuth().authenticate(
+                request.getHeader("Authorization"), request.getHeader("X-API-Key"), clientIp(request));
+            if (r.ok) {
+                request.setAttribute("mcp.apiKeyId", r.keyId);
+                request.setAttribute("mcp.apiKeyScopes", r.scopes);
+                valid = true;
+            } else if (r.status == 429) {
+                writeAuthError(response, 429, "MCP_AUTH_RATE_LIMITED", "Too many failed attempts.");
+                return;
             }
         }
 
         if (!valid) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json;charset=UTF-8");
-            response.getWriter().write("{\"code\":401,\"msg\":\"token已被禁止访问\"}");
+            response.getWriter().write(isMcp
+                ? "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32001,\"message\":\"Authentication required.\",\"data\":{\"businessCode\":\"AUTHENTICATION_REQUIRED\"}}}"
+                : "{\"code\":401,\"msg\":\"token已被禁止访问\"}");
+            if (isMcp) response.setHeader("WWW-Authenticate", McpApiKeyAuth.wwwAuthenticate("invalid_token"));
             return;
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private static void writeAuthError(HttpServletResponse response, int status, String code, String message)
+            throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"error\":\"" + code + "\",\"message\":\"" + message + "\"}");
+    }
+
+    private static String clientIp(HttpServletRequest request) {
+        String xff = request.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isEmpty()) return xff.split(",")[0].trim();
+        String xr = request.getHeader("X-Real-IP");
+        return xr != null && !xr.isEmpty() ? xr.trim() : request.getRemoteAddr();
+    }
+
+    private static boolean isMcpPath(String path) {
+        return "/ai/api/v1/mcp".equals(path) || "/lili/mcp".equals(path);
     }
 
     private boolean isWhitelisted(String path) {
@@ -97,13 +170,10 @@ public class AiAuthFilter extends OncePerRequestFilter {
         if ("/ai/api/v1/health".equals(path) || "/lili/health".equals(path)) {
             return true;
         }
-        // MCP 协议接口：设计上供外部 AI 客户端（Cursor/Claude 等）做只读工具发现，
-        // 外部客户端没有 ERP 的 jsessionid，强制鉴权会破坏 MCP 集成。
-        // 该接口全部工具 annotations.readOnlyHint=true，且不含 llm/settings 等敏感配置，
-        // 故放行并保留其自有 INTERNAL_VIEW 只读约束。需独立 secret-key 鉴权时另行配合前端改造。
-        if ("/ai/api/v1/mcp".equals(path) || path.startsWith("/lili/")) {
-            return true;
-        }
+        // 安全整改（2026-12-16）：移除 /ai/api/v1/mcp 与 /lili/* 的放行。
+        // 旧注释错误假设 MCP 工具全部 readOnlyHint=true，但 StoreWriteTools 实际注册了
+        // readOnlyHint=false 的写工具，且该端点公网暴露、无鉴权（生产探测坐实）。
+        // MCP 现在统一要求 jsessionid 登录态或有效 API Key；仅 health 探活保持开放。
         return false;
     }
 
