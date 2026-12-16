@@ -408,7 +408,25 @@ export default {
       repairLogs: [],
       repairSubmitting: false,
       repairCapCache: {},
-      repairLoopList: []
+      repairLoopList: [],
+      // 兜底路由表：即便 issue.repair_route 为空(历史存量/新扫描未写库)，
+      // 也按规则码直达生产在册的补录页面，绝不弹"暂不支持"卡死用户。
+      // 与后端 t_dq_rule.repair_route 保持一致（2026-12-17 生产实测口径）。
+      repairRouteFallback: {
+        PRODUCT_OPEN_DATE_MISSING: '/erp/product/localproduct',
+        INVENTORY_HEALTH_NEEDS_DATA: '/amazon/sales/replenish3',
+        TAG_NEEDS_DATA: '/erp/product/localproduct',
+        STRATEGY_GOAL_MISSING: '/erp/product/localproduct',
+        PRODUCT_KEY_MISSING: '/erp/product/localproduct',
+        FORECAST_NO_BASE: '/amazon/sales/replenish3',
+        REPLENISH_SALES_MISSING: '/amazon/sales/replenish3',
+        SEASON_WEIGHT_MISSING: '/amazon/sales/replenish3',
+        SEASON_WEIGHT_RANGE: '/amazon/sales/replenish3',
+        AD_REPORT_DATA_MISSING: '/amazon/a/download',
+        AD_REPORT_STALE: '/amazon/a/download',
+        PROFIT_COST_MISSING: '/amazon/profit/v2',
+        PROFIT_DATA_INCOMPLETE: '/amazon/profit/v2'
+      }
     };
   },
   computed: {
@@ -545,11 +563,12 @@ export default {
         this.openRepairDrawer(row);
         return;
       }
-      // repairRoute 由后端 021-dq-fix-repair-route.sql 修正为生产在册的真实路径，
-      // 这里直接采用，不再硬编码（历史硬编码的 /amazon/product/list 等已下线会 404）。
-      const route = row.repairRoute;
+      // 路由取值优先级：issue 自带 repair_route(后端 Mapper 已修为会写库) > 前端兜底映射表。
+      // 兜底表按规则码给出生产在册真实路径，覆盖历史存量 issue(repair_route 为 NULL)与
+      // 任何漏写场景，杜绝"该类型暂不支持首页补录"把用户卡死、不知道去哪补录的问题。
+      const route = row.repairRoute || this.repairRouteFallback[row.ruleCode];
       if (!route) {
-        this.$message.info('该类型暂不支持首页补录，请走既有修复入口');
+        this.$message.warning('该类型暂未配置补录入口，请联系管理员补充规则 ' + row.ruleCode);
         return;
       }
       // 携带问题对象定位参数：目标页 mounted 读取后预填查询框并自动查询，

@@ -103,12 +103,12 @@
         INSERT INTO db_amazon.t_dq_issue
           (issue_key,rule_code,rule_version,tenant_id,seller_account_id,marketplace,domain_code,
            object_type,object_id,asin,field_code,issue_type,severity,issue_status,issue_title,issue_description,
-           current_value,expected_value,affected_count,affected_amount,currency,
+           current_value,expected_value,affected_count,affected_amount,currency,repair_route,
            first_detected_at,last_detected_at,recurrence_count,created_at,updated_at)
         VALUES
           (#{i.issueKey},#{i.ruleCode},#{i.ruleVersion},#{i.tenantId},#{i.sellerAccountId},#{i.marketplace},#{i.domainCode},
            #{i.objectType},#{i.objectId},#{i.asin},#{i.fieldCode},#{i.issueType},#{i.severity},#{i.issueStatus},#{i.issueTitle},#{i.issueDescription},
-           #{i.currentValue},#{i.expectedValue},#{i.affectedCount},#{i.affectedAmount},#{i.currency},
+           #{i.currentValue},#{i.expectedValue},#{i.affectedCount},#{i.affectedAmount},#{i.currency},#{i.repairRoute},
            #{i.firstDetectedAt},#{i.lastDetectedAt},0,NOW(),NOW())
         ON DUPLICATE KEY UPDATE
            last_detected_at = VALUES(last_detected_at),
@@ -116,6 +116,7 @@
            recurrence_count = CASE WHEN issue_status='RESOLVED' THEN recurrence_count+1 ELSE recurrence_count END,
            current_value = VALUES(current_value),
            affected_count = VALUES(affected_count),
+           repair_route = VALUES(repair_route),
            updated_at = NOW()
     </insert>
 
