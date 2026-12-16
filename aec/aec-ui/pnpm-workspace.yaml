@@ -1,0 +1,5 @@
+# 安全加固：强制升级含已知漏洞的传递依赖（pnpm 12 从此处读取 overrides）
+overrides:
+  unzipper: ">=0.12.5"
+  uuid: ">=11.1.1"
+  glob: ">=14.0.6"

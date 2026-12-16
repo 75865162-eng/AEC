@@ -39,6 +39,16 @@ public class Material  extends ErpBaseEntity{
     @TableField(value = "name")
     private String name;
 
+	@ApiModelProperty(value = "已配对ASIN")
+	@Size(max=50,message="已配对ASIN的长度不能超过50个字符")
+    @TableField(value = "paired_asin")
+    private String pairedAsin;
+
+	@ApiModelProperty(value = "已配对标题")
+	@Size(max=1000,message="已配对标题的长度不能超过1000个字符")
+    @TableField(value = "paired_title")
+    private String pairedTitle;
+
 	@ApiModelProperty(value = "产品英文名")
 	@Size(max=1000,message="英文名的长度不能超过1000个字符")
     @TableField(value = "english_name")

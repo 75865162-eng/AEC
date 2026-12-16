@@ -469,6 +469,8 @@
 			c.name supplier, m.issfg issfg, m.remark remark, u.name operator,m.supplier supplierid,
 			m.opttime opttime,m.MOQ,m.delivery_cycle,m.effectivedate createdate,m.other_cost,
 			m.purchaseUrl, d.length,d.width,d.height ,d.weight,oinfo.name ownername,mc.unit,
+			COALESCE(NULLIF(pai.asin,''), NULLIF(m.paired_asin,''), '') pairedAsin,
+			COALESCE(NULLIF(pai.title,''), NULLIF(m.paired_title,''), '') pairedTitle,
 			(
 			     SELECT GROUP_CONCAT(t.tagid) tagids
 				  FROM t_erp_material_tags t
@@ -522,6 +524,14 @@
 		) i on i.materialid=m.id
 		left join t_userinfo oinfo on oinfo.id=m.owner
 		left join t_userinfo u on u.id=m.operator
+		<!-- 已配对ASIN/标题：本地SKU 经 t_product_in_opt.msku 配对到亚马逊商品，按 msku 聚合成一行避免行数膨胀 -->
+		left join (
+			select opt.msku, max(inf.asin) asin, max(inf.name) title
+			from db_amazon.t_product_in_opt opt
+			join db_amazon.t_product_info inf on inf.id = opt.pid
+			where opt.msku is not null and opt.msku &lt;&gt; '' and IFNULL(opt.disable,FALSE)=FALSE
+			group by opt.msku
+		) pai on pai.msku = m.sku
 		<if test="param.mainid != null">
 			left join t_erp_assembly a on a.submid=m.id
 		</if>

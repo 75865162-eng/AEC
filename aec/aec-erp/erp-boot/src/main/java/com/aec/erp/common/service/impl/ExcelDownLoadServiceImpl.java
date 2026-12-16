@@ -382,6 +382,19 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 				}
 			}
 		}
+		// 追加列：已配对ASIN(索引41) / 已配对标题(索引42)。导入允许覆盖，空值不改动原值。
+		String pairedAsin = null;
+		if (info.getCell(41) != null) {
+			info.getCell(41).setCellType(CellType.STRING);
+			String v = info.getCell(41).getStringCellValue();
+			pairedAsin = StrUtil.isBlank(v) ? null : v.trim();
+		}
+		String pairedTitle = null;
+		if (info.getCell(42) != null) {
+			info.getCell(42).setCellType(CellType.STRING);
+			String v = info.getCell(42).getStringCellValue();
+			pairedTitle = StrUtil.isBlank(v) ? null : v.trim();
+		}
 		if (StrUtil.isEmpty(sku)) {
 			return;
 		}else {
@@ -531,6 +544,8 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 		material.setOperator(user.getId());
 		material.setOpttime(new Date());
 		material.setSpecification(specification);
+		if (pairedAsin != null) material.setPairedAsin(pairedAsin);
+		if (pairedTitle != null) material.setPairedTitle(pairedTitle);
 		material.setDelete(false);
 		if(StrUtil.isNotEmpty(material.getId())) {
 			materialMapper.updateById(material);
