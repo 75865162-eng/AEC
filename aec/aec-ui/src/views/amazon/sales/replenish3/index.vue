@@ -8,7 +8,7 @@
 		<el-tabs v-model="activeTab" type="card" class="merge-tabs">
 			<!-- ============ Tab 1：补货建议 P3 ============ -->
 			<el-tab-pane name="replenish">
-				<span slot="label"><i class="el-icon-s-goods"></i> 补货建议</span>
+				<template #label><i class="el-icon-s-goods"></i> 补货建议</template>
 				<div class="stat-bar inner">
 					<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
 					<el-button size="small" type="primary" @click="writeRun">正式重算写库</el-button>
@@ -90,7 +90,7 @@
 
 			<!-- ============ Tab 2：需求预测 P1（原季节预测中心，整体移植） ============ -->
 			<el-tab-pane name="forecast">
-				<span slot="label"><i class="el-icon-trend-charts"></i> 需求预测</span>
+				<template #label><i class="el-icon-trend-charts"></i> 需求预测</template>
 				<div class="stat-bar inner">
 					<span class="tip">权重取值 10~100（100=中性不放大）；缺失月份留空=NEEDS_DATA，不伪造预销量。权重变更留版本，不自动触发预算/采购。</span>
 					<el-button size="small" @click="dryRunForecast">预测预演(不写库)</el-button>
@@ -187,7 +187,7 @@
 		</el-tabs>
 
 		<!-- 置信度诊断弹窗：点击补货建议置信度查看具体缺失数据，快速定位补录来源 -->
-		<el-dialog :title="'置信度诊断 - ' + diagSku + (diagMarket ? '（' + formatSiteLabel({ marketplaceid: diagMarket }) + '）' : '')" :visible.sync="diagVisible" width="720px" append-to-body>
+		<el-dialog :title="'置信度诊断 - ' + diagSku + (diagMarket ? '（' + formatSiteLabel({ marketplaceid: diagMarket }) + '）' : '')" v-model="diagVisible" width="720px" append-to-body>
 			<div v-loading="diagLoading" class="diag-wrap">
 				<template v-if="diagForecast">
 					<div class="diag-summary">
@@ -213,7 +213,7 @@
 				</template>
 				<el-empty v-else-if="!diagLoading" description="未找到该 SKU/站点的需求预测记录，请先到「需求预测」页执行重算写库" />
 			</div>
-			<span slot="footer"><el-button @click="diagVisible = false">关闭</el-button></span>
+			<template #footer><el-button @click="diagVisible = false">关闭</el-button></template>
 		</el-dialog>
 	</div>
 </template>
