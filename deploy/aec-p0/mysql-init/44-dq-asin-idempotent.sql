@@ -21,12 +21,8 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- 【2026-12-16 孤儿口径修正】历史残留商品（sku/asin/marketplaceid/amazonAuthId 全空、仅有 name）
--- 无任何 SKU/站点/账号锚点且商品名大量重复，无法从 API 按名唯一回填，属不可补录的历史孤儿数据，
--- 不应进入问题工作台。检测口径精确排除该类记录（有任一标识的可补录商品仍照常检出）。
--- 幂等标志串改为 EXCL_ORPHAN_20261216，确保旧版本库（无此标志）会被幂等更新。
 UPDATE db_amazon.t_dq_rule
-SET check_sql = 'SELECT sku AS object_id, asin AS asin, marketplaceid AS marketplace FROM db_amazon.t_product_info WHERE (sku IS NULL OR sku = '''' OR asin IS NULL OR asin = '''' OR marketplaceid IS NULL OR marketplaceid = '''') AND NOT ((sku IS NULL OR sku = '''') AND (asin IS NULL OR asin = '''') AND (marketplaceid IS NULL OR marketplaceid = '''') AND (amazonAuthId IS NULL)) /* EXCL_ORPHAN_20261216 */',
+SET check_sql = 'SELECT sku AS object_id, asin AS asin, marketplaceid AS marketplace FROM db_amazon.t_product_info WHERE sku IS NULL OR sku = '''' OR asin IS NULL OR asin = '''' OR marketplaceid IS NULL OR marketplaceid = ''''',
     updated_at = NOW()
 WHERE rule_code = 'PRODUCT_KEY_MISSING'
-  AND (check_sql IS NULL OR check_sql NOT LIKE '%EXCL_ORPHAN_20261216%');
+  AND (check_sql IS NULL OR check_sql NOT LIKE '%asin AS asin%');
