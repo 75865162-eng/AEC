@@ -1860,6 +1860,13 @@ public Map<String, Object> getRealityPrice(String materialid){
 								if (v != null) c.setCellValue(((Number) v).intValue()); // 未配置留空,不补造
 							}
 						}
+						// 已配对ASIN / 已配对标题：追加到模板末尾两列（索引41/42），不改动前面任何列序
+						if("MaterialBaseInfo".equals(dto.getDowntype())) {
+							Cell c41 = row.createCell(41);
+							c41.setCellValue(item.get("pairedAsin")!=null ? item.get("pairedAsin").toString() : "");
+							Cell c42 = row.createCell(42);
+							c42.setCellValue(item.get("pairedTitle")!=null ? item.get("pairedTitle").toString() : "");
+						}
 				}
 			}
 			//处理耗材关系数据

@@ -46,6 +46,16 @@
 	          <div v-if="scope.row.upc" class="font-extraSmall">条码:{{scope.row.upc}}</div>
 	      </template>
 	    </el-table-column>
+	    <el-table-column prop="pairedAsin" label="已配对ASIN" min-width="150" show-overflow-tooltip>
+	       <template #default="scope">
+	          <span>{{NullTransform(scope.row.pairedAsin)}}</span>
+	       </template>
+	    </el-table-column>
+	    <el-table-column prop="pairedTitle" label="已配对标题" min-width="220" show-overflow-tooltip>
+	       <template #default="scope">
+	          <span>{{NullTransform(scope.row.pairedTitle)}}</span>
+	       </template>
+	    </el-table-column>
 	   <el-table-column prop="category"  label="品类" width="135" sortable="custom" >
 			 <template #default="scope">
 				<div>{{NullTransform(scope.row.category)}}</div>
