@@ -1297,7 +1297,15 @@ public class MaterialController {
 							Row row = sheet.getRow(0);
 							for (int i = 0; i <=row.getLastCellNum()&&i<list.size() ; i++) {
 								Cell info = row.getCell(i);
-								if(info==null||info.getStringCellValue()==null||!info.getStringCellValue().equals(list.get(i))){
+								String expected = list.get(i);
+								// 合并单元格的非左上格(如带包装/净产品/箱规子列)在 POI 中为 null；
+								// 期望值为空的列视为可忽略，只严格校验有表名的列，避免误判模板不符
+								String actual = "";
+								if(info!=null && info.getCellType()!=CellType.BLANK) {
+									try { actual = info.getStringCellValue(); } catch (Exception ignore) { actual=""; }
+									if(actual==null) actual="";
+								}
+								if(expected!=null && !expected.isEmpty() && !expected.equals(actual)){
 									throw new BizException("当前导入内容与模板不符");
 								}
 							}
