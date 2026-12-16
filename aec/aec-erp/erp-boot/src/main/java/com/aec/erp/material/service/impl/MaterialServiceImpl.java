@@ -1437,7 +1437,6 @@ public Map<String, Object> getRealityPrice(String materialid){
     	return value==null?"":value.toString();
     }
 
-	@Override
 	// 经营标签 tagCode -> 中文展示（与前端 ProductTagPanel options 一致；导入导出 Excel 用同一套文案）
 	private static String seasonTagLabel(String code) {
 		if (code == null) return "";
@@ -1453,6 +1452,7 @@ public Map<String, Object> getRealityPrice(String materialid){
 		}
 	}
 
+	@Override
 	public Workbook setMaterialExcelBook(Workbook workbook, MaterialDTO dto, UserInfo userinfo) {
 		Map<String, Object> map = new HashMap<String, Object>();
     	String ftype= GeneralUtil.getValueWithoutBlank( dto.getFtype());

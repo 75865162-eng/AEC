@@ -575,7 +575,9 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 		}
 	}
 
-	private void writeBackSeasonAndTags(String sku, String[] tagLabels, String[] dims, Integer[] weights, Long operator) {
+	private void writeBackSeasonAndTags(String sku, String[] tagLabels, String[] dims, Integer[] weights, String operatorId) {
+		Long operator = null;
+		try { if (StrUtil.isNotBlank(operatorId)) operator = Long.parseLong(operatorId.trim()); } catch (NumberFormatException ignore) {}
 		try {
 			// 经营标签：仅填了合法值的维度写回，source=MANUAL 锁定防 AI 重算覆盖
 			List<Map<String, Object>> tagRows = new ArrayList<Map<String, Object>>();
