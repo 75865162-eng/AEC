@@ -120,8 +120,8 @@
 							</div>
 						</template>
 					</el-table-column>
-						<!-- [毛利诊断] 毛利三列：值为空时显示可点击缺口标签，展开看缺什么+引导补录 -->
-					<el-table-column v-else-if="['grossProfit','grossMargin','avgGrossProfit'].includes(col.prop)"
+					<!-- [利润诊断] 最终利润/利润率两列：值为空时显示可点击缺口标签，展开看缺什么+引导补录 -->
+				<el-table-column v-else-if="['finalProfit','finalMargin'].includes(col.prop)"
 						:fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
 						:label="col.title" :width="col.width" :sortable="col.sortable">
 						<template #header>
@@ -140,19 +140,19 @@
 								<template #reference>
 									<span class="profit-gap-tag" :title="diagnosisText(row)">- <el-icon><QuestionFilled /></el-icon></span>
 								</template>
-								<div class="profit-diagnosis">
-									<div class="pd-title">毛利未算出 · {{ row.sku || row.msku || '' }}</div>
-									<div class="pd-reason">{{ diagnosisText(row) }}</div>
-									<div class="pd-detail">
-										采购成本：<b>{{ row.localCost != null ? row.localCost : '未填' }}</b><br/>
-										FBA费用报表：<b>{{ row.fbaFeeReady ? '已有' : '缺失' }}</b>
-									</div>
-									<div class="pd-hint" v-if="row.profitDiagnosis === 'missing_settlement'">毛利取结算真实财务数据，未结算到的 SKU 不补零、不估算（可在结算报表拉取后刷新）。</div>
-									<div class="pd-actions">
-										<el-button size="small" @click="handleQuery">刷新</el-button>
-										<el-button size="small" v-if="row.profitDiagnosis !== 'missing_settlement'" type="primary" @click="gotoMaterial(row)">去补录成本</el-button>
-									</div>
+							<div class="profit-diagnosis">
+								<div class="pd-title">最终利润未算出 · {{ row.sku || row.msku || '' }}</div>
+								<div class="pd-reason">{{ diagnosisText(row) }}</div>
+								<div class="pd-detail" v-if="row.profitMissingItems">
+									缺失/估算项：<b>{{ row.profitMissingItems }}</b><br/>
+									采购参考价：<b>{{ row.localCost != null ? row.localCost : '未填' }}</b>
 								</div>
+								<div class="pd-hint" v-if="row.profitDiagnosis === 'missing_settlement'">最终利润取结算真实财务数据并按赛狐口径扣除全部可分摊费用；未结算到的 SKU 不补零、不估算（可在结算报表拉取后刷新）。</div>
+								<div class="pd-actions">
+									<el-button size="small" @click="handleQuery">刷新</el-button>
+									<el-button size="small" v-if="row.profitDiagnosis !== 'missing_settlement'" type="primary" @click="gotoMaterial(row)">去补录成本</el-button>
+								</div>
+							</div>
 							</el-popover>
 						</template>
 					</el-table-column>
@@ -303,9 +303,8 @@ const COL_DEF = {
 	adCpc:{title:'CPC',width:'90',group:'ad',sortable:true,fmt:'money'},
 	adSales:{title:'广告销售额',width:'120',group:'ad',sortable:true,fmt:'money'},
 	adAcos:{title:'ACoS',width:'100',group:'ad',sortable:true,fmt:'ratio'},
-	grossProfit:{title:'毛利润',width:'110',group:'profit',sortable:true,fmt:'money'},
-	grossMargin:{title:'毛利率',width:'100',group:'profit',sortable:true,fmt:'marginPct'},
-	avgGrossProfit:{title:'平均毛利润',width:'120',group:'profit',sortable:true,fmt:'money'},
+	finalProfit:{title:'最终利润',width:'120',group:'profit',sortable:true,fmt:'money'},
+	finalMargin:{title:'利润率',width:'100',group:'profit',sortable:true,fmt:'marginPct'},
 	fbaFulfillable:{title:'FBA可售',width:'100',group:'stock',sortable:true},
 	fbaAvailable:{title:'FBA可用',width:'100',group:'stock',sortable:true},
 	fbaInbound:{title:'FBA在途',width:'100',group:'stock',sortable:true},
@@ -346,9 +345,8 @@ const FORMULA = {
 	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
 	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
 	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	grossProfit:'毛利润(结算真实财务口径，取最近结算月) = 销售收入 − 平台交易费 − 退款 − 广告费 − 仓储服务费 − 采购成本 − 头程物流 − 自定义费用；无结算数据显示 -',
-	grossMargin:'毛利率 = 毛利润 ÷ 销售收入 × 100%（结算真实财务口径，与毛利润同源同币种）；销售收入为 0 显示 --',
-	avgGrossProfit:'平均毛利润 = 结算毛利 ÷ 结算销量（单件口径）；无结算数据显示 -',
+	finalProfit:'最终利润 = 统一销售利润引擎的「运营贡献利润」(赛狐口径)：结算净收入(已含佣金/FBA/退款/促销/税) − 采购成本(FIFO优先) − 头程 − 广告(分摊优先) − 优惠券 − 仓储服务 − 清算/预留分摊 − 其他本地费 − VAT；所有能分摊到SKU的费用全部扣除，店铺级费用不分摊故不扣。缺采购成本显示缺口，不补零。',
+	finalMargin:'利润率 = 最终利润 ÷ 净销售收入 × 100%（与最终利润同源同币种）；净收入≤0 或无结算数据显示 --',
 	fbaAvailable:'FBA可用 = FBA可售(afn_fulfillable_quantity) + 预留转运 + 预留处理中',
 	fbaInbound:'FBA在途 = 入库处理中 + 入库已发货 + 入库正在接收',
 	daysOfSupplyFba:'FBA可售天数 = FBA可用库存 ÷ 加权日均销量；加权日均 = 30日销量×0.2/30 + 7日销量×0.5/7 + 15日销量×0.3/15（EU站点取同SKU EU均值）',
@@ -402,6 +400,12 @@ function openColumnSet() {
 	if (columnSetRef.value) columnSetRef.value.show(FIELD_QUERY);
 }
 
+// 旧利润列 → 新统一引擎列：保持用户已保存的自定义列顺序/显隐，无需改数据库配置表
+const FIELD_ALIAS = { grossProfit: 'finalProfit', grossMargin: 'finalMargin', avgGrossProfit: null };
+function makeCol(prop, def, width) {
+	return { prop, title: def.title, width: width || def.width, group: def.group,
+		fixedLeft: !!def.fixedLeft, sortable: !!def.sortable, fmt: fmtFor(def.fmt) };
+}
 // 加载后端字段配置：无勾选时显示全部(与 GlobalTable 一致的安全默认)
 function loadFields() {
 	queryFieldApi.getVersionFieldByUserQueryName({ queryname: FIELD_QUERY }).then(res => {
@@ -409,20 +413,25 @@ function loadFields() {
 		list.sort((a, b) => (a.findex || 0) - (b.findex || 0));
 		const anyShown = list.some(f => f.isShow);
 		const cols = [];
+		let hasFinalProfit = false;
 		list.forEach(f => {
-			const def = COL_DEF[f.ffield];
+			// 旧 prop 映射：grossProfit→finalProfit，grossMargin→finalMargin，avgGrossProfit 丢弃
+			let prop = f.ffield;
+			if (Object.prototype.hasOwnProperty.call(FIELD_ALIAS, prop)) {
+				prop = FIELD_ALIAS[prop];
+				if (prop === null) return; // 平均毛利润列下线
+			}
+			if (prop === 'finalProfit') hasFinalProfit = true;
+			const def = COL_DEF[prop];
 			if (!def) return;
 			if (anyShown && !f.isShow) return;
-			cols.push({
-				prop: f.ffield,
-				title: def.title,
-				width: f.width || def.width,
-				group: def.group,
-				fixedLeft: !!def.fixedLeft,
-				sortable: !!def.sortable,
-				fmt: fmtFor(def.fmt),
-			});
+			cols.push(makeCol(prop, def, f.width));
 		});
+		// 兼容兜底：若历史字段配置表完全没有利润列，补一个默认"最终利润+利润率"列组
+		if (!hasFinalProfit && !anyShown) {
+			cols.push(makeCol('finalProfit', COL_DEF.finalProfit));
+			cols.push(makeCol('finalMargin', COL_DEF.finalMargin));
+		}
 		state.fieldCols = cols;
 		// 动态列异步加载：default-sort 在表格首次渲染时列尚未就绪，需列就绪后手动同步默认降序箭头
 		nextTick(() => {
@@ -497,18 +506,17 @@ function handleQuery() {
 	}).finally(() => { loading.value = false; });
 }
 
-// ===== 毛利缺口诊断 =====
-// 后端宽表已返回 profitDiagnosis / localCost / fbaFeeReady，前端据实展示缺口原因，不臆造数据
+// ===== 最终利润缺口诊断 =====
+// 后端统一引擎已返回 profitMissingItems / profitEstimated / localCost，前端据实展示缺口原因，不臆造数据
 const DIAGNOSIS_TEXT = {
-	ok: '已算出结算真实财务毛利',
+	ok: '已按统一引擎赛狐口径算出最终利润',
 	missing_settlement: '该 SKU 暂无结算财务数据（结算报表仅覆盖部分站点，且存在结算延迟）；按规范不补零、不估算，故显示 -',
-	missing_cost: '缺本地采购成本：ERP 物料未填采购价，无法计算毛利',
-	missing_fba_fee: '缺亚马逊 FBA 费用报表：无法取得 FBA 费与佣金',
-	missing_sale: '近 30 天无销量：不进入毛利计算',
-	other: '该站点毛利计算所需费用项暂不完整（成本/FBA费已有，可能缺对应站点费率配置）'
+	missing_cost: '缺本地采购成本：ERP 物料未填采购价且无 FIFO 成本，无法计算最终利润',
+	other: '最终利润计算所需的采购/头程等成本项不完整，按规范标缺口不补零'
 };
 function diagnosisText(row) {
-	return DIAGNOSIS_TEXT[row.profitDiagnosis] || '毛利计算数据不足';
+	if (row.profitMissingItems) return '缺失/估算项：' + row.profitMissingItems + '；按规范不补零、不臆造。';
+	return DIAGNOSIS_TEXT[row.profitDiagnosis] || '最终利润计算数据不足';
 }
 function gotoMaterial(row) {
 	const sku = row.msku || row.sku || '';
@@ -541,7 +549,7 @@ function fmtRatio(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '-' : (Number(v) * 100).toFixed(2) + '%';
 }
-// 毛利率（结算口径）：无结算数据或销售收入为 0 时显示 '--'，符合唯一公式规范
+// 利润率（统一引擎口径）：无结算数据或净销售收入<=0 时显示 '--'，符合唯一公式规范
 function fmtMarginPct(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '--' : Number(v).toFixed(2) + '%';
@@ -549,7 +557,7 @@ function fmtMarginPct(row, col, val) {
 
 // ===== 汇总行：数量列求和；率值列按"先汇总分子分母再相除"重算 =====
 const SUM_COLS = ['sales7','sales15','sales30','order7','order30','unitsOrdered','sessions','pv',
-	'adImpressions','adClicks','adSpend','adSales','grossProfit','avgGrossProfit',
+	'adImpressions','adClicks','adSpend','adSales','finalProfit',
 	'fbaFulfillable','fbaAvailable','fbaInbound','reservedTransfers','reservedProcessing',
 	'reservedCustomerOrders','inboundWorking','inboundShipped','inboundReceiving','fbaUnsellable',
 	'researching','suggestedReplenish','age0to90','age91to180','age181to270','age271to365','age365plus',
@@ -565,9 +573,9 @@ function getSummaries({ columns, data }) {
 		const p = col.property;
 		if (idx === 0) { sums[idx] = '合计'; return; }
 		if (SUM_COLS.includes(p)) { sums[idx] = fmtNumRaw(sum[p]); return; }
-		// 【P1-4】毛利率为结算月度口径，前端无 Σ毛利/Σ销售收入 分母，无法按"先汇总分子分母再相除"给出可信合计率。
+		// 利润率为统一引擎口径，前端无 Σ最终利润/Σ净收入 分母，无法按"先汇总分子分母再相除"给出可信合计率。
 		// 算术平均会让小销售额 SKU 与大销售额 SKU 等权、误导经营判断，故合计行统一显示 '--'（NEEDS_DATA）。
-		if (p === 'grossMargin') { sums[idx] = '--'; return; }
+		if (p === 'finalMargin') { sums[idx] = '--'; return; }
 		if (p === 'adAcos') { sums[idx] = sum.adSales ? (sum.adSpend / sum.adSales * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCtr') { sums[idx] = sum.adImpressions ? (sum.adClicks / sum.adImpressions * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCpc') { sums[idx] = sum.adClicks ? (sum.adSpend / sum.adClicks).toFixed(2) : '-'; return; }

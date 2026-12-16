@@ -1064,6 +1064,35 @@
 			     else settle.profit/settle.principal*100 end grossMargin,
 			case when settle.sales is null or settle.sales=0 or settle.profit is null then null
 			     else settle.profit/settle.sales end avgGrossProfit,
+			/* P2 结算分项承载：供 Java 侧 SalesProfitEngine 重算唯一"最终利润"（运营贡献利润口径）。
+			   settleIncome 已含佣金/FBA/退款/促销/税，作为净收入基数，避免分项重复扣费。 */
+			settle.settleIncome settleIncome,
+			settle.sales settleSales,
+			settle.shareAdvSpendFee shareAdvSpendFee,
+			settle.rptAdvSpendFee rptAdvSpendFee,
+			settle.shareCouponRedemptionFee shareCouponRedemptionFee,
+			settle.shareStorageFee shareStorageFee,
+			settle.shareLongStorageFee shareLongStorageFee,
+			settle.rptStorageFee rptStorageFee,
+			settle.rptLongStorageFee rptLongStorageFee,
+			settle.shareDisposalFee shareDisposalFee,
+			settle.rptDisposalFee rptDisposalFee,
+			settle.shareReserveFee shareReserveFee,
+			settle.shareShopOtherFee shareShopOtherFee,
+			settle.shareReimbursementFee shareReimbursementFee,
+			settle.rptReimbursementsFee rptReimbursementsFee,
+			settle.localOtherCost localOtherCost,
+			settle.profitVat profitVat,
+			settle.profitOtherfee profitOtherfee,
+			settle.profitMarketfee profitMarketfee,
+			settle.profitCustomstax profitCustomstax,
+			settle.profitCompanytax profitCompanytax,
+			settle.profitExchangelost profitExchangelost,
+			settle.localPrice localPrice,
+			settle.localFifoCost localFifoCost,
+			settle.profitLocalShipmentfee profitLocalShipmentfee,
+			settle.localFifoShipmentFee localFifoShipmentFee,
+			settle.localShipmentItemFee localShipmentItemFee,
 			/* [毛利诊断] 对齐结算口径：有结算真实毛利=ok；无结算数据=missing_settlement。
 			   localCost/fbaFeeReady 作为参考信息保留(选品成本/FBA报表是否就绪)，不再作为诊断结论依据。 */
 			emat.price localCost,
@@ -1126,12 +1155,47 @@
 		) pvsum on pvsum.amazonAuthid=t.amazonAuthId and pvsum.marketplaceid=t.marketplaceid and pvsum.sku=t.asin
 		left join t_product_in_adv adv on t.id=adv.pid
 		/* 统一利润引擎：结算真实财务利润，取该SKU最近结算月，按 sku+站点名+店铺 关联。
-		   结算表 profit 已由表达式引擎按唯一标准公式算好；缺数据则 NULL，不补零。 */
+		   除 profit 外一并取回结算分项，供 Java 侧 SalesProfitEngine 重算"最终利润"（唯一展示口径）；
+		   结算表 profit 作为兼容对照列保留。缺数据则 NULL，不补零。 */
 		left join (
-			select amazonAuthId, marketplace_name, sku, profit, principal, sales
+			select amazonAuthId, marketplace_name, sku, profit, principal, sales,
+			       settleIncome, shareAdvSpendFee, rptAdvSpendFee, shareCouponRedemptionFee,
+			       shareStorageFee, shareLongStorageFee, rptStorageFee, rptLongStorageFee,
+			       shareDisposalFee, rptDisposalFee, shareReserveFee, shareShopOtherFee,
+			       shareReimbursementFee, rptReimbursementsFee, localOtherCost, profitVat,
+			       profitOtherfee, profitMarketfee, profitCustomstax, profitCompanytax,
+			       profitExchangelost, localPrice, localFifoCost, profitLocalShipmentfee,
+			       localFifoShipmentFee, localShipmentItemFee
 			from (
 				select s.amazonAuthId, s.marketplace_name, s.sku,
 				       sum(s.profit) profit, sum(s.principal) principal, sum(s.sales) sales,
+				       sum(s.principal)+sum(s.commission)+sum(s.fbafee)+sum(s.promotion)
+				         +sum(s.refund)+sum(s.shipping)+sum(s.tax)+sum(s.otherfee) settleIncome,
+				       sum(s.share_adv_spend_fee) shareAdvSpendFee,
+				       sum(s.rpt_adv_spend_fee) rptAdvSpendFee,
+				       sum(s.share_coupon_redemption_fee) shareCouponRedemptionFee,
+				       sum(s.share_storage_fee) shareStorageFee,
+				       sum(s.share_long_storage_fee) shareLongStorageFee,
+				       sum(s.rpt_storage_fee) rptStorageFee,
+				       sum(s.rpt_long_storage_fee) rptLongStorageFee,
+				       sum(s.share_disposal_fee) shareDisposalFee,
+				       sum(s.rpt_disposal_fee) rptDisposalFee,
+				       sum(s.share_reserve_fee) shareReserveFee,
+				       sum(s.share_shop_other_fee) shareShopOtherFee,
+				       sum(s.share_reimbursement_fee) shareReimbursementFee,
+				       sum(s.rpt_reimbursements_fee) rptReimbursementsFee,
+				       sum(s.local_other_cost) localOtherCost,
+				       sum(s.profit_vat) profitVat,
+				       sum(s.profit_otherfee) profitOtherfee,
+				       sum(s.profit_marketfee) profitMarketfee,
+				       sum(s.profit_customstax) profitCustomstax,
+				       sum(s.profit_companytax) profitCompanytax,
+				       sum(s.profit_exchangelost) profitExchangelost,
+				       sum(s.local_price) localPrice,
+				       sum(s.local_fifo_cost) localFifoCost,
+				       sum(s.profit_local_shipmentfee) profitLocalShipmentfee,
+				       sum(s.local_fifo_shipment_fee) localFifoShipmentFee,
+				       sum(s.local_shipment_item_fee) localShipmentItemFee,
 				       row_number() over (partition by s.amazonAuthId, s.marketplace_name, s.sku
 				                          order by max(s.posted_date) desc) rn
 				from t_amz_settlement_summary_sku_month s
