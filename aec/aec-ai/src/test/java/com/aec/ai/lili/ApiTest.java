@@ -55,9 +55,9 @@ class ApiTest {
         Map<String, Object> body = JsonSupport.obj(response.body);
         assertEquals(true, body.get("ok"));
         assertEquals(false, body.get("businessExecutionReady"));
-        assertEquals(116, body.get("skills"));
+        assertEquals(117, body.get("skills"));
         assertEquals(107, body.get("tools"));
-        assertEquals(13, body.get("workflows"));
+        assertEquals(14, body.get("workflows"));
     }
 
     @Test

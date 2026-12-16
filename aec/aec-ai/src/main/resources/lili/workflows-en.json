@@ -179,5 +179,20 @@
       "State that order count and product-level changes are unavailable, and distinguish facts from recommendations."
     ],
     "close": "This workflow is read-only. Never start synchronization or modify a store."
+  },
+  {
+    "index": 14,
+    "slug": "seasonality-weight-batch",
+    "category": "inventory",
+    "titleEn": "Batch-generate seasonality weights",
+    "summaryEn": "Have AI read all local products, generate 12-month seasonality weight proposals per product, and import them into replenishment planning.",
+    "steps": [
+      "Read the local product master via product_local_list to set the product scope.",
+      "For each product read product_local_detail, sales_summary, strategy_health, strategy_tags and strategy_weight as inference evidence.",
+      "Generate w1~w12 proposals; output null + NEEDS_DATA for products with insufficient data; include reason and confidence per row.",
+      "Aggregate the JSON proposals and hand them to the human for review.",
+      "Paste into Local Products > Import Data > Import Seasonality Weights (AI), then trigger replenishment recalculation to close the loop."
+    ],
+    "close": "This workflow only proposes weights; the actual import and replenishment recalculation are confirmed by an operator on the ERP page. Never fabricate weights."
   }
 ]

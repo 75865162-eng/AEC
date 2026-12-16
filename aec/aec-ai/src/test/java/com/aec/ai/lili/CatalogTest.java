@@ -14,9 +14,9 @@ class CatalogTest {
 
     @Test
     void shippedDefinitionsHaveExpectedCounts() {
-        assertEquals(116, Catalog.listSkills().size());
+        assertEquals(117, Catalog.listSkills().size());
         assertEquals(107, Catalog.listTools().size());
-        assertEquals(13, Catalog.listWorkflows().size());
+        assertEquals(14, Catalog.listWorkflows().size());
     }
 
     @Test
@@ -65,7 +65,7 @@ class CatalogTest {
     @Test
     void workflowsHaveAlignedTranslationsAndSkillRefs() {
         for (Catalog.CatalogWorkflow w : Catalog.listWorkflows()) {
-            assertTrue(w.index >= 1 && w.index <= 13);
+            assertTrue(w.index >= 1 && w.index <= 14);
             assertNotNull(w.slug);
             assertTrue(w.promptZh.contains(ApprovalPolicy.INSTRUCTIONS_ZH));
             assertTrue(w.promptEn.contains(ApprovalPolicy.INSTRUCTIONS_EN));
@@ -107,7 +107,7 @@ class CatalogTest {
         assertEquals(400, ToolExecution.runCatalogTool("meta_search_skills", Map.of("query", "  ")).status);
         assertEquals(404, ToolExecution.runCatalogTool("no_such_tool", Map.of()).status);
         assertEquals(200, ToolExecution.runCatalogTool("meta_list_workflows", Map.of()).status);
-        assertEquals(13, ((List<?>) ToolExecution.runCatalogTool("meta_list_workflows", Map.of()).body.get("templates")).size());
+        assertEquals(14, ((List<?>) ToolExecution.runCatalogTool("meta_list_workflows", Map.of()).body.get("templates")).size());
         assertEquals(501, ToolExecution.runCatalogTool("ads_generate_recommendations", Map.of("store_scope", "profile-1")).status);
     }
 }
