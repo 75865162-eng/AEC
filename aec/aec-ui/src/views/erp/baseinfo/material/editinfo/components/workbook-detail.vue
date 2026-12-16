@@ -208,20 +208,25 @@ function loadWeightsFromServer() {
   const sku = props.dataForms && (props.dataForms.sku || (props.dataForms.material && props.dataForms.material.sku))
   if (!sku) return
   p1StrategyApi.queryWeight(sku).then(res => {
+    // 后端 /weight 返回 ProductSeasonalityWeights 对象（含 w1~w12、source、reason），不是数组。
     const w = res && res.data
+    const im = props.dataForms.workbookDetail && props.dataForms.workbookDetail.improvement
     // 统一口径：有权重用权重表值（NULL=中性100不放大）；无记录用中性100覆盖，
     // 避免工作簿默认全10被误当成"全年淡季"污染补货。读取失败才保留原值。
-    if (!w || !Array.isArray(w)) {
-      if (props.dataForms.workbookDetail && props.dataForms.workbookDetail.improvement) {
-        props.dataForms.workbookDetail.improvement.peakSeasonWeights = Array(12).fill(100)
-      }
+    if (!w || typeof w !== 'object') {
+      if (im) im.peakSeasonWeights = Array(12).fill(100)
       return
     }
-    const arr = w.slice(0, 12).map(v => v == null ? 100 : v)
-    while (arr.length < 12) arr.push(100)
-    if (props.dataForms.workbookDetail && props.dataForms.workbookDetail.improvement) {
-      props.dataForms.workbookDetail.improvement.peakSeasonWeights = arr
+    // 从对象取 w1~w12（兼容历史数组返回），NULL 月份按中性100
+    let arr
+    if (Array.isArray(w)) {
+      arr = w.slice(0, 12).map(v => v == null ? 100 : v)
+    } else {
+      arr = []
+      for (let i = 1; i <= 12; i++) { const v = w['w' + i]; arr.push(v == null ? 100 : v) }
     }
+    while (arr.length < 12) arr.push(100)
+    if (im) im.peakSeasonWeights = arr
     weightSource.value = w.source || ''
     weightReason.value = w.reason || ''
     weightsDirty.value = false

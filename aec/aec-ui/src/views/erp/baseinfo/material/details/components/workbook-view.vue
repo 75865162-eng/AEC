@@ -64,16 +64,29 @@
         <el-tag size="small" v-if="weightConfidence" effect="plain">置信：{{ weightConfidence }}</el-tag>
         <span class="wbv-weight-reason" v-if="weightReason">{{ weightReason }}</span>
       </div>
+      <!-- 旺季月份：与编辑页一致的 10×12 矩阵（只读展示，权重来自补货唯一事实源） -->
       <div class="wbv-season">
-        <span class="wbv-subtitle">旺季月份权重</span>
+        <div class="wbv-season-head">
+          <span class="wbv-subtitle">旺季月份</span>
+          <span class="wbv-season-hint">权重 10~100，数值越大越旺；未配置的月份按中性100处理</span>
+        </div>
         <div class="wbv-scroll">
-          <table class="wbv-tbl wbv-weight">
-            <thead><tr><th v-for="m in 12" :key="m">{{ m }}月</th></tr></thead>
-            <tbody><tr><td v-for="(w,mi) in monthWeights" :key="mi" :class="w>10?'wbv-cell-sel':''">{{ w }}</td></tr></tbody>
+          <table class="wbv-matrix">
+            <tbody>
+              <tr v-for="lv in weightLevels" :key="lv">
+                <td class="wbv-matrix-axis">{{ lv }}</td>
+                <td v-for="(w,mi) in monthWeights" :key="mi"
+                    :class="w>=lv ? (w===lv?'wbv-cell-sel':'wbv-cell-on') : 'wbv-cell-off'">
+                  {{ w===lv ? lv : '' }}
+                </td>
+              </tr>
+              <tr>
+                <td class="wbv-matrix-axis">权重</td>
+                <td v-for="m in 12" :key="'m'+m" class="wbv-matrix-month">{{ m }}月</td>
+              </tr>
+            </tbody>
           </table>
         </div>
-        <!-- 柱状图容器常驻（v-show 而非 v-if），避免容器重建导致 echarts 初始化拿不到宽高、偶发只显示表格没有图 -->
-        <div v-show="monthWeights.length" ref="seasonChartEl" class="wbv-season-chart"></div>
       </div>
       <div class="wbv-scroll wbv-mt">
         <table class="wbv-tbl">
@@ -107,8 +120,7 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import * as echarts from 'echarts'
+import { computed, ref, onMounted } from 'vue'
 import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi'
 
 // 与编辑页 workbook-detail.vue 保持同一套字段定义，确保只读展示与编辑内容一一对应
@@ -135,6 +147,8 @@ const props = defineProps({ raw: { type: [String, Object], default: null }, sku:
 const weightSource = ref('')
 const weightConfidence = ref('')
 const weightReason = ref('')
+// 后端权重表 w1~w12（ProductSeasonalityWeights 对象，不是数组）；null=未配置，按中性100展示，与编辑页口径一致
+const serverWeights = ref(null)
 function sourceLabel(s) {
   return ({ MANUAL: '人工锁定', AGENT_PROPOSAL: 'AI 提案', SYSTEM: '系统默认' })[s] || s || '未知'
 }
@@ -142,11 +156,16 @@ function loadWeightMeta() {
   if (!props.sku) return
   p1StrategyApi.queryWeight(props.sku).then(res => {
     const w = res && res.data
-    if (!w) return
+    // 查询成功但无记录：与编辑页口径一致，按中性100展示（不补造）
+    if (!w || typeof w !== 'object') { serverWeights.value = Array(12).fill(100); return }
     weightSource.value = w.source || ''
     weightConfidence.value = w.confidence || ''
     weightReason.value = w.reason || ''
-  }).catch(() => {})
+    // 有权重记录：取 w1~w12；null 月份按 100（中性，不放大补货）
+    const arr = []
+    for (let i = 1; i <= 12; i++) { const v = w['w' + i]; arr.push(v == null ? 100 : Number(v)) }
+    serverWeights.value = arr
+  }).catch(() => { /* 查询失败：保留 workbook 镜像降级展示 */ })
 }
 
 const wb = computed(() => {
@@ -164,14 +183,19 @@ const wb = computed(() => {
   }
 })
 
-// 12个月权重：非数字按中性10处理，长度不足补10，仅取前12项；无权重数组时返回空（不补造柱状图）
+// 矩阵权重级别（与编辑页一致，从高到低 10 行）
+const weightLevels = [100,90,80,70,60,50,40,30,20,10]
+// 12个月权重：优先后端权重表（补货事实源），降级用 workbook 镜像；非数字按中性100处理，长度不足补100
 const monthWeights = computed(() => {
-  const arr = wb.value.improvement.peakSeasonWeights
-  if (!Array.isArray(arr) || !arr.length) return []
+  let src = serverWeights.value
+  if (!Array.isArray(src) || !src.length) {
+    const arr = wb.value.improvement.peakSeasonWeights
+    src = Array.isArray(arr) && arr.length ? arr : []
+  }
   const out = []
   for (let i = 0; i < 12; i++) {
-    const v = Number(arr[i])
-    out.push(isFinite(v) ? v : 10)
+    const v = Number(src[i])
+    out.push(isFinite(v) ? v : 100)
   }
   return out
 })
@@ -213,47 +237,8 @@ function calc(row) {
 function fmt(v) { return (v == null || !isFinite(v)) ? '-' : (Math.round(v*100)/100).toString() }
 function pct(v) { return (v == null || !isFinite(v)) ? '-' : (v*100).toFixed(1)+'%' }
 
-// ---- 旺季月份权重柱状图：容器常驻 + 数据/尺寸变化重绘，修复"只有表格没有图"的偶发问题 ----
-const seasonChartEl = ref(null)
-let seasonChart = null
-let chartObserver = null
-
-function renderSeasonChart() {
-  const el = seasonChartEl.value
-  if (!el) return
-  const weights = monthWeights.value
-  if (!weights.length) return
-  if (!el.clientWidth) return // 容器尚未布局，等 ResizeObserver 触发
-  if (!seasonChart) seasonChart = echarts.init(el)
-  seasonChart.setOption({
-    animationDuration: 300,
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    grid: { left: 40, right: 12, top: 18, bottom: 24 },
-    xAxis: { type: 'category', data: weights.map((_, i) => (i + 1) + '月'), axisLabel: { fontSize: 10 } },
-    yAxis: { type: 'value', min: 0, max: 100, splitLine: { lineStyle: { type: 'dashed' } } },
-    series: [{
-      name: '月份权重',
-      type: 'bar',
-      barMaxWidth: 24,
-      data: weights.map(w => ({ value: w, itemStyle: { color: w > 10 ? '#ff8c1a' : '#c9c9c9', borderRadius: [3, 3, 0, 0] } })),
-      label: { show: true, position: 'top', fontSize: 10 }
-    }]
-  }, true)
-  seasonChart.resize()
-}
-
 onMounted(() => {
   loadWeightMeta()
-  nextTick(renderSeasonChart)
-  if (seasonChartEl.value && typeof ResizeObserver !== 'undefined') {
-    chartObserver = new ResizeObserver(() => { if (seasonChart) seasonChart.resize(); else renderSeasonChart() })
-    chartObserver.observe(seasonChartEl.value)
-  }
-})
-watch(monthWeights, () => nextTick(renderSeasonChart), { deep: true })
-onBeforeUnmount(() => {
-  if (chartObserver) { chartObserver.disconnect(); chartObserver = null }
-  if (seasonChart) { seasonChart.dispose(); seasonChart = null }
 })
 </script>
 
@@ -269,11 +254,17 @@ onBeforeUnmount(() => {
 .wbv-danger{ color:#d03050 !important; }
 .wbv-empty{ text-align:center; color:var(--el-text-color-placeholder); padding:10px !important; }
 .wbv-season{ margin-top:12px; }
-.wbv-subtitle{ font-size:13px; font-weight:600; display:block; margin-bottom:6px; }
+.wbv-season-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.wbv-subtitle{ font-size:13px; font-weight:600; }
+.wbv-season-hint{ font-size:11px; color:var(--el-text-color-placeholder); }
 .wbv-weight-meta{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
 .wbv-weight-reason{ font-size:12px; color:var(--el-text-color-secondary); }
-.wbv-weight td{ text-align:center; }
-.wbv-cell-sel{ background:#fdf0e3; color:#d03050; font-weight:700; }
-.wbv-season-chart{ width:100%; height:180px; margin-top:10px; }
+/* 旺季月份 10×12 矩阵：与编辑页 workbook-detail.vue 完全一致的视觉 */
+.wbv-matrix{ border-collapse:collapse; font-size:11px; }
+.wbv-matrix td{ width:42px; height:26px; border:1px solid var(--el-border-color-lighter); text-align:center; }
+.wbv-matrix-axis,.wbv-matrix-month{ background:var(--el-fill-color-light); font-weight:700; }
+.wbv-cell-on{ background:#fdf0e3; }
+.wbv-cell-sel{ background:#ff8c1a; color:#fff; font-weight:700; }
+.wbv-cell-off{ background:var(--el-bg-color); }
 .wbv-mt{ margin-top:12px; }
 </style>
