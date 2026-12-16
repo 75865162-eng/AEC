@@ -49,7 +49,8 @@
     </select>
 
     <select id="selectConfig" resultType="java.util.HashMap">
-        SELECT shopid, lead_time, safe_days, warn_days, season_enabled, season_intensity, updatetime
+        SELECT shopid, lead_time, safe_days, warn_days, season_enabled, season_intensity,
+               season_source, history_weight_enabled, hist_influence_weight, hist_window_months, updatetime
         FROM t_replenish_config WHERE shopid = #{shopid,jdbcType=CHAR}
     </select>
 
@@ -58,6 +59,15 @@
         VALUES (#{shopid,jdbcType=CHAR}, #{enabled}, #{intensity}, NOW())
         ON DUPLICATE KEY UPDATE
             season_enabled=VALUES(season_enabled), season_intensity=VALUES(season_intensity), updatetime=NOW()
+    </insert>
+
+    <!-- P2：历史叠加层配置（列由 022 迁移新增，带 DEFAULT） -->
+    <insert id="saveHistoryConfig">
+        INSERT INTO t_replenish_config (shopid, season_source, history_weight_enabled, hist_influence_weight, hist_window_months, updatetime)
+        VALUES (#{shopid,jdbcType=CHAR}, #{seasonSource,jdbcType=VARCHAR}, #{enabled}, #{alpha}, #{windowMonths}, NOW())
+        ON DUPLICATE KEY UPDATE
+            season_source=VALUES(season_source), history_weight_enabled=VALUES(history_weight_enabled),
+            hist_influence_weight=VALUES(hist_influence_weight), hist_window_months=VALUES(hist_window_months), updatetime=NOW()
     </insert>
 
 </mapper>

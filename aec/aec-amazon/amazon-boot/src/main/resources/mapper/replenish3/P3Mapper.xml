@@ -19,7 +19,8 @@
                r.stockout_date AS stockoutDate,
                r.arrive_date AS arriveDate,
                r.suggest_qty AS suggestQty,
-               r.data_enough AS dataEnough
+               r.data_enough AS dataEnough,
+               r.hist_coef AS histCoef
         FROM t_replenish_result r
         WHERE r.sku IS NOT NULL AND r.sku &lt;&gt; ''
     </select>

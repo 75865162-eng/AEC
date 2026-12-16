@@ -30,6 +30,23 @@ public interface ReplenishCalcMapper {
     /** 取所有需计算的店铺ID(来自亚马逊授权表 distinct shop_id)，供定时任务遍历。 */
     List<String> selectAllShopids();
 
-    /** 取店铺淡旺季因子全局配置(season_enabled/season_intensity)。 */
+    /** 取店铺淡旺季因子全局配置(season_enabled/season_intensity + P2历史权重配置)。 */
     Map<String, Object> selectSeasonConfig(@Param("shopid") String shopid);
+
+    /**
+     * 查店铺全部季节权重(asin → w1..w12)，供 Java 层按 asin 关联（P1 统一季节来源 W12）。
+     * 返回行含 asin/sku/marketplaceid/w1..w12；父级优先由 Java 处理。
+     */
+    List<Map<String, Object>> selectSeasonWeights();
+
+    /**
+     * 查去年同期的按 SKU/站点月销（P2 历史叠加层）。
+     * 只取销量字段，不含库存/在途；按 shopid 限定店铺边界，防跨店串数据。
+     *
+     * @param startMonth 去年起始月（yyyy-MM-01）
+     * @param endMonth   去年截止月（yyyy-MM-01）
+     */
+    List<Map<String, Object>> selectLastYearMonthlySales(@Param("shopid") String shopid,
+                                                          @Param("startMonth") String startMonth,
+                                                          @Param("endMonth") String endMonth);
 }

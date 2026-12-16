@@ -100,4 +100,12 @@ public class ReplenishResultVo {
     private Date calcTime;
     private Date createdate;
     private Date opttime;
+
+    // ---- 历史同期销量叠加层（P2，v2.0）----
+    private BigDecimal histCoef;          // 历史叠加系数=clamp(1+(histIndex−sysIndex)×α,0.7,1.3)
+    private BigDecimal histIndex;         // 历史季节指数=去年目标窗口日均÷去年全年日均
+    private BigDecimal sysIndex;          // 系统季节指数=窗口加权权重÷全年加权权重(§4.3)
+    private String historyDataStatus;     // 历史数据质量状态
+    private String historyDetail;         // 历史系数溯源JSON
+    private String calcVersion;           // 计算引擎版本
 }

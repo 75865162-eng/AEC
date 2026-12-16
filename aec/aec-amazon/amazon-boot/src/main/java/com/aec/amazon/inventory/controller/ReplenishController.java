@@ -179,6 +179,11 @@ public class ReplenishController {
             cfg.put("season_enabled", false);
             cfg.put("season_intensity", java.math.BigDecimal.ZERO);
         }
+        // P2：历史叠加层缺省值（配置行不存在/旧库未迁移时也有明确值）
+        if (!cfg.containsKey("season_source")) cfg.put("season_source", "W12");
+        if (!cfg.containsKey("history_weight_enabled")) cfg.put("history_weight_enabled", false);
+        if (!cfg.containsKey("hist_influence_weight")) cfg.put("hist_influence_weight", new java.math.BigDecimal("0.20"));
+        if (!cfg.containsKey("hist_window_months")) cfg.put("hist_window_months", 3);
         return Result.success(cfg);
     }
 
@@ -192,6 +197,24 @@ public class ReplenishController {
         if (inten.compareTo(java.math.BigDecimal.ZERO) < 0) inten = java.math.BigDecimal.ZERO;
         if (inten.compareTo(java.math.BigDecimal.ONE) > 0) inten = java.math.BigDecimal.ONE;
         ruleMapper.saveSeasonConfig(UserInfoContext.get().getCompanyid(), en, inten);
+        return Result.success();
+    }
+
+    @ApiOperation("P2：保存历史同期销量叠加层配置(开关/影响权重α/参考窗口/季节来源)")
+    @PostMapping("/config/history")
+    public Result<?> saveHistoryConfig(@RequestBody Map<String, Object> body) {
+        Object enabled = body.get("enabled");
+        boolean en = enabled != null && (Boolean.TRUE.equals(enabled) || "1".equals(String.valueOf(enabled)) || "true".equalsIgnoreCase(String.valueOf(enabled)));
+        java.math.BigDecimal alpha = new java.math.BigDecimal(body.get("alpha") == null ? "0.20" : String.valueOf(body.get("alpha")));
+        if (alpha.compareTo(java.math.BigDecimal.ZERO) < 0) alpha = java.math.BigDecimal.ZERO;
+        if (alpha.compareTo(java.math.BigDecimal.ONE) > 0) alpha = java.math.BigDecimal.ONE;
+        int window = 3;
+        try { window = Integer.parseInt(String.valueOf(body.get("windowMonths"))); } catch (Exception ignore) {}
+        if (window < 1) window = 3;
+        if (window > 6) window = 6;
+        String source = String.valueOf(body.get("seasonSource") == null ? "W12" : body.get("seasonSource"));
+        if (!"W12".equals(source) && !"WORKBOOK".equals(source)) source = "W12";
+        ruleMapper.saveHistoryConfig(UserInfoContext.get().getCompanyid(), en, alpha, window, source);
         return Result.success();
     }
 

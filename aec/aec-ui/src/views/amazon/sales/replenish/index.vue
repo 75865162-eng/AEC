@@ -101,6 +101,18 @@
 					</span>
 				</template>
 			</el-table-column>
+			<!-- P2 历史同期叠加系数 -->
+			<el-table-column v-if="col('hist')" label="历史系数" width="100" align="right">
+				<template #header>
+					<span>历史系数</span>
+					<el-tooltip content="历史同期销量叠加层=clamp(1+(历史指数−系统指数)×α,0.7,1.3)；1.00表示无额外影响" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
+				</template>
+				<template #default="scope">
+					<span :class="{ 'text-blue': scope.row.histCoef && Number(scope.row.histCoef) != 1 }">
+						{{ scope.row.histCoef == null ? '-' : scope.row.histCoef }}
+					</span>
+				</template>
+			</el-table-column>
 			<!-- C FBA库存 -->
 			<el-table-column v-if="col('fba')" label="FBA可用/预留" width="120" align="right">
 				<template #default="scope">{{ scope.row.fbaAvailable || 0 }} / {{ scope.row.fbaReserved || 0 }}</template>
@@ -231,6 +243,7 @@
 		{ prop: 'sales30', label: '30日销量', visible: true },
 		{ prop: 'avg', label: '加权日均', visible: true },
 		{ prop: 'forecast', label: '预估月销量', visible: true },
+		{ prop: 'hist', label: '历史系数', visible: true },
 		{ prop: 'fba', label: 'FBA可用/预留', visible: true },
 		{ prop: 'fbaIn', label: 'FBA在途', visible: true },
 		{ prop: 'oversea', label: '海外仓', visible: true },
@@ -362,7 +375,7 @@
 	}
 
 	function exportCsv() {
-		const cols = ['market','shopName','msku','sku','asin','salesSeven','salesFifteen','salesMonth','avgSales','forecastMonthSales','seasonFactor','fbaAvailable','fbaReserved','overseaQty','domesticQty','coverDays','leadDays','finalQty','priority','stockoutStatus','stockoutDate','planStatus'];
+		const cols = ['market','shopName','msku','sku','asin','salesSeven','salesFifteen','salesMonth','avgSales','forecastMonthSales','seasonFactor','histCoef','historyDataStatus','fbaAvailable','fbaReserved','overseaQty','domesticQty','coverDays','leadDays','finalQty','priority','stockoutStatus','stockoutDate','planStatus'];
 		const lines = [cols.join(',')];
 		state.tableData.forEach(r => lines.push(cols.map(c => {
 			let v = r[c]; if (v instanceof Object && v instanceof Date) v = formatDate(v);

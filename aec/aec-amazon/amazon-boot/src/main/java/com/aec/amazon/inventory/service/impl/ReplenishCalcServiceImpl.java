@@ -25,6 +25,7 @@ import com.aec.amazon.inventory.mapper.ReplenishCalcMapper;
 import com.aec.amazon.inventory.mapper.ReplenishResultMapper;
 import com.aec.amazon.inventory.pojo.vo.ReplenishCalcSourceVo;
 import com.aec.amazon.inventory.pojo.vo.ReplenishResultVo;
+import com.aec.amazon.strategy.engine.HistorySeasonEngine;
 
 import lombok.RequiredArgsConstructor;
 
@@ -59,6 +60,7 @@ public class ReplenishCalcServiceImpl {
     private final ReplenishCalcMapper calcMapper;
     private final ReplenishResultMapper resultMapper;
     private final IDaysalesFormulaService daysalesFormulaService;
+    private final HistorySeasonEngine historySeasonEngine;
 
     /**
      * 系统内置默认备货规则：当店铺无任何规则、或规则均未命中时使用。
@@ -101,14 +103,91 @@ public class ReplenishCalcServiceImpl {
         DaysalesFormula formula = daysalesFormulaService.selectByShopid(shopid);
         Map<String, Object> seasonCfg = calcMapper.selectSeasonConfig(shopid);
 
+        // ---- P1: 季节来源统一 W1~W12（asin→权重）；P2: 去年月销（asin→月份→月销）----
+        Map<String, int[]> weightByAsin = loadWeightByAsin();
+        Map<String, Map<Integer, Integer>> historyByAsin = loadHistoryByAsin(shopid, seasonCfg);
+        boolean histEnabled = boolVal(seasonCfg == null ? null : seasonCfg.get("history_weight_enabled"));
+        double alpha = clampAlpha(seasonCfg == null ? null : seasonCfg.get("hist_influence_weight"));
+        int windowMonths = toInt(seasonCfg, "hist_window_months", 3);
+        if (windowMonths < 1) windowMonths = 3;
+        String seasonSource = str(seasonCfg == null ? null : seasonCfg.get("season_source"));
+        if (seasonSource.isEmpty()) seasonSource = "W12";
+        CalcContext ctx = new CalcContext(weightByAsin, historyByAsin, histEnabled, alpha, windowMonths, seasonSource);
+
         List<ReplenishResultVo> results = new ArrayList<>();
         for (ReplenishCalcSourceVo src : sources) {
-            results.add(calculateOne(src, rules, formula, shopid, seasonCfg));
+            results.add(calculateOne(src, rules, formula, shopid, seasonCfg, ctx));
         }
         if (!results.isEmpty()) {
             resultMapper.batchUpsert(results);
         }
         return results.size();
+    }
+
+    /** P1: 取店铺全部 W1~W12 权重，按 asin 建索引（父级优先，子级覆盖时需谨慎；此处先到先得）。 */
+    private Map<String, int[]> loadWeightByAsin() {
+        Map<String, int[]> map = new HashMap<>();
+        try {
+            List<Map<String, Object>> rows = calcMapper.selectSeasonWeights();
+            if (rows == null) return map;
+            for (Map<String, Object> row : rows) {
+                String asin = str(row.get("asin"));
+                if (asin.isEmpty()) continue;
+                int[] w = new int[12];
+                boolean any = false;
+                for (int m = 1; m <= 12; m++) {
+                    Object v = row.get("w" + m);
+                    w[m - 1] = (v instanceof Number) ? ((Number) v).intValue() : 0;
+                    if (w[m - 1] > 0) any = true;
+                }
+                if (any) map.put(asin, w);
+            }
+        } catch (Exception e) {
+            System.err.println("[ReplenishCalc] 加载季节权重失败，回退工作簿档位: " + e.getMessage());
+        }
+        return map;
+    }
+
+    /** P2: 取去年12个月月销，按 asin 建 索引（同 asin 多行=变体合并求和，仅销量）。 */
+    private Map<String, Map<Integer, Integer>> loadHistoryByAsin(String shopid, Map<String, Object> seasonCfg) {
+        Map<String, Map<Integer, Integer>> map = new HashMap<>();
+        if (seasonCfg == null || !boolVal(seasonCfg.get("history_weight_enabled"))) return map;
+        java.time.LocalDate today = java.time.LocalDate.now();
+        int lastYear = today.getYear() - 1;
+        String start = lastYear + "-01-01";
+        String end = lastYear + "-12-31";
+        try {
+            List<Map<String, Object>> rows = calcMapper.selectLastYearMonthlySales(shopid, start, end);
+            if (rows == null) return map;
+            for (Map<String, Object> row : rows) {
+                String asin = str(row.get("asin"));
+                if (asin.isEmpty()) continue;
+                Object pd = row.get("purchase_date");
+                Integer month = monthOfObject(pd);
+                Integer qty = (row.get("quantity") instanceof Number) ? ((Number) row.get("quantity")).intValue() : null;
+                if (month == null || qty == null) continue;
+                Map<Integer, Integer> byMonth = map.computeIfAbsent(asin, k -> new HashMap<>());
+                byMonth.merge(month, Math.max(0, qty), Integer::sum);
+            }
+        } catch (Exception e) {
+            System.err.println("[ReplenishCalc] 加载历史月销失败，历史系数将回退1.00: " + e.getMessage());
+        }
+        return map;
+    }
+
+    /** 计算上下文：一次 calculate 内共享，避免每条重复查库。 */
+    private static class CalcContext {
+        final Map<String, int[]> weightByAsin;
+        final Map<String, Map<Integer, Integer>> historyByAsin;
+        final boolean histEnabled;
+        final double alpha;
+        final int windowMonths;
+        final String seasonSource;
+        CalcContext(Map<String, int[]> w, Map<String, Map<Integer, Integer>> h,
+                    boolean histEnabled, double alpha, int windowMonths, String seasonSource) {
+            this.weightByAsin = w; this.historyByAsin = h; this.histEnabled = histEnabled;
+            this.alpha = alpha; this.windowMonths = windowMonths; this.seasonSource = seasonSource;
+        }
     }
 
     /**
@@ -140,15 +219,25 @@ public class ReplenishCalcServiceImpl {
         return calculateOne(src, rules, formula, shopid, null);
     }
 
-    /**
-     * 单条计算。规则优先级：产品(scope=3) > 物流渠道(2) > 店铺站点(1) > 全局(0)。
-     * seasonCfg 为淡旺季全局配置(season_enabled/season_intensity)，null 表示不启用。
-     */
+    /** 兼容旧调用/测试：不启用历史叠加层。 */
     public ReplenishResultVo calculateOne(ReplenishCalcSourceVo src,
                                    List<Map<String, Object>> rules,
                                    DaysalesFormula formula,
                                    String shopid,
                                    Map<String, Object> seasonCfg) {
+        return calculateOne(src, rules, formula, shopid, seasonCfg, null);
+    }
+
+    /**
+     * 单条计算。规则优先级：产品(scope=3) > 物流渠道(2) > 店铺站点(1) > 全局(0)。
+     * seasonCfg 为淡旺季全局配置，null 表示不启用；ctx 为 P1/P2 共享上下文，null 表示不启用历史叠加层。
+     */
+    public ReplenishResultVo calculateOne(ReplenishCalcSourceVo src,
+                                   List<Map<String, Object>> rules,
+                                   DaysalesFormula formula,
+                                   String shopid,
+                                   Map<String, Object> seasonCfg,
+                                   CalcContext ctx) {
         ReplenishResultVo r = new ReplenishResultVo();
         r.setShopid(shopid);
         r.setGroupid(str(src.getGroupid()));
@@ -256,7 +345,12 @@ public class ReplenishCalcServiceImpl {
         // 公式：档位比 = 到货月档位 / 当前月档位；预估月销量 = 近30天销量 × 档位比；
         //       影响因子 = 1 + (档位比 - 1) × 强度；生效日均 = 加权日均 × 影响因子。
         // 默认(关闭/强度0/无档位数据/档位全默认10) => 档位比=1 => 影响因子=1 => 对现有补货量零影响。
-        SeasonInfo season = resolveSeason(src.getWorkbookDetail(), s30, today, arriveDate, seasonCfg);
+        // P1：季节来源按 season_source 选择——W12=统一权重表(默认)，WORKBOOK=旧工作簿档位(回退)
+        int[] w12 = (ctx != null && "W12".equals(ctx.seasonSource))
+                ? ctx.weightByAsin.get(nvl(src.getAsin(), src.getSku())) : null;
+        SeasonInfo season = (w12 != null)
+                ? resolveSeasonByWeights(w12, s30, today, arriveDate, seasonCfg)
+                : resolveSeason(src.getWorkbookDetail(), s30, today, arriveDate, seasonCfg);
         r.setBaseMonthSales(season.baseSales);
         r.setCurrentMonthTier(season.currentTier);
         r.setTargetMonthTier(season.targetTier);
@@ -264,7 +358,31 @@ public class ReplenishCalcServiceImpl {
         r.setSeasonFactor(BigDecimal.valueOf(season.factor).setScale(4, RoundingMode.HALF_UP));
         r.setForecastMonthSales(season.forecast == null ? null
                 : BigDecimal.valueOf(season.forecast).setScale(2, RoundingMode.HALF_UP));
-        double effAvg = avg * season.factor;
+        double p0 = avg * season.factor; // 当前已算结果（含季节因子）
+
+        // ---- P2：历史同期销量叠加层 histCoef（乘在 P0 上的额外一层）----
+        double histCoef = 1.0;
+        if (ctx != null && ctx.histEnabled) {
+            String asin = nvl(src.getAsin(), src.getSku());
+            int targetMonth = monthOf(arriveDate);
+            int[] weights = (w12 != null) ? w12 : parsePeakSeasonWeights(src.getWorkbookDetail());
+            Map<Integer, Integer> hist = ctx.historyByAsin.get(asin);
+            HistorySeasonEngine.Result hr = historySeasonEngine.compute(
+                    toMonthSales(hist), weights, targetMonth, ctx.windowMonths, ctx.alpha,
+                    true, true, true);
+            histCoef = hr.histCoef;
+            r.setHistCoef(BigDecimal.valueOf(histCoef).setScale(4, RoundingMode.HALF_UP));
+            r.setHistIndex(hr.histIndex == null ? null : BigDecimal.valueOf(hr.histIndex).setScale(4, RoundingMode.HALF_UP));
+            r.setSysIndex(hr.sysIndex == null ? null : BigDecimal.valueOf(hr.sysIndex).setScale(4, RoundingMode.HALF_UP));
+            r.setHistoryDataStatus(hr.status);
+            try { r.setHistoryDetail(new ObjectMapper().writeValueAsString(hr.toDetail())); } catch (Exception ignore) {}
+            r.setCalcVersion(HistorySeasonEngine.CALC_VERSION);
+        } else {
+            r.setHistCoef(BigDecimal.ONE.setScale(4, RoundingMode.HALF_UP));
+            r.setHistoryDataStatus(HistorySeasonEngine.S_NO_HISTORY);
+            r.setCalcVersion(HistorySeasonEngine.CALC_VERSION);
+        }
+        double effAvg = p0 * histCoef; // 最终预测日均 = 当前已算结果 × 历史叠加系数
 
         // ---- 覆盖天数 / 断货日期（effAvg<=0 不除零）----
         if (effAvg > 0) {
@@ -354,31 +472,48 @@ public class ReplenishCalcServiceImpl {
         SeasonInfo s = new SeasonInfo();
         s.baseSales = BigDecimal.valueOf(baseSales);
         s.intensity = BigDecimal.ZERO;
-        // 全局开关与强度
-        boolean enabled = seasonCfg != null && boolVal(seasonCfg.get("season_enabled"));
-        double intensity = seasonCfg == null ? 0 : doubleVal(seasonCfg.get("season_intensity"));
-        if (intensity < 0) intensity = 0;
-        if (intensity > 1) intensity = 1;
-        if (!enabled || intensity <= 0 || baseSales <= 0 || workbookDetail == null || workbookDetail.isEmpty()) {
-            s.intensity = BigDecimal.valueOf(intensity).setScale(2, RoundingMode.HALF_UP);
+        if (workbookDetail == null || workbookDetail.isEmpty()) {
+            s.intensity = BigDecimal.valueOf(seasonIntensityOf(seasonCfg)).setScale(2, RoundingMode.HALF_UP);
             return s;
         }
-        int[] weights = parsePeakSeasonWeights(workbookDetail);
-        if (weights == null) return s;
-        int currentMonth = monthOf(today);   // 1..12
+        return calcSeasonFromWeights(parsePeakSeasonWeights(workbookDetail), baseSales, today, arriveDate, seasonCfg, s);
+    }
+
+    /** P1：按 W1~W12 权重表（asin 关联）计算季节因子，公式与工作簿路径完全一致。 */
+    private SeasonInfo resolveSeasonByWeights(int[] weights, int baseSales,
+                                              Date today, Date arriveDate, Map<String, Object> seasonCfg) {
+        SeasonInfo s = new SeasonInfo();
+        s.baseSales = BigDecimal.valueOf(baseSales);
+        s.intensity = BigDecimal.ZERO;
+        return calcSeasonFromWeights(weights, baseSales, today, arriveDate, seasonCfg, s);
+    }
+
+    /** 两条季节路径共用的核心计算（档位比×强度），任何缺失返回 factor=1，对补货量零影响。 */
+    private SeasonInfo calcSeasonFromWeights(int[] weights, int baseSales, Date today,
+                                             Date arriveDate, Map<String, Object> seasonCfg, SeasonInfo s) {
+        s.intensity = BigDecimal.valueOf(seasonIntensityOf(seasonCfg)).setScale(2, RoundingMode.HALF_UP);
+        boolean enabled = seasonCfg != null && boolVal(seasonCfg.get("season_enabled"));
+        double intensity = seasonIntensityOf(seasonCfg);
+        if (!enabled || intensity <= 0 || baseSales <= 0 || weights == null) return s;
+        int currentMonth = monthOf(today);
         int targetMonth = monthOf(arriveDate);
         int currentTier = weights[currentMonth - 1];
         int targetTier = weights[targetMonth - 1];
         s.currentTier = currentTier;
         s.targetTier = targetTier;
-        s.intensity = BigDecimal.valueOf(intensity).setScale(2, RoundingMode.HALF_UP);
-        // 档位全为默认值(10)或当前档位无效 => 不施加影响
         if (currentTier <= 0 || targetTier <= 0) return s;
         double ratio = (double) targetTier / currentTier;
         s.forecast = baseSales * ratio;
         s.factor = 1 + (ratio - 1) * intensity;
-        if (s.factor <= 0) s.factor = 0.0001; // 防止极端负因子
+        if (s.factor <= 0) s.factor = 0.0001;
         return s;
+    }
+
+    private static double seasonIntensityOf(Map<String, Object> seasonCfg) {
+        double intensity = seasonCfg == null ? 0 : doubleVal(seasonCfg.get("season_intensity"));
+        if (intensity < 0) intensity = 0;
+        if (intensity > 1) intensity = 1;
+        return intensity;
     }
 
     /** 从 workbookDetail JSON 解析 improvement.peakSeasonWeights 的 12 个月档位。 */
@@ -403,6 +538,45 @@ public class ReplenishCalcServiceImpl {
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.setTime(d);
         return cal.get(java.util.Calendar.MONTH) + 1;
+    }
+
+    /** 从 DB 日期对象(java.sql.Date/LocalDate/String)解析月份 1..12。 */
+    private static Integer monthOfObject(Object o) {
+        if (o == null) return null;
+        if (o instanceof java.sql.Date) {
+            return ((java.sql.Date) o).toLocalDate().getMonthValue();
+        }
+        if (o instanceof java.util.Date) {
+            return monthOf((java.util.Date) o);
+        }
+        if (o instanceof java.time.LocalDate) {
+            return ((java.time.LocalDate) o).getMonthValue();
+        }
+        String s = o.toString().trim();
+        try { return Integer.parseInt(s.substring(5, 7)); } catch (Exception ignore) {}
+        return null;
+    }
+
+    /** Map<月份,月销> → HistorySeasonEngine.MonthSale 列表（日历天数按非闰年基准，稳定可复现）。 */
+    private static List<HistorySeasonEngine.MonthSale> toMonthSales(Map<Integer, Integer> byMonth) {
+        List<HistorySeasonEngine.MonthSale> list = new ArrayList<>();
+        if (byMonth == null || byMonth.isEmpty()) return list;
+        for (Map.Entry<Integer, Integer> e : byMonth.entrySet()) {
+            int m = e.getKey();
+            if (m < 1 || m > 12) continue;
+            int days = java.time.YearMonth.of(2026, m).lengthOfMonth();
+            list.add(new HistorySeasonEngine.MonthSale(m, e.getValue() == null ? 0 : e.getValue(), days));
+        }
+        return list;
+    }
+
+    private static double clampAlpha(Object o) {
+        double a = 0.20;
+        if (o instanceof Number) a = ((Number) o).doubleValue();
+        else if (o != null) { try { a = Double.parseDouble(o.toString()); } catch (Exception ignore) {} }
+        if (a < 0) a = 0;
+        if (a > 1) a = 1;
+        return a;
     }
 
     private static boolean boolVal(Object o) {
