@@ -161,10 +161,10 @@
 					</el-table-column>
 					<el-table-column label="置信度" width="130" prop="confidence" sortable>
 						<template #default="{ row }">
-							<el-tag :type="confType(row.confidence)" size="small">{{ row.confidence }}</el-tag>
-							<el-tooltip :content="confidenceSource(row)" placement="top" effect="light">
-								<span class="conf-help">?</span>
-							</el-tooltip>
+							<span class="conf-cell" @click.stop="openConfidenceDiagnosis(row)">
+								<el-tag :type="confType(row.confidence)" size="small">{{ row.confidence }}</el-tag>
+								<i class="el-icon-question conf-q" />
+							</span>
 						</template>
 					</el-table-column>
 					<el-table-column label="趋势" width="80" prop="trend" sortable>
