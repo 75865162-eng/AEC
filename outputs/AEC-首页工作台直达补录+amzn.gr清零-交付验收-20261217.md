@@ -75,3 +75,27 @@
 - 生产 `app-classes/amazon/mapper/dq/DqIssueMapper.xml` 已含 `repair_route = VALUES(repair_route)`（根治上线）。
 - 生产 OPEN 空路由 = **0**，规则表路由（上架日期→localproduct、库存健康→replenish3、标签→localproduct）与前端兜底表一致。
 - 远端同步 0/0（注：部署 SSH 客户端 180s PipeTimeout 属客户端断连，服务器日志明确部署成功，未回滚）。
+
+---
+
+## 七、R3「补货销量基准缺失」误报治理（2026-12-17 02:20）
+
+### 用户问题
+点「修复」跳到智能补货中心后，不知道改什么/提交什么数据。
+
+### 排查结论（代码 + 生产数据）
+- 规则 `REPLENISH_SALES_MISSING`（P0）：`t_replenish_result.sales_month` 空/0 → 补货量无法算，命中 1871 行 / 360 条 OPEN issue。
+- **销量基准是系统算的，不是手填字段**：订单报表(OrdersReport)→汇总→`t_product_in_order.sales_month`→补货引擎。智能补货中心只有筛选+重算按钮，**没有手填销量入口**，跳转过去用户无从下手（跳转设计对该规则错配）。
+- 重同步订单报表收益极小：1871 条缺销量中，订单报表有原始订单的一部分，但在 `t_product_in_order` 有 pid、汇总能写回的仅 20 条；样本 SKU 上游整行 NULL 且 lastupdate NULL。
+- 关键发现：缺销量 SKU 中大量**既无 FBA 库存也无任何在途**（不需要补货），作为 P0 顶首页是误报。360 条 OPEN 中 **232 条无库存/在途（误报）**，**128 条有库存/在途（真问题）**。
+
+### 处置（用户选「有库存或在途才报」+「完整改动部署」）
+- **020 源文件**：R3 的 check/count/evidence_sql 加 EXISTS 库存/在途过滤（8 信号字段任一>0）。
+- **新增 023 迁移 + rollback**：UPDATE 生产规则 SQL（带 `STOCK_FILTER_20261217` 标记）+ 备份后清除 232 条无货 OPEN issue（备份 `t_dq_issue_r3_nostock_bak_20261217`）。
+- commit `87719c40` push，远端同步 0/0。本次仅 SQL 迁移文件变更、无 jar 代码变更，生产运行版仍 `1e9a5baf`（最新代码），直接执行迁移即生效，未重编部署 jar（避免无意义重编与抢部署风险）。
+
+### 可复用性验证（用户重点要求：下次扫描不再冒同类误报）
+- 023 执行：清除 232 / 备份 232 / R3 OPEN 360→128，规则 SQL 过滤标记=1。
+- **CLEARED_SKUs_RESCANNED = 0**：被清除的 232 条无货 SKU，在新规则 check_sql 下 0 条会被重新扫出 → 下次扫描（手动/定时，均读 t_dq_rule）不会再产生同类误报。
+- 新口径命中 469 条（全部满足有库存或在途），仅保留真正需要补货决策的 SKU。
+- 过滤固化在规则 SQL 层（t_dq_rule），一次修改永久生效，不依赖人工清理。
