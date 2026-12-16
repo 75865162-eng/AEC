@@ -148,4 +148,10 @@ public class P1StrategyController {
     public Result<Map<String, String>> productImages(@RequestParam List<String> skus) {
         return Result.success(p1StrategyService.queryProductImageUrls(skus));
     }
+
+    @ApiOperation("产品导入导出合并用：按 SKU 列表批量取淡旺季权重与五维经营标签（erp 导出 Excel 一次建索引）")
+    @PostMapping("/batch-query")
+    public Result<Map<String, Object>> batchQueryForExport(@RequestBody List<String> skus) {
+        return Result.success(p1StrategyService.batchQueryForExport(skus));
+    }
 }

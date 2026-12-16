@@ -105,4 +105,54 @@ public class AmazonClientOneFeignManager {
 			return null;
 		}
 	}
+
+	// ===== 经营标签 / 淡旺季权重（产品导入导出合并用）；跨服务失败返回空，不中断主流程 =====
+
+	/** 查询单个 SKU 的淡旺季权重（w1~w12 + source/confidence/reason），查不到返回 null */
+	public Map<String, Object> getSeasonWeight(String sku) {
+		try {
+			Result<Map<String, Object>> result = api.getSeasonWeight(sku, null);
+			if (Result.isSuccess(result)) return result.getData();
+		} catch (Exception e) { /* 跨服务不可用：降级为空 */ }
+		return null;
+	}
+
+	/** 按维度批量查询经营标签（dimension=A/B/C/D/F，limit 放大到 5000），失败返回空列表 */
+	public List<Map<String, Object>> queryStrategyTags(String dimension, Integer limit) {
+		try {
+			Result<List<Map<String, Object>>> result = api.queryStrategyTags(null, dimension, limit);
+			if (Result.isSuccess(result) && result.getData() != null) return result.getData();
+		} catch (Exception e) { /* 跨服务不可用：降级为空 */ }
+		return java.util.Collections.emptyList();
+	}
+
+	/** 批量写回淡旺季权重；返回逐行导入结果，失败返回 null */
+	public Map<String, Object> batchImportWeights(List<Map<String, Object>> rows, Long operator, boolean skipLocked) {
+		try {
+			Result<Map<String, Object>> result = api.batchImportWeights(rows, operator, skipLocked);
+			if (Result.isSuccess(result)) return result.getData();
+		} catch (Exception e) { /* 跨服务不可用：由调用方记录警告 */ }
+		return null;
+	}
+
+	/** 批量查询淡旺季权重+五维标签(导出用)，一次建索引；失败返回空结构 */
+	public Map<String, Object> batchQueryForExport(List<String> skus) {
+		try {
+			Result<Map<String, Object>> result = api.batchQueryForExport(skus);
+			if (Result.isSuccess(result) && result.getData() != null) return result.getData();
+		} catch (Exception e) { /* 跨服务不可用：降级为空 */ }
+		Map<String, Object> empty = new HashMap<String, Object>();
+		empty.put("weights", new HashMap<String, Object>());
+		empty.put("tags", new HashMap<String, Object>());
+		return empty;
+	}
+
+	/** 批量写回经营标签；返回逐行导入结果，失败返回 null */
+	public Map<String, Object> batchImportTags(List<Map<String, Object>> rows, Long operator) {
+		try {
+			Result<Map<String, Object>> result = api.batchImportTags(rows, operator);
+			if (Result.isSuccess(result)) return result.getData();
+		} catch (Exception e) { /* 跨服务不可用：由调用方记录警告 */ }
+		return null;
+	}
 }

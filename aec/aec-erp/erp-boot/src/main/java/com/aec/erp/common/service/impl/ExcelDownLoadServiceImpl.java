@@ -32,6 +32,7 @@ import org.springframework.stereotype.Service;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -361,6 +362,26 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 			info.getCell(23).setCellType(CellType.STRING);
 			is_ass_price =info.getCell(23)!=null? "是".equals(info.getCell(23).getStringCellValue()):false;
 		}
+		// 追加列：五维经营标签(中文) + 12月权重（仅 product 类型参与写回，空值跳过不覆盖）
+		String[] tagLabels = new String[5];
+		String[] dims = {"A","B","C","D","F"};
+		for (int d = 0; d < 5; d++) {
+			if (info.getCell(24 + d) != null) {
+				info.getCell(24 + d).setCellType(CellType.STRING);
+				String v = info.getCell(24 + d).getStringCellValue();
+				tagLabels[d] = StrUtil.isBlank(v) ? null : v.trim();
+			}
+		}
+		Integer[] weights = new Integer[12];
+		for (int m = 0; m < 12; m++) {
+			if (info.getCell(29 + m) != null) {
+				info.getCell(29 + m).setCellType(CellType.STRING);
+				String v = info.getCell(29 + m).getStringCellValue();
+				if (StrUtil.isNotBlank(v)) {
+					try { weights[m] = Integer.parseInt(v.trim()); } catch (NumberFormatException ignore) { /* 非法值跳过 */ }
+				}
+			}
+		}
 		if (StrUtil.isEmpty(sku)) {
 			return;
 		}else {
@@ -517,6 +538,10 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 			material.setCreatedate(new Date());
 			materialMapper.insert(material);
 		}
+		// 写回经营标签与淡旺季权重到 amazon（跨服务，仅 product 且填了值才写；失败不中断产品主流程）
+		if("product".equals(mtype)) {
+			writeBackSeasonAndTags(sku, tagLabels, dims, weights, user.getId());
+		}
 		if(material.getIsAssPrice()!=null&&material.getIsAssPrice()) {
 			materialService.calcAssPrice(material.getId());
 		}else if(material.getIssfg()!=null&&material.getIssfg().equals("2")){
@@ -533,6 +558,59 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 			 }catch(Exception e) {
 				 e.printStackTrace();
 			 }
+	}
+
+	// 中文标签 -> tagCode（与模板下拉、前端展示同一套文案）
+	private static String seasonTagCode(String label) {
+		if (StrUtil.isBlank(label)) return null;
+		switch (label.trim()) {
+			case "新品期": return "A_NEW"; case "成长期": return "A_GROWTH"; case "成熟期": return "A_MATURE"; case "衰退期": return "A_DECLINE";
+			case "马上断货": return "B_OUT_OF_STOCK"; case "库存不足": return "B_LOW"; case "库存合适": return "B_HEALTHY"; case "库存冗余": return "B_OVERSTOCK";
+			case "新品保护": return "C_NEW_PROTECT"; case "新品加速": return "C_NEW_ACCELERATE"; case "新品测试": return "C_NEW_TEST"; case "衰退复盘": return "C_DECLINE_REVIEW";
+			case "控量": return "C_CONTROL"; case "防守": return "C_DEFEND"; case "清仓": return "C_CLEAR"; case "平衡": return "C_BALANCE";
+			case "旺季": return "D_PEAK"; case "平季": return "D_NORMAL"; case "淡季": return "D_LOW";
+			case "增长": return "F_GROWTH"; case "利润": return "F_PROFIT"; case "清库存": return "F_CLEARANCE"; case "维持": return "F_HOLD";
+			case "待补数据": return "NEEDS_DATA";
+			default: return null; // 非法标签不写回，保持数据真实性
+		}
+	}
+
+	private void writeBackSeasonAndTags(String sku, String[] tagLabels, String[] dims, Integer[] weights, Long operator) {
+		try {
+			// 经营标签：仅填了合法值的维度写回，source=MANUAL 锁定防 AI 重算覆盖
+			List<Map<String, Object>> tagRows = new ArrayList<Map<String, Object>>();
+			for (int d = 0; d < dims.length; d++) {
+				String code = seasonTagCode(tagLabels[d]);
+				if (code == null) continue;
+				Map<String, Object> t = new HashMap<String, Object>();
+				t.put("sku", sku); t.put("dimension", dims[d]); t.put("tagCode", code);
+				t.put("reason", "产品导入Excel人工填写");
+				tagRows.add(t);
+			}
+			if (!tagRows.isEmpty()) {
+				Map<String, Object> r = amazonClientOneFeign.batchImportTags(tagRows, operator);
+				if (r == null) System.err.println("[导入写回] 经营标签跨服务失败 sku=" + sku);
+			}
+		} catch (Exception e) {
+			System.err.println("[导入写回] 经营标签异常 sku=" + sku + " " + e.getMessage());
+		}
+		try {
+			// 淡旺季权重：仅当至少填了一个月才写回，空月份不补造；source=MANUAL 人工导入显式锁定
+			boolean hasWeight = false;
+			for (Integer w : weights) { if (w != null) { hasWeight = true; break; } }
+			if (hasWeight) {
+				Map<String, Object> w = new HashMap<String, Object>();
+				w.put("sku", sku); w.put("source", "MANUAL"); w.put("reason", "产品导入Excel人工填写");
+				for (int m = 0; m < 12; m++) w.put("w" + (m + 1), weights[m]); // null 月份由后端按中性100处理
+				List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+				rows.add(w);
+				// skipLocked=false：人工显式导入允许覆盖既有值（含 AI 提案）；历史留痕由后端 saveWeight 保证
+				Map<String, Object> r = amazonClientOneFeign.batchImportWeights(rows, operator, false);
+				if (r == null) System.err.println("[导入写回] 淡旺季权重跨服务失败 sku=" + sku);
+			}
+		} catch (Exception e) {
+			System.err.println("[导入写回] 淡旺季权重异常 sku=" + sku + " " + e.getMessage());
+		}
 	}
 
 	@Override

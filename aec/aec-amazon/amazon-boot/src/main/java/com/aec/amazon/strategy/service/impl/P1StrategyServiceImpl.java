@@ -770,6 +770,48 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
 
     // ===== 类型转换辅助 =====
     private String str(Object o) { return o == null ? "" : o.toString().trim(); }
+    @Override
+    public Map<String, Object> batchQueryForExport(List<String> skus) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        Map<String, Object> weights = new LinkedHashMap<>();
+        Map<String, Object> tags = new LinkedHashMap<>();
+        r.put("weights", weights);
+        r.put("tags", tags);
+        if (skus == null || skus.isEmpty()) return r;
+        java.util.Set<String> wanted = new java.util.HashSet<>();
+        for (String s : skus) { if (str(s).trim().length() > 0) wanted.add(str(s).trim()); }
+        if (wanted.isEmpty()) return r;
+
+        // 权重：唯一事实源，按 sku 匹配（本地产品 sku 即 ASIN；存量子SKU权重按 sku 精确匹配，与详情页口径一致）
+        for (ProductSeasonalityWeights w : baseMapper.selectAllWeights()) {
+            if (w == null) continue;
+            String key = str(w.getSku());
+            if (!wanted.contains(key)) continue;
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("w1", w.getW1()); one.put("w2", w.getW2()); one.put("w3", w.getW3());
+            one.put("w4", w.getW4()); one.put("w5", w.getW5()); one.put("w6", w.getW6());
+            one.put("w7", w.getW7()); one.put("w8", w.getW8()); one.put("w9", w.getW9());
+            one.put("w10", w.getW10()); one.put("w11", w.getW11()); one.put("w12", w.getW12());
+            one.put("source", w.getSource()); one.put("confidence", w.getConfidence()); one.put("reason", w.getReason());
+            // 一个 sku 多站点：优先 MANUAL，其次首个，避免覆盖
+            if (!weights.containsKey(key) || "MANUAL".equalsIgnoreCase(str(w.getSource()))) weights.put(key, one);
+        }
+        // 经营标签：按 sku/asin 桥接，取每维 tagCode；MANUAL 优先
+        for (ProductStrategyTag t : baseMapper.selectTags(null, null, 5000)) {
+            if (t == null) continue;
+            String key = str(t.getAsin());
+            if (str(key).isEmpty()) key = str(t.getSku());
+            if (!wanted.contains(key)) continue;
+            String dim = str(t.getDimension()).toUpperCase();
+            if (!java.util.Arrays.asList("A","B","C","D","F").contains(dim)) continue;
+            Map<String, Object> row = (Map<String, Object>) tags.get(key);
+            if (row == null) { row = new LinkedHashMap<>(); tags.put(key, row); }
+            Object prev = row.get(dim);
+            if (prev == null || "MANUAL".equalsIgnoreCase(str(t.getSource()))) row.put(dim, str(t.getTagCode()));
+        }
+        return r;
+    }
+
     private Long parseLong(Object o) {
         if (o == null) return null;
         try { return Long.parseLong(o.toString().trim()); } catch (Exception e) { return null; }

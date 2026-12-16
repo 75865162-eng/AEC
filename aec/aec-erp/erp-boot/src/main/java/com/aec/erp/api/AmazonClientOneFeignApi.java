@@ -69,4 +69,27 @@ public interface AmazonClientOneFeignApi {
 
 	@GetMapping("/amazon/api/v1/amzgroup/list")
 	public Result<List<Map<String,Object>>> getAmazonGroupAction();
+
+	// ===== 经营标签 / 淡旺季权重（产品导入导出合并用，Map 交换跨服务）=====
+	@GetMapping("/amazon/api/v1/strategy/weight")
+	public Result<Map<String, Object>> getSeasonWeight(@RequestParam("sku") String sku,
+			@RequestParam(value = "marketplaceid", required = false) String marketplaceid);
+
+	@GetMapping("/amazon/api/v1/strategy/tags")
+	public Result<List<Map<String, Object>>> queryStrategyTags(
+			@RequestParam(value = "sku", required = false) String sku,
+			@RequestParam(value = "dimension", required = false) String dimension,
+			@RequestParam(value = "limit", required = false, defaultValue = "5000") Integer limit);
+
+	@PostMapping("/amazon/api/v1/strategy/weight/batch-import")
+	public Result<Map<String, Object>> batchImportWeights(@RequestBody List<Map<String, Object>> rows,
+			@RequestParam(value = "operator", required = false) Long operator,
+			@RequestParam(value = "skipLocked", required = false, defaultValue = "true") boolean skipLocked);
+
+	@PostMapping("/amazon/api/v1/strategy/tag/batch-import")
+	public Result<Map<String, Object>> batchImportTags(@RequestBody List<Map<String, Object>> rows,
+			@RequestParam(value = "operator", required = false) Long operator);
+
+	@PostMapping("/amazon/api/v1/strategy/batch-query")
+	public Result<Map<String, Object>> batchQueryForExport(@RequestBody List<String> skus);
 }

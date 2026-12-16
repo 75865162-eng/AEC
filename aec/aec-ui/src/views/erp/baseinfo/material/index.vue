@@ -128,11 +128,11 @@
 			<span class="edit-text" @click.stop="editTags(scope.row)" :class="scope.row.active">修改</span>
 	       </template>
 	    </el-table-column>
-		<el-table-column label="经营标签" width="220" >
+		<el-table-column v-for="dim in strategyDimCols" :key="dim.k" :label="dim.label" :width="dim.width" >
 		   <template #default="scope">
-			 <span class='tag-mr' v-if='scope.row.strategyTags && scope.row.strategyTags.length' v-for='(t,i) in scope.row.strategyTags' :key='i'>
-			   <el-tag size="small" effect="plain" :title="t.label+'：'+t.text+(t.source==='MANUAL'?'（人工锁定）':'')" :type="t.source==='MANUAL'?'warning':'info'">{{t.dim}}·{{t.text}}</el-tag>
-			 </span>
+			 <el-tag v-if="tagOf(scope.row, dim.k)" size="small" effect="plain"
+			   :title="tagOf(scope.row, dim.k).label+'：'+tagOf(scope.row, dim.k).text+(tagOf(scope.row, dim.k).source==='MANUAL'?'（人工锁定）':'')"
+			   :type="tagOf(scope.row, dim.k).source==='MANUAL'?'warning':'info'">{{tagOf(scope.row, dim.k).text}}</el-tag>
 			 <span v-else>-</span>
 		   </template>
 		</el-table-column>
@@ -199,6 +199,19 @@
 	import inventoryApi from '@/api/erp/inventory/inventoryApi.js';
 	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf} from "./components/strategyTagCols.js";
 	const emitter = inject("emitter");
+	// 经营标签五维分列：A生命周期/B库存健康/C经营策略/D季节/F经营目标
+	const strategyDimCols = [
+		{ k:'A', label:'生命周期', width:100 },
+		{ k:'B', label:'库存健康', width:100 },
+		{ k:'C', label:'经营策略', width:100 },
+		{ k:'D', label:'季节', width:80 },
+		{ k:'F', label:'经营目标', width:100 }
+	];
+	function tagOf(row, dim) {
+		const list = row && row.strategyTags
+		if (!Array.isArray(list)) return null
+		return list.find(t => t && t.dim === dim) || null
+	}
 	const seasonWeightImportRef=ref();
 	// "导入数据"下拉 → 打开淡旺季权重导入弹窗
 	const onOpenSeasonImport=()=>{ if(seasonWeightImportRef.value) seasonWeightImportRef.value.open(); };

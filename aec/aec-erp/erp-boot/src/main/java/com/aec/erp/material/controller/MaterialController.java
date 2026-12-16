@@ -1286,6 +1286,11 @@ public class MaterialController {
 							list.add("负责人");
 							list.add("是否使用\n" +
 									"子SKU成本");
+							// 经营标签五维 + 淡旺季12月权重（与 MaterialBaseInfo.xlsx 模板表头一致）
+							list.add("生命周期"); list.add("库存健康"); list.add("经营策略"); list.add("季节"); list.add("经营目标");
+							list.add("1月权重"); list.add("2月权重"); list.add("3月权重"); list.add("4月权重");
+							list.add("5月权重"); list.add("6月权重"); list.add("7月权重"); list.add("8月权重");
+							list.add("9月权重"); list.add("10月权重"); list.add("11月权重"); list.add("12月权重");
 						}
 
 						if(sheet.getLastRowNum()>0){

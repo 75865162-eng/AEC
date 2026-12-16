@@ -82,4 +82,11 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
      * 复用 selectProductImages + FileUpload.getPictureImage，不补造 URL；返回 key 含 sku 与 sku|marketplaceid 两种。
      */
     Map<String, String> queryProductImageUrls(List<String> skus);
+
+    /**
+     * 产品导入导出合并用：按 SKU(即ASIN) 列表批量取淡旺季权重与五维经营标签。
+     * 返回 { weights: { sku: {w1..w12,source,confidence,reason} }, tags: { sku: {A,B,C,D,F: tagCode} } }。
+     * 仅返回有记录的 sku，未配置的维度/月份不补造。用于 erp 导出 Excel 一次拿全数据建索引，避免逐行 Feign 调用。
+     */
+    Map<String, Object> batchQueryForExport(List<String> skus);
 }

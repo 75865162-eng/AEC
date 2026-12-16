@@ -1438,6 +1438,21 @@ public Map<String, Object> getRealityPrice(String materialid){
     }
 
 	@Override
+	// 经营标签 tagCode -> 中文展示（与前端 ProductTagPanel options 一致；导入导出 Excel 用同一套文案）
+	private static String seasonTagLabel(String code) {
+		if (code == null) return "";
+		switch (code) {
+			case "A_NEW": return "新品期"; case "A_GROWTH": return "成长期"; case "A_MATURE": return "成熟期"; case "A_DECLINE": return "衰退期";
+			case "B_OUT_OF_STOCK": return "马上断货"; case "B_LOW": return "库存不足"; case "B_HEALTHY": return "库存合适"; case "B_OVERSTOCK": return "库存冗余";
+			case "C_NEW_PROTECT": return "新品保护"; case "C_NEW_ACCELERATE": return "新品加速"; case "C_NEW_TEST": return "新品测试"; case "C_DECLINE_REVIEW": return "衰退复盘";
+			case "C_CONTROL": return "控量"; case "C_DEFEND": return "防守"; case "C_CLEAR": return "清仓"; case "C_BALANCE": return "平衡";
+			case "D_PEAK": return "旺季"; case "D_NORMAL": return "平季"; case "D_LOW": return "淡季";
+			case "F_GROWTH": return "增长"; case "F_PROFIT": return "利润"; case "F_CLEARANCE": return "清库存"; case "F_HOLD": return "维持";
+			case "NEEDS_DATA": return "待补数据";
+			default: return code;
+		}
+	}
+
 	public Workbook setMaterialExcelBook(Workbook workbook, MaterialDTO dto, UserInfo userinfo) {
 		Map<String, Object> map = new HashMap<String, Object>();
     	String ftype= GeneralUtil.getValueWithoutBlank( dto.getFtype());
@@ -1708,6 +1723,21 @@ public Map<String, Object> getRealityPrice(String materialid){
 			if("MaterialBaseInfo".equals(dto.getDowntype())
 					||"MaterialBaseInfoConsumable".equals(dto.getDowntype())
 					||"MaterialBaseInfoPackage".equals(dto.getDowntype())) {
+				// 产品导出：一次批量拉取淡旺季权重+五维经营标签(跨服务)，按 sku 建索引，避免逐行 Feign 调用
+				Map<String, Object> seasonTagIndex = null;
+				Map<String, Object> weightByIdx = null;
+				Map<String, Object> tagByIdx = null;
+				if("MaterialBaseInfo".equals(dto.getDowntype())) {
+					List<String> exportSkus = new ArrayList<String>();
+					for (Map<String, Object> it : records) {
+						Object s = it == null ? null : it.get("sku");
+						if (s != null && StrUtil.isNotBlank(s.toString())) exportSkus.add(s.toString().trim());
+					}
+					seasonTagIndex = amazonClientOneFeign.batchQueryForExport(exportSkus);
+					Object w = seasonTagIndex.get("weights"); Object t = seasonTagIndex.get("tags");
+					weightByIdx = (w instanceof Map) ? (Map<String, Object>) w : new HashMap<String, Object>();
+					tagByIdx = (t instanceof Map) ? (Map<String, Object>) t : new HashMap<String, Object>();
+				}
 				for(int i=0;i<records.size();i++) {
 					Map<String, Object> item = records.get(i);
 					String sku=item.get("sku").toString();
@@ -1813,7 +1843,23 @@ public Map<String, Object> getRealityPrice(String materialid){
 								cell24.setCellValue("");
 							}
 						}
-						
+						// 产品专属追加列：五维经营标签(中文,未打标留空) + 12月权重(唯一事实源,未配置留空)
+						if("MaterialBaseInfo".equals(dto.getDowntype()) && tagByIdx!=null && weightByIdx!=null) {
+							String ukey = sku == null ? "" : sku.trim();
+							Map<String, Object> tagRow = (Map<String, Object>) tagByIdx.get(ukey);
+							String[] dims = {"A","B","C","D","F"};
+							for (int d = 0; d < dims.length; d++) {
+								Cell c = row.createCell(24 + d);
+								String code = tagRow == null ? null : (tagRow.get(dims[d]) == null ? null : tagRow.get(dims[d]).toString());
+								c.setCellValue(code == null ? "" : seasonTagLabel(code)); // 有打标才写，没打标留空
+							}
+							Map<String, Object> wrow = (Map<String, Object>) weightByIdx.get(ukey);
+							for (int m = 1; m <= 12; m++) {
+								Cell c = row.createCell(29 + (m - 1));
+								Object v = wrow == null ? null : wrow.get("w" + m);
+								if (v != null) c.setCellValue(((Number) v).intValue()); // 未配置留空,不补造
+							}
+						}
 				}
 			}
 			//处理耗材关系数据
