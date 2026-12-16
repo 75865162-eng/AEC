@@ -59,6 +59,12 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
     ProductSeasonalityWeights selectWeight(@Param("sku") String sku, @Param("marketplaceid") String marketplaceid);
     int upsertWeight(@Param("w") ProductSeasonalityWeights w);
 
+    // ===== 季节权重推理依据：写入本地产品工作簿(db_erp.t_erp_material.workbook_detail) =====
+    // 完整 reason/confidence/source 超长，权重表 source(20)/reason(255) 存不下，
+    // 故以 JSON 局部合并方式写入产品详情页工作簿 improvement.seasonEvidence（LONGTEXT 无长度限制）。
+    String selectWorkbookDetail(@Param("sku") String sku);
+    int updateSeasonEvidence(@Param("sku") String sku, @Param("evidence") String evidenceJson);
+
     // ===== 季节权重变化历史：只增 + 查询（审计/回滚依据）=====
     int insertWeightHistory(@Param("sellerAccountId") Long sellerAccountId,
                             @Param("sku") String sku,

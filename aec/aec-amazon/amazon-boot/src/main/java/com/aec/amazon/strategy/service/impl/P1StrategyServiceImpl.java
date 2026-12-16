@@ -15,6 +15,8 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import jakarta.annotation.Resource;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -604,6 +606,17 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         // marketplaceid 传 NULL 会导致 ON DUPLICATE KEY 失效、重复保存产生重复行。统一规范化为空串。
         if (w.getMarketplaceid() == null) w.setMarketplaceid("");
         if (w.getSource() == null || w.getSource().isEmpty()) w.setSource("MANUAL");
+        // 字段长度兜底：product_seasonality_weights.source VARCHAR(20)、reason VARCHAR(255)。
+        // AI 提案常带完整来源URL/长推理文本，超出会触发 MysqlDataTruncation 导致整行导入失败。
+        // 权重表只保留短枚举来源；完整文本由调用方写入本地产品工作簿 improvement.seasonEvidence（LONGTEXT）。
+        String src = w.getSource();
+        if (src.length() > 20) {
+            String up = src.toUpperCase(java.util.Locale.ROOT);
+            w.setSource(up.contains("MANUAL") ? "MANUAL" : up.contains("SYSTEM") ? "SYSTEM" : "AGENT_PROPOSAL");
+        }
+        if (w.getReason() != null && w.getReason().length() > 255) {
+            w.setReason(w.getReason().substring(0, 255));
+        }
         String market = w.getMarketplaceid();
         ProductSeasonalityWeights old = baseMapper.selectWeight(w.getSku(), market);
         w.setVersion(SeasonalityWeightEngine.CALC_VERSION);
@@ -687,14 +700,23 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
                 // 来源：调用方指定（AGENT_PROPOSAL/MANUAL/SYSTEM），缺省按 AGENT_PROPOSAL
                 if (str(row.getSource()).isEmpty()) row.setSource("AGENT_PROPOSAL");
                 if (operator != null) row.setSellerAccountId(row.getSellerAccountId() == null ? operator : row.getSellerAccountId());
+                // saveWeight 会把 source/reason 截断到权重表字段长度内，故先留存完整文本，
+                // 成功落库后写入本地产品工作簿 improvement.seasonEvidence（长文本不丢失，可在详情页查看/编辑）。
+                String fullReason = row.getReason();
+                String fullConfidence = row.getConfidence();
+                String fullSource = row.getSource();
                 Map<String, Object> one = saveWeight(row);
                 boolean ok = Boolean.TRUE.equals(one.get("ok"));
                 d.put("ok", ok);
                 d.put("source", row.getSource());
                 d.put("confidence", row.getConfidence());
                 if (!ok) d.put("reason", one.get("reason"));
-                if (ok) d.put("changed", one.get("changed"));
-                if (ok) success++; else failed++;
+                if (ok) {
+                    d.put("changed", one.get("changed"));
+                    int ev = writeSeasonEvidence(row.getSku(), fullReason, fullConfidence, fullSource);
+                    d.put("evidenceWritten", ev > 0);
+                    success++;
+                } else failed++;
             } catch (Exception e) {
                 d.put("ok", false);
                 d.put("reason", "系统异常：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
@@ -709,6 +731,44 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         r.put("skipped", skipped);
         r.put("details", details);
         return r;
+    }
+
+    /**
+     * 把完整的推理依据(reason)/置信度(confidence)/来源(source)写入本地产品工作簿的
+     * improvement.seasonEvidence 节点。db_erp.t_erp_material.workbook_detail 为 LONGTEXT，
+     * 无长度限制，且正是本地产品详情页「旺季表格」所在工作簿，天然同源、可编辑。
+     * 采用读-合并-写回，仅覆盖 seasonEvidence 节点，保留工作簿其余内容。
+     * 产品主档按 sku(=ASIN, 系统统一口径) 匹配；匹配不到(非本地产品)返回 0，不影响权重导入。
+     */
+    private int writeSeasonEvidence(String sku, String reason, String confidence, String source) {
+        if (sku == null || sku.isEmpty()) return 0;
+        try {
+            String raw = baseMapper.selectWorkbookDetail(sku);
+            JsonObject wb;
+            if (raw == null || raw.trim().isEmpty()) {
+                wb = new JsonObject(); // 无工作簿：新建载体
+            } else {
+                // 已有工作簿必须是合法 JSON 对象才合并；解析失败则跳过，绝不整段覆盖破坏业务数据
+                try {
+                    wb = JsonParser.parseString(raw).getAsJsonObject();
+                } catch (Exception bad) {
+                    return 0;
+                }
+            }
+            JsonObject improvement = wb.has("improvement") && wb.get("improvement").isJsonObject()
+                    ? wb.getAsJsonObject("improvement") : new JsonObject();
+            JsonObject ev = new JsonObject();
+            ev.addProperty("reason", reason == null ? "" : reason);
+            ev.addProperty("confidence", confidence == null ? "" : confidence);
+            ev.addProperty("source", source == null ? "" : source);
+            ev.addProperty("calcTime", new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()));
+            improvement.add("seasonEvidence", ev);
+            wb.add("improvement", improvement);
+            return baseMapper.updateSeasonEvidence(sku, wb.toString());
+        } catch (Exception e) {
+            // 证据写入失败不影响权重导入主流程
+            return 0;
+        }
     }
 
     @Override

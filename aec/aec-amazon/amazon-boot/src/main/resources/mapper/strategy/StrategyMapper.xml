@@ -177,6 +177,17 @@
 			reason=VALUES(reason), calc_time=VALUES(calc_time), updated_at=CURRENT_TIMESTAMP
 	</insert>
 
+	<!-- 季节权重推理依据：读写本地产品工作簿(跨库同实例 db_erp) -->
+	<select id="selectWorkbookDetail" resultType="java.lang.String">
+		SELECT workbook_detail FROM db_erp.t_erp_material
+		WHERE sku = #{sku} AND isDelete = 0 LIMIT 1
+	</select>
+	<update id="updateSeasonEvidence">
+		UPDATE db_erp.t_erp_material
+		SET workbook_detail = #{evidence}, opttime = NOW()
+		WHERE sku = #{sku} AND isDelete = 0
+	</update>
+
 	<!-- 季节权重变化历史：只增；old/new_weights 为12月权重JSON数组字符串 -->
 	<insert id="insertWeightHistory">
 		INSERT INTO product_seasonality_weight_history (

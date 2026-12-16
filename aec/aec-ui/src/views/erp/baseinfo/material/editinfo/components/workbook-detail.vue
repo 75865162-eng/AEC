@@ -145,6 +145,31 @@
         </div>
       </div>
 
+      <!-- 淡旺季推理依据（AI 提案完整 reason/confidence/source，来源自工作簿 seasonEvidence，随产品保存） -->
+      <div class="wb-season wb-evidence">
+        <div class="wb-season-head">
+          <span class="wb-subtitle">淡旺季推理依据 / 数据来源</span>
+          <el-button size="small" link @click="clearEvidence">清除</el-button>
+        </div>
+        <div class="wb-evidence-grid">
+          <div class="wb-field"><label>置信度</label>
+            <el-select v-model="wb.improvement.seasonEvidence.confidence" size="small" style="width:130px" clearable placeholder="HIGH/MEDIUM/LOW">
+              <el-option label="HIGH" value="HIGH" />
+              <el-option label="MEDIUM" value="MEDIUM" />
+              <el-option label="LOW" value="LOW" />
+            </el-select>
+          </div>
+          <div class="wb-field"><label>来源</label>
+            <el-input v-model="wb.improvement.seasonEvidence.source" size="small" placeholder="数据来源 URL / 类目" style="width:360px" />
+          </div>
+        </div>
+        <div class="wb-evidence-reason">
+          <label>推理依据</label>
+          <el-input v-model="wb.improvement.seasonEvidence.reason" type="textarea" :rows="4" size="small" placeholder="淡旺季判断依据、峰值月、峰谷倍数、真实检索数据等" />
+        </div>
+        <div v-if="wb.improvement.seasonEvidence.calcTime" class="wb-tip">计算时间：{{ wb.improvement.seasonEvidence.calcTime }}</div>
+      </div>
+
       <!-- 改进点表格 -->
       <div class="wb-table-scroll wb-mt">
         <table class="wb-table">
@@ -280,6 +305,7 @@ function defaultWorkbook(){
       material:'',size:'',functionImprovement:'',appearance:'',accessories:'',packaging:'',manual:'',imageCopySuggestion:'',certification:'',
       peakSales:'',offSeasonSales:'',targetSales:'',infringement:'',
       peakSeasonWeights:Array(12).fill(10),
+      seasonEvidence:{ reason:'', confidence:'', source:'', calcTime:'' },
       rows:[emptyImprovementRow()]
     },
     keywords:[emptyKeyword()]
@@ -301,6 +327,12 @@ function normalize(raw){
   w = w.map(v=>{ const n=Math.round(Number(v)||10); return Math.max(10,Math.min(100,n-(n%10||0))) })
   while(w.length<12) w.push(10)
   out.improvement.peakSeasonWeights = w
+  // 淡旺季推理依据：兼容导入写入的 seasonEvidence（长文本），缺字段补默认
+  const se = im.seasonEvidence && typeof im.seasonEvidence==='object' ? im.seasonEvidence : {}
+  out.improvement.seasonEvidence = {
+    reason: se.reason || '', confidence: se.confidence || '',
+    source: se.source || '', calcTime: se.calcTime || ''
+  }
   out.improvement.rows = Array.isArray(im.rows)&&im.rows.length ? im.rows.map(r=>({...emptyImprovementRow(),...r})) : d.improvement.rows
   return out
 }
@@ -370,6 +402,7 @@ function removeCompetitor(){ if(wb.value.competitors.length>1) wb.value.competit
 function addSupplier(){ wb.value.suppliers.push(emptySupplier()) }
 function removeSupplier(){ if(wb.value.suppliers.length>1) wb.value.suppliers.pop() }
 function clearWeights(){ wb.value.improvement.peakSeasonWeights = Array(12).fill(10); weightsDirty.value = true }
+function clearEvidence(){ wb.value.improvement.seasonEvidence = { reason:'', confidence:'', source:'', calcTime:'' } }
 function showCalcTip(){ ElMessage.info('FBA配送费可手动填写；留空时不参与测算（不伪造数据）。如需精确费率请使用 FBA 费用测算工具。') }
 
 function openBulkKeyword(){ bulkKwText.value = wb.value.keywords.map(k=>[k.keyword,k.cpc,k.monthlySearches,k.abaRank].filter(v=>v!=null&&v!=='').join('\t')).join('\n'); bulkKwVisible.value=true }
@@ -419,4 +452,7 @@ function applyBulkKeyword(){
 .wb-cell-sel{ background:#ff8c1a; color:#fff; font-weight:700; }
 .wb-cell-off{ background:var(--el-bg-color); }
 .wb-mt{ margin-top:10px; }
+.wb-evidence{ border:1px dashed var(--el-border-color); border-radius:5px; padding:10px; margin-top:10px; }
+.wb-evidence-grid{ display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-bottom:8px; }
+.wb-evidence-reason label{ display:block; font-size:12px; color:var(--el-text-color-regular); margin-bottom:4px; }
 </style>
