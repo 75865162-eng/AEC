@@ -8,6 +8,9 @@ set -uo pipefail
 
 BUNDLE="${1:?缺少 bundle 目录}"
 ROOT="${2:-/opt/aec}"
+# 【长期默认关闭开关】从本次发布包内 svc-enabled.conf 读取禁用服务清单（随包发放、版本配套）；
+# 缺失时视为空（全部启用，保持旧行为）。
+if [ -f "$BUNDLE/deploy/aec-p0/svc-enabled.conf" ]; then . "$BUNDLE/deploy/aec-p0/svc-enabled.conf"; else DISABLED_SVCS=""; svc_is_disabled(){ return 1; }; fi
 LOCK="$ROOT/.deploy.lock"
 RELEASES="$ROOT/releases"
 CURRENT="$ROOT/current"
@@ -170,8 +173,19 @@ CHANGE_TIER=$(python3.11 -c "import json;print(json.load(open('$BUNDLE/release.j
 CHANGE_TYPES=$(python3.11 -c "import json;print(json.load(open('$BUNDLE/release.json')).get('change_types','unknown'))" 2>/dev/null || echo unknown)
 SOURCE_BRANCH=$(python3.11 -c "import json;print(json.load(open('$BUNDLE/release.json')).get('branch','unknown'))" 2>/dev/null || echo unknown)
 # 增量重启范围：仅 svc 档且 services 非空时按列表重启；ui 档不动后端；其余(full/未知)全量。
-ALL_SVCS="gateway admin erp amazon amazon-adv finance data gen quote ai"
+# 【长期默认关闭】基础清单按 svc-enabled.conf 剔除禁用服务，确保任何档位都不拉起它们。
+ALL_SVCS_BASE="gateway admin erp amazon amazon-adv finance data gen quote ai"
+ALL_SVCS=""
+for s in $ALL_SVCS_BASE; do svc_is_disabled "$s" || ALL_SVCS="$ALL_SVCS $s"; done
+ALL_SVCS="${ALL_SVCS# }"
 CHANGE_SVCS=$(python3.11 -c "import json;print(','.join(json.load(open('$BUNDLE/release.json')).get('services',[]) or []))" 2>/dev/null || echo "")
+# svc 档显式指定的服务也可能含禁用项，同样过滤，逗号分隔。
+if [ -n "$CHANGE_SVCS" ]; then
+  FILTERED=""
+  IFS=',' read -ra _CSV <<< "$CHANGE_SVCS"
+  for s in "${_CSV[@]}"; do [ -z "$s" ] && continue; svc_is_disabled "$s" || FILTERED="$FILTERED,$s"; done
+  CHANGE_SVCS="${FILTERED#,}"
+fi
 if [ "$CHANGE_TIER" = "svc" ] && [ -n "$CHANGE_SVCS" ]; then
   RESTART_SVCS="$CHANGE_SVCS"
 elif [ "$CHANGE_TIER" = "ui" ]; then
@@ -180,6 +194,7 @@ else
   RESTART_SVCS="$ALL_SVCS"
 fi
 log "[scope] 档位=$CHANGE_TIER 受影响服务=${CHANGE_SVCS:-无} 本次重启=${RESTART_SVCS:-无(仅前端)}"
+[ -n "${DISABLED_SVCS:-}" ] && log "[scope] 长期禁用（不拉起、主动停）: $DISABLED_SVCS"
 NEW="$RELEASES/$SHA"
 log "[stage] 版本 $SHA 档位 $CHANGE_TIER 类型 $CHANGE_TYPES"
 stage_done verify
@@ -391,6 +406,13 @@ if [ "$USE_SYSTEMD" -eq 1 ]; then
     done
     log "[start] systemd 重启完成: $RESTART_SVCS"
   fi
+  # 【长期默认关闭】禁用服务即使被历史 unit/手工启动，也在每次部署主动 stop + disable，
+  # 确保本次上线后立刻释放内存，且开机不自启。放在重启之后避免被 RESTART 覆盖。
+  for svc in ${DISABLED_SVCS:-}; do
+    systemctl stop "aec-$svc" >/dev/null 2>&1 || true
+    systemctl disable "aec-$svc" >/dev/null 2>&1 || true
+  done
+  [ -n "${DISABLED_SVCS:-}" ] && log "[start] 已停止并禁用: $DISABLED_SVCS"
 else
   # start-all.sh 无法按服务裁剪；ui 档可跳过，其余全量回退。
   if [ -z "$RESTART_SVCS" ]; then

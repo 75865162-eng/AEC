@@ -12,6 +12,9 @@ set -euo pipefail
 
 ROOT="${1:-/opt/aec}"
 CURRENT="$ROOT/current"
+# 【长期默认关闭开关】统一从 svc-enabled.conf 读取禁用服务清单；缺失时视为空（全部启用，保持旧行为）。
+P0_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$P0_DIR/svc-enabled.conf" ]; then . "$P0_DIR/svc-enabled.conf"; else DISABLED_SVCS=""; svc_is_disabled(){ return 1; }; fi
 UNIT_DIR="/etc/systemd/system"
 LOGS="$ROOT/logs"
 CONFIG_DIR="$ROOT/config"
@@ -124,6 +127,15 @@ echo "[systemd] 生成 unit，jar 根目录: $CURRENT/jars，运行用户: $RUN_
 
 for entry in "${SERVICES[@]}"; do
   IFS='|' read -r name jar jvm app <<< "$entry"
+  # 【长期默认关闭】禁用服务不生成 unit；清除历史 unit/override 并 stop+disable，避免旧自启残留。
+  if svc_is_disabled "$name"; then
+    echo "  [disabled] $name：跳过 unit 生成，并停止+取消开机自启"
+    systemctl stop "aec-$name" >/dev/null 2>&1 || true
+    systemctl disable "aec-$name" >/dev/null 2>&1 || true
+    rm -f "$UNIT_DIR/aec-$name.service"
+    rm -rf "$UNIT_DIR/aec-$name.service.d"
+    continue
+  fi
   JVM_OPTS="${jvm:-}"
   [ -z "$JVM_OPTS" ] && JVM_OPTS="-Xms192m -Xmx384m -XX:MaxMetaspaceSize=160m"
   unit="$UNIT_DIR/aec-$name.service"
@@ -199,10 +211,17 @@ echo "[systemd] daemon-reload 完成"
 # 【2026-12-05 修复】此前仅 echo 出 enable 命令文本并未真正执行，导致 10 服务
 # 长期 enabled=disabled（开机不自启）。改为实际执行（幂等，仅建 wants/ 软链，不改运行态）。
 echo "[systemd] 启用开机自启:"
+# 【长期默认关闭】按 svc-enabled.conf 动态构造启用列表，排除禁用服务。
+ENABLE_SVCS=""
+for name in gateway admin erp amazon amazon-adv finance data gen quote ai; do
+  svc_is_disabled "$name" && continue
+  ENABLE_SVCS="$ENABLE_SVCS aec-$name"
+done
 # 【P1 运维整改 2026-12-12】enable 失败不再静默告警：开机自启未生效属于部署不完整，
 # 必须让部署流程显式失败，避免"部署报成功但重启后服务不自启"。
-if ! systemctl enable aec-gateway aec-admin aec-erp aec-amazon aec-amazon-adv aec-finance aec-data aec-gen aec-quote aec-ai 2>&1; then
+if ! systemctl enable $ENABLE_SVCS 2>&1; then
   echo "[FATAL] systemctl enable 未全部成功：开机自启未生效，部署不完整" >&2
   exit 1
 fi
-echo "[systemd] 10 服务开机自启已启用"
+echo "[systemd] 开机自启已启用:${ENABLE_SVCS}"
+[ -n "$DISABLED_SVCS" ] && echo "[systemd] 长期禁用（stop+disable，不自启）:${DISABLED_SVCS}"
