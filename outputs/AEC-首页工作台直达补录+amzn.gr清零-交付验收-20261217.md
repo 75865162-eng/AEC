@@ -48,3 +48,30 @@
 - 存量 OPEN 上架日期 issue 209 条，下次定时扫描（scan-scheduled）会按新规则口径刷新到 410 条真实 SKU。
 - 备份表保留用于回滚，不参与前端展示。
 - 锁文件 `/opt/aec/.deploy-release.lock` 为空壳（flock 无进程持有不影响下次部署），未手动删除。
+
+---
+
+## 六、返工：点击「修复」仍弹"暂不支持首页补录"的根因与二次修复（2026-12-17 01:40）
+
+### 现象
+首轮部署后用户反馈：首页问题工作台点「修复」，**仍提示"该类型暂不支持首页补录，请走既有修复入口"**。
+
+### 真正根因（首轮遗漏）
+不是前端跳转逻辑，也不是 021 快照问题，而是**后端 `DqIssueMapper.xml` 的 `upsertIssue` 从未写入 `repair_route` 列**：
+- `DqDetectEngine.buildBase()` 虽 `i.setRepairRoute(r.getRepairRoute())` 设了值；
+- 但 `upsertIssue` 的 INSERT 列清单/VALUES **不含 repair_route**，从首次扫描起所有 issue 的该列**一直是 NULL**；
+- 021 只修了规则表 `t_dq_rule.repair_route`（有值），issue 表这列是另一套、从未写入；
+- 前端 `openRepair()` 取 `row.repairRoute` 为空 → 弹提示卡死。
+- 生产实测：OPEN issue 中 repair_route 为空的达 **2010 条**（覆盖全部规则）。
+
+### 处置（三层）
+1. **数据回填（即时生效）**：按 `rule_code` 从 `t_dq_rule` JOIN 回填 2010 条 issue 的 `repair_route`，OPEN 空路由归零；备份 `_bak_issue_repairroute_20261217`（2010 行，可回滚）。
+2. **后端根治**：`DqIssueMapper.upsertIssue` 的 INSERT/VALUES/`ON DUPLICATE KEY UPDATE` 三处补 `repair_route`——新扫描写入、规则路由变更时存量自动刷新，免维护。
+3. **前端兜底**：`dq/index.vue` 加 `repairRouteFallback`（13 条规则码→在册路由），`repairRoute||fallback` 取值，任何漏写场景都直达补录页，杜绝卡死。
+
+### 交付与验收（二次）
+- commit `1e9a5baf` → push → 部署 `release-1e9a5baf`，`result=success`、`rolled_back=false`。
+- 7 服务 active、web 200、前端新 js `index-QR-IwKRP.js` 上线。
+- 生产 `app-classes/amazon/mapper/dq/DqIssueMapper.xml` 已含 `repair_route = VALUES(repair_route)`（根治上线）。
+- 生产 OPEN 空路由 = **0**，规则表路由（上架日期→localproduct、库存健康→replenish3、标签→localproduct）与前端兜底表一致。
+- 远端同步 0/0（注：部署 SSH 客户端 180s PipeTimeout 属客户端断连，服务器日志明确部署成功，未回滚）。
