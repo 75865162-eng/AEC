@@ -189,7 +189,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
 
     // ===== 人工标签维护（标签选择闭环）=====
 
-    /** 合法标签代码白名单：与 A/B/C/D/F 五维引擎输出严格一致，防臆造 */
+    /** 合法标签代码白名单：与 A/B/C/F 四维引擎输出严格一致，防臆造（季节 D 维已下线） */
     private static final Map<String, java.util.Set<String>> VALID_TAGS = new HashMap<>();
     static {
         VALID_TAGS.put("A", new java.util.HashSet<>(java.util.Arrays.asList(
@@ -199,8 +199,6 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         VALID_TAGS.put("C", new java.util.HashSet<>(java.util.Arrays.asList(
                 "C_NEW_PROTECT", "C_NEW_ACCELERATE", "C_NEW_TEST", "C_DECLINE_REVIEW",
                 "C_CONTROL", "C_DEFEND", "C_CLEAR", "C_BALANCE", "NEEDS_DATA")));
-        VALID_TAGS.put("D", new java.util.HashSet<>(java.util.Arrays.asList(
-                "D_PEAK", "D_NORMAL", "D_LOW", "NEEDS_DATA")));
         VALID_TAGS.put("F", new java.util.HashSet<>(java.util.Arrays.asList(
                 "F_GROWTH", "F_PROFIT", "F_CLEARANCE", "F_HOLD", "NEEDS_DATA")));
     }
@@ -214,7 +212,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         String dim = str(tag.getDimension()).toUpperCase();
         String code = str(tag.getTagCode()).toUpperCase();
         java.util.Set<String> valid = VALID_TAGS.get(dim);
-        if (valid == null) { r.put("ok", false); r.put("reason", "维度仅支持 A/B/C/D/F"); return r; }
+        if (valid == null) { r.put("ok", false); r.put("reason", "维度仅支持 A/B/C/F"); return r; }
         if (!valid.contains(code)) { r.put("ok", false); r.put("reason", "标签代码非法: " + code); return r; }
 
         // 唯一键 uk_sku_market_dim 含 marketplaceid；MySQL 唯一键中 NULL 互不相等，
@@ -350,16 +348,6 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         for (Map<String, Object> p : baseMapper.selectAllProfiles()) {
             profileMap.put(tagKey(str(p.get("sku")), str(p.get("marketplaceid"))), p);
         }
-        // 季节权重索引（D维标签来源）：sku+market -> weights
-        Map<String, ProductSeasonalityWeights> weightMap = new HashMap<>();
-        Map<String, ProductSeasonalityWeights> parentMap = new HashMap<>();
-        for (ProductSeasonalityWeights w : baseMapper.selectAllWeights()) {
-            String k = tagKey(str(w.getSku()), str(w.getMarketplaceid()));
-            weightMap.put(k, w);
-            if (Boolean.TRUE.equals(w.getIsParent())) parentMap.put(str(w.getSku()), w);
-        }
-        int currentMonth = java.time.LocalDate.now().getMonthValue();
-
         Map<String, Integer> statusCount = new LinkedHashMap<>();
         int scanned = 0, written = 0, needsData = 0, overstock = 0;
 
@@ -404,16 +392,6 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
                 String aCode = engine.lifecycleTagCode(openDays, h.getSalesMonth());
                 writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "A",
                         aCode, "SYSTEM", "上架天数:" + openDays + "/月销:" + h.getSalesMonth(), false);
-
-                // ---- D 维季节阶段标签（有配置权重才算，否则 NEEDS_DATA）----
-                ProductSeasonalityWeights sw = weightMap.get(tagKey(sku, str(row.get("marketplaceid"))));
-                if (sw == null) {
-                    ProductSeasonalityWeights parent = parentMap.get(str(row.get("asin")));
-                    sw = parent;
-                }
-                String phase = seasonEngine.phaseOf(sw, currentMonth);
-                writeTag(h.getSellerAccountId(), sku, h.getAsin(), h.getMarketplaceid(), "D",
-                        seasonEngine.seasonTagCode(phase), "SYSTEM", "季节阶段:" + phase, false);
 
                 // ---- C 维经营策略 / F 维经营目标标签（来自主档，缺省 NEEDS_DATA）----
                 Map<String, Object> prof = profileMap.get(tagKey(sku, str(row.get("marketplaceid"))));
@@ -863,7 +841,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             if (str(key).isEmpty()) key = str(t.getSku());
             if (!wanted.contains(key)) continue;
             String dim = str(t.getDimension()).toUpperCase();
-            if (!java.util.Arrays.asList("A","B","C","D","F").contains(dim)) continue;
+            if (!java.util.Arrays.asList("A","B","C","F").contains(dim)) continue;
             Map<String, Object> row = (Map<String, Object>) tags.get(key);
             if (row == null) { row = new LinkedHashMap<>(); tags.put(key, row); }
             Object prev = row.get(dim);

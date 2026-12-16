@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.aec.common.GeneralUtil;
+import com.aec.util.ExcelExportUtil;
 import com.aec.common.mvc.BizException;
 import com.aec.common.mvc.FileUpload;
 import com.aec.common.pojo.entity.Picture;
@@ -37,6 +38,7 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
@@ -1445,7 +1447,6 @@ public Map<String, Object> getRealityPrice(String materialid){
 			case "B_OUT_OF_STOCK": return "马上断货"; case "B_LOW": return "库存不足"; case "B_HEALTHY": return "库存合适"; case "B_OVERSTOCK": return "库存冗余";
 			case "C_NEW_PROTECT": return "新品保护"; case "C_NEW_ACCELERATE": return "新品加速"; case "C_NEW_TEST": return "新品测试"; case "C_DECLINE_REVIEW": return "衰退复盘";
 			case "C_CONTROL": return "控量"; case "C_DEFEND": return "防守"; case "C_CLEAR": return "清仓"; case "C_BALANCE": return "平衡";
-			case "D_PEAK": return "旺季"; case "D_NORMAL": return "平季"; case "D_LOW": return "淡季";
 			case "F_GROWTH": return "增长"; case "F_PROFIT": return "利润"; case "F_CLEARANCE": return "清库存"; case "F_HOLD": return "维持";
 			case "NEEDS_DATA": return "待补数据";
 			default: return code;
@@ -1843,11 +1844,11 @@ public Map<String, Object> getRealityPrice(String materialid){
 								cell24.setCellValue("");
 							}
 						}
-						// 产品专属追加列：五维经营标签(中文,未打标留空) + 12月权重(唯一事实源,未配置留空)
+						// 产品专属追加列：四维经营标签(中文,未打标留空；季节D维已下线) + 12月权重(唯一事实源,未配置留空)
 						if("MaterialBaseInfo".equals(dto.getDowntype()) && tagByIdx!=null && weightByIdx!=null) {
 							String ukey = sku == null ? "" : sku.trim();
 							Map<String, Object> tagRow = (Map<String, Object>) tagByIdx.get(ukey);
-							String[] dims = {"A","B","C","D","F"};
+							String[] dims = {"A","B","C","F"};
 							for (int d = 0; d < dims.length; d++) {
 								Cell c = row.createCell(24 + d);
 								String code = tagRow == null ? null : (tagRow.get(dims[d]) == null ? null : tagRow.get(dims[d]).toString());
@@ -1855,17 +1856,17 @@ public Map<String, Object> getRealityPrice(String materialid){
 							}
 							Map<String, Object> wrow = (Map<String, Object>) weightByIdx.get(ukey);
 							for (int m = 1; m <= 12; m++) {
-								Cell c = row.createCell(29 + (m - 1));
+								Cell c = row.createCell(28 + (m - 1));
 								Object v = wrow == null ? null : wrow.get("w" + m);
 								if (v != null) c.setCellValue(((Number) v).intValue()); // 未配置留空,不补造
 							}
 						}
-						// 已配对ASIN / 已配对标题：追加到模板末尾两列（索引41/42），不改动前面任何列序
+						// 已配对ASIN / 已配对标题：追加到模板末尾两列（索引40/41），不改动前面任何列序
 						if("MaterialBaseInfo".equals(dto.getDowntype())) {
+							Cell c40 = row.createCell(40);
+							c40.setCellValue(item.get("pairedAsin")!=null ? item.get("pairedAsin").toString() : "");
 							Cell c41 = row.createCell(41);
-							c41.setCellValue(item.get("pairedAsin")!=null ? item.get("pairedAsin").toString() : "");
-							Cell c42 = row.createCell(42);
-							c42.setCellValue(item.get("pairedTitle")!=null ? item.get("pairedTitle").toString() : "");
+							c41.setCellValue(item.get("pairedTitle")!=null ? item.get("pairedTitle").toString() : "");
 						}
 				}
 			}
@@ -1999,9 +2000,75 @@ public Map<String, Object> getRealityPrice(String materialid){
 
 				}
 			}
+			// 导出产品：在最左边新增「图片」列，把每个SKU对应的产品图片一起导出（仅导出，不改模板/导入映射）
+			if("MaterialBaseInfo".equals(dto.getDowntype())) {
+				prependImageColumn(workbook, records);
+			}
 		}
 		return workbook;
 		
+	}
+
+	/**
+	 * 导出产品最左侧插入「图片」列：整体右移一列后，把每个 SKU 的产品图片嵌入首列单元格。
+	 * 只改导出结果，不改模板文件与导入列映射；合并单元格先记录再按偏移重建，避免表头错位。
+	 */
+	private void prependImageColumn(Workbook workbook, List<Map<String, Object>> records) {
+		if (workbook == null || records == null || records.isEmpty()) return;
+		Sheet sheet = workbook.getSheet("Sheet1");
+		if (sheet == null) return;
+		try {
+			// 1) 记录并移除已有合并区域（表头两行），右移后按 +1 重建
+			List<CellRangeAddress> merged = new ArrayList<CellRangeAddress>();
+			for (int i = sheet.getNumMergedRegions() - 1; i >= 0; i--) {
+				merged.add(sheet.getMergedRegion(i));
+				sheet.removeMergedRegion(i);
+			}
+			// 2) 整表右移一列（含表头与数据）
+			int lastCol = 0;
+			Row r0 = sheet.getRow(0);
+			if (r0 != null) lastCol = Math.max(lastCol, r0.getLastCellNum() == -1 ? 0 : r0.getLastCellNum());
+			Row r1 = sheet.getRow(1);
+			if (r1 != null) lastCol = Math.max(lastCol, r1.getLastCellNum() == -1 ? 0 : r1.getLastCellNum());
+			for (int i = 2; i < sheet.getLastRowNum() + 1; i++) {
+				Row r = sheet.getRow(i);
+				if (r != null) lastCol = Math.max(lastCol, r.getLastCellNum() == -1 ? 0 : r.getLastCellNum());
+			}
+			if (lastCol > 0) sheet.shiftColumns(0, lastCol - 1, 1);
+			// 3) 重建合并区域（列 +1）
+			for (CellRangeAddress cr : merged) {
+				sheet.addMergedRegion(new CellRangeAddress(
+						cr.getFirstRow(), cr.getLastRow(),
+						cr.getFirstColumn() + 1, cr.getLastColumn() + 1));
+			}
+			// 4) 首列表头
+			Row header = sheet.getRow(0);
+			if (header == null) header = sheet.createRow(0);
+			Cell hc = header.createCell(0);
+			hc.setCellValue("图片");
+			sheet.setColumnWidth(0, 12 * 256);
+			// 5) 每行首列嵌入真实图片（下载失败则留空，不中断整表导出）
+			for (int i = 0; i < records.size(); i++) {
+				Map<String, Object> item = records.get(i);
+				int rowIdx = i + 2; // 数据从第3行开始
+				Row row = sheet.getRow(rowIdx);
+				if (row == null) continue;
+				row.setHeightInPoints(42);
+				Object imgRaw = item == null ? null : item.get("image");
+				if (imgRaw == null || StrUtil.isBlank(imgRaw.toString())) continue;
+				String imgUrl;
+				try {
+					imgUrl = fileUpload.getPictureImage(imgRaw.toString());
+					if (imgUrl == null || !imgUrl.startsWith("http")) continue;
+					ExcelExportUtil.insertImageToCell(workbook, sheet, rowIdx, 0, imgUrl, "xlsx");
+				} catch (Exception e) {
+					System.err.println("[导出图片] 跳过 sku=" + item.get("sku") + " " + e.getMessage());
+				}
+			}
+		} catch (Exception e) {
+			e.printStackTrace();
+			System.err.println("[导出图片] 最左图片列处理失败，导出原始数据: " + e.getMessage());
+		}
 	}
 
 	@Override

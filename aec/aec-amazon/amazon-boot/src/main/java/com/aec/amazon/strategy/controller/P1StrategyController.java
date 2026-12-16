@@ -47,7 +47,7 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.queryTags(sku, dimension, limit));
     }
 
-    @ApiOperation("人工保存经营标签（A/B/C/D/F，落库并锁定防重算覆盖，写变化历史）")
+    @ApiOperation("人工保存经营标签（A/B/C/F，落库并锁定防重算覆盖，写变化历史）")
     @PostMapping("/tag/save")
     public Result<Map<String, Object>> saveTag(@RequestBody ProductStrategyTag tag,
             @RequestParam(required = false) Long operator) {

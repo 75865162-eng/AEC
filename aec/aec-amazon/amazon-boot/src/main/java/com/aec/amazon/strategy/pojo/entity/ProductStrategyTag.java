@@ -27,7 +27,7 @@ public class ProductStrategyTag implements Serializable {
     private String asin;
     private String marketplaceid;
 
-    @ApiModelProperty("维度 A/B/C/D/F")
+    @ApiModelProperty("维度 A/B/C/F（季节 D 维已下线）")
     private String dimension;
     @ApiModelProperty("标签代码")
     private String tagCode;

@@ -209,12 +209,11 @@
 	import inventoryApi from '@/api/erp/inventory/inventoryApi.js';
 	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf} from "./components/strategyTagCols.js";
 	const emitter = inject("emitter");
-	// 经营标签五维分列：A生命周期/B库存健康/C经营策略/D季节/F经营目标
+	// 经营标签四维分列：A生命周期/B库存健康/C经营策略/F经营目标（季节 D 维已下线）
 	const strategyDimCols = [
 		{ k:'A', label:'生命周期', width:100 },
 		{ k:'B', label:'库存健康', width:100 },
 		{ k:'C', label:'经营策略', width:100 },
-		{ k:'D', label:'季节', width:80 },
 		{ k:'F', label:'经营目标', width:100 }
 	];
 	function tagOf(row, dim) {

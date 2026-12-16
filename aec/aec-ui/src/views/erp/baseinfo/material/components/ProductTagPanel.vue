@@ -18,7 +18,6 @@
 					<el-option v-for="o in options[d.k]" :key="o.v" :label="o.l" :value="o.v" />
 				</el-select>
 				<el-tag v-if="isManual(d.k)" type="warning" size="small" effect="plain">人工锁定</el-tag>
-				<span v-if="d.k === 'D' && weightHint" class="ptp-weight" :title="weightHint">{{ weightHint }}</span>
 			</div>
 		</div>
 
@@ -54,7 +53,7 @@
 				<el-upload :auto-upload="false" :show-file-list="false" accept=".xlsx,.xls" :on-change="onImportFile" :limit="1">
 					<el-button type="primary" size="small">2. 选择填写好的 Excel</el-button>
 				</el-upload>
-				<span class="imp-hint">列：sku / asin / marketplaceid / dimension / tagCode / reason；dimension 填 A/B/C/D/F。非法行标红，不影响其它行。</span>
+				<span class="imp-hint">列：sku / asin / marketplaceid / dimension / tagCode / reason；dimension 填 A/B/C/F。非法行标红，不影响其它行。</span>
 			</div>
 			<div v-if="importPreview && importPreview.length" class="imp-preview">
 				<div class="imp-preview-tip">已解析 {{ importPreview.length }} 行，确认后逐行落库并锁定。</div>
@@ -94,7 +93,6 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
 import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
-import p1ForecastApi from '@/api/amazon/profit/p1ForecastApi';
 import { getCountryCode } from '@/utils/index';
 
 const props = defineProps({
@@ -105,13 +103,12 @@ const props = defineProps({
 
 const dims = [
 	{ k: 'A', l: '生命周期' }, { k: 'B', l: '库存健康' }, { k: 'C', l: '经营策略' },
-	{ k: 'D', l: '季节' }, { k: 'F', l: '经营目标' }
+	{ k: 'F', l: '经营目标' }
 ];
 const options = {
 	A: [{l:'新品期',v:'A_NEW'},{l:'成长期',v:'A_GROWTH'},{l:'成熟期',v:'A_MATURE'},{l:'衰退期',v:'A_DECLINE'},{l:'NEEDS_DATA',v:'NEEDS_DATA'}],
 	B: [{l:'马上断货',v:'B_OUT_OF_STOCK'},{l:'库存不足',v:'B_LOW'},{l:'库存合适',v:'B_HEALTHY'},{l:'库存冗余',v:'B_OVERSTOCK'},{l:'NEEDS_DATA',v:'NEEDS_DATA'}],
 	C: [{l:'新品保护',v:'C_NEW_PROTECT'},{l:'新品加速',v:'C_NEW_ACCELERATE'},{l:'新品测试',v:'C_NEW_TEST'},{l:'衰退复盘',v:'C_DECLINE_REVIEW'},{l:'控量',v:'C_CONTROL'},{l:'防守',v:'C_DEFEND'},{l:'清仓',v:'C_CLEAR'},{l:'平衡',v:'C_BALANCE'},{l:'NEEDS_DATA',v:'NEEDS_DATA'}],
-	D: [{l:'旺季',v:'D_PEAK'},{l:'平季',v:'D_NORMAL'},{l:'淡季',v:'D_LOW'},{l:'NEEDS_DATA',v:'NEEDS_DATA'}],
 	F: [{l:'增长',v:'F_GROWTH'},{l:'利润',v:'F_PROFIT'},{l:'清库存',v:'F_CLEARANCE'},{l:'维持',v:'F_HOLD'},{l:'NEEDS_DATA',v:'NEEDS_DATA'}]
 };
 const goalOpts = [
@@ -122,7 +119,6 @@ const sites = ref([]);
 const activeSiteIdx = ref(0);
 const tagMap = reactive({});
 const profiles = ref([]);
-const weightRows = ref([]);
 const currentSite = computed(() => sites.value[activeSiteIdx.value] || null);
 const currentKey = computed(() => ((currentSite.value && currentSite.value.sku) || props.sku) + '|' + ((currentSite.value && currentSite.value.marketplaceid) || props.marketplaceid || ''));
 const rowTag = computed(() => tagMap[currentKey.value] || {});
@@ -136,21 +132,6 @@ function siteLabel(row) {
 
 function isManual(k) { return rowTag.value['src_' + k] === 'MANUAL'; }
 
-const weightHint = computed(() => {
-	const siteSku = (currentSite.value && currentSite.value.sku) || props.sku;
-	const w = weightRows.value.find(x => x.sku === siteSku) || weightRows.value.find(x => x.asin === props.sku);
-	if (!w) return '';
-	const months = [];
-	for (let i = 1; i <= 12; i++) {
-		const val = w['w' + i];
-		if (val != null) months.push({ m: i, v: Number(val) });
-	}
-	if (!months.length) return '';
-	const peak = months.reduce((a, b) => (b.v > a.v ? b : a));
-	const peakMonths = months.filter(x => x.v >= 70).map(x => x.m);
-	return (peakMonths.length ? '旺季 ' + peakMonths.join(',') + '月' : '无>=70旺季月') + ' · 峰值' + peak.m + '月/' + peak.v;
-});
-
 // 本地产品主档 SKU 即 ASIN；商品策略中心/health/标签表用的是子SKU(msku)，通过 asin 关联。
 // 故按 asin 桥接：拉全量后前端过滤 asin===props.sku，打标时用 health 行里的真实子SKU 落库，
 // 这样商品策略中心按 sku 能读到，且归因到该 ASIN（"匹配过去就是该 ASIN 的属性"）。
@@ -159,15 +140,13 @@ function loadData() {
 	Promise.allSettled([
 		p1StrategyApi.queryHealth({ limit: 5000 }),
 		p1StrategyApi.queryTags({ dimension: 'A', limit: 10000 }),
-		p1StrategyApi.queryProfiles({ limit: 5000 }),
-		p1ForecastApi.queryWeights()
+		p1StrategyApi.queryProfiles({ limit: 5000 })
 	]).then(results => {
 		const asin = props.sku;
 		const val = i => (results[i].status === 'fulfilled' ? (results[i].value.data || []) : []);
 		const healthAll = val(0);   // 全部健康行
-		const tagsA = val(1);       // A维标签（用于定位该ASIN的子SKU，B/C/D/F 在选择站点时按需补拉）
+		const tagsA = val(1);       // A维标签（用于定位该ASIN的子SKU，B/C/F 在选择站点时按需补拉）
 		const profilesAll = val(2);
-		weightRows.value = val(3);
 
 		// 该 ASIN 的站点行（每行含真实子SKU/站点）
 		let sitesRows = healthAll.filter(h => h.asin === asin);
@@ -277,17 +256,16 @@ const importing = ref(false);
 const failRows = computed(() => (importResult.value?.details || []).filter(d => !d.ok));
 const tplColumns = [
 	{ key: 'sku', label: 'SKU' }, { key: 'asin', label: 'ASIN' }, { key: 'marketplaceid', label: '站点ID' },
-	{ key: 'dimension', label: '维度(A/B/C/D/F)' }, { key: 'tagCode', label: '标签代码' }, { key: 'reason', label: '备注' }
+	{ key: 'dimension', label: '维度(A/B/C/F)' }, { key: 'tagCode', label: '标签代码' }, { key: 'reason', label: '备注' }
 ];
 const tplExamples = [
 	{ sku: 'SKU示例1', asin: 'B0XXXXXXX', marketplaceid: 'ATVPDKIKX0DER', dimension: 'A', tagCode: 'A_MATURE', reason: '示例：成熟期' },
-	{ sku: 'SKU示例2', asin: 'B0YYYYYYY', marketplaceid: 'ATVPDKIKX0DER', dimension: 'D', tagCode: 'D_PEAK', reason: '示例：旺季' }
+	{ sku: 'SKU示例2', asin: 'B0YYYYYYY', marketplaceid: 'ATVPDKIKX0DER', dimension: 'F', tagCode: 'F_GROWTH', reason: '示例：增长' }
 ];
 const tplValid = {
 	A: 'A_NEW / A_GROWTH / A_MATURE / A_DECLINE / NEEDS_DATA',
 	B: 'B_OUT_OF_STOCK / B_LOW / B_HEALTHY / B_OVERSTOCK / NEEDS_DATA',
 	C: 'C_NEW_PROTECT / C_NEW_ACCELERATE / C_NEW_TEST / C_DECLINE_REVIEW / C_CONTROL / C_DEFEND / C_CLEAR / C_BALANCE / NEEDS_DATA',
-	D: 'D_PEAK / D_NORMAL / D_LOW / NEEDS_DATA',
 	F: 'F_GROWTH / F_PROFIT / F_CLEARANCE / F_HOLD / NEEDS_DATA'
 };
 function openImport() {
@@ -302,12 +280,12 @@ function downloadTemplate() {
 	const guide = [
 		['商品经营标签导入模板'], [''], ['填写说明'],
 		['1. sku 必填；asin / marketplaceid / reason 可选。'],
-		['2. dimension 只能填 A / B / C / D / F 单个字母（大小写均可）。'],
+		['2. dimension 只能填 A / B / C / F 单个字母（大小写均可）。'],
 		['3. tagCode 必须与 dimension 对应；非法行会导入失败但不影响其它行。'],
 		['4. 每次最多 5000 行；导入后标签 locked=1，系统重算不会覆盖。'],
 		['5. 本操作只写本系统标签表，不写亚马逊、不下单。'], [''], ['维度', '合法标签代码']
 	];
-	for (const k of ['A', 'B', 'C', 'D', 'F']) guide.push([k, tplValid[k]]);
+	for (const k of ['A', 'B', 'C', 'F']) guide.push([k, tplValid[k]]);
 	const ws2 = XLSX.utils.aoa_to_sheet(guide);
 	ws2['!cols'] = [{ wch: 14 }, { wch: 100 }];
 	const wb = XLSX.utils.book_new();
@@ -336,7 +314,7 @@ function onImportFile(file) {
 					sku,
 					asin: strVal(r['ASIN'] ?? r['asin']),
 					marketplaceid: strVal(r['站点ID'] ?? r['marketplaceid']),
-					dimension: strVal(r['维度(A/B/C/D/F)'] ?? r['dimension']),
+					dimension: strVal(r['维度(A/B/C/F)'] ?? r['维度(A/B/C/D/F)'] ?? r['dimension']),
 					tagCode: strVal(r['标签代码'] || r['tagCode']),
 					reason: strVal(r['备注'] || r['reason'])
 				};

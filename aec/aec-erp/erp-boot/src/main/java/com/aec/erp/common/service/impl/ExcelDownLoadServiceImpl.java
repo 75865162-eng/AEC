@@ -362,10 +362,10 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 			info.getCell(23).setCellType(CellType.STRING);
 			is_ass_price =info.getCell(23)!=null? "是".equals(info.getCell(23).getStringCellValue()):false;
 		}
-		// 追加列：五维经营标签(中文) + 12月权重（仅 product 类型参与写回，空值跳过不覆盖）
-		String[] tagLabels = new String[5];
-		String[] dims = {"A","B","C","D","F"};
-		for (int d = 0; d < 5; d++) {
+		// 追加列：四维经营标签(中文，季节D维已下线) + 12月权重（仅 product 类型参与写回，空值跳过不覆盖）
+		String[] tagLabels = new String[4];
+		String[] dims = {"A","B","C","F"};
+		for (int d = 0; d < 4; d++) {
 			if (info.getCell(24 + d) != null) {
 				info.getCell(24 + d).setCellType(CellType.STRING);
 				String v = info.getCell(24 + d).getStringCellValue();
@@ -374,25 +374,25 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 		}
 		Integer[] weights = new Integer[12];
 		for (int m = 0; m < 12; m++) {
-			if (info.getCell(29 + m) != null) {
-				info.getCell(29 + m).setCellType(CellType.STRING);
-				String v = info.getCell(29 + m).getStringCellValue();
+			if (info.getCell(28 + m) != null) {
+				info.getCell(28 + m).setCellType(CellType.STRING);
+				String v = info.getCell(28 + m).getStringCellValue();
 				if (StrUtil.isNotBlank(v)) {
 					try { weights[m] = Integer.parseInt(v.trim()); } catch (NumberFormatException ignore) { /* 非法值跳过 */ }
 				}
 			}
 		}
-		// 追加列：已配对ASIN(索引41) / 已配对标题(索引42)。导入允许覆盖，空值不改动原值。
+		// 追加列：已配对ASIN(索引40) / 已配对标题(索引41)。导入允许覆盖，空值不改动原值。
 		String pairedAsin = null;
-		if (info.getCell(41) != null) {
-			info.getCell(41).setCellType(CellType.STRING);
-			String v = info.getCell(41).getStringCellValue();
+		if (info.getCell(40) != null) {
+			info.getCell(40).setCellType(CellType.STRING);
+			String v = info.getCell(40).getStringCellValue();
 			pairedAsin = StrUtil.isBlank(v) ? null : v.trim();
 		}
 		String pairedTitle = null;
-		if (info.getCell(42) != null) {
-			info.getCell(42).setCellType(CellType.STRING);
-			String v = info.getCell(42).getStringCellValue();
+		if (info.getCell(41) != null) {
+			info.getCell(41).setCellType(CellType.STRING);
+			String v = info.getCell(41).getStringCellValue();
 			pairedTitle = StrUtil.isBlank(v) ? null : v.trim();
 		}
 		if (StrUtil.isEmpty(sku)) {
@@ -583,7 +583,6 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 			case "马上断货": return "B_OUT_OF_STOCK"; case "库存不足": return "B_LOW"; case "库存合适": return "B_HEALTHY"; case "库存冗余": return "B_OVERSTOCK";
 			case "新品保护": return "C_NEW_PROTECT"; case "新品加速": return "C_NEW_ACCELERATE"; case "新品测试": return "C_NEW_TEST"; case "衰退复盘": return "C_DECLINE_REVIEW";
 			case "控量": return "C_CONTROL"; case "防守": return "C_DEFEND"; case "清仓": return "C_CLEAR"; case "平衡": return "C_BALANCE";
-			case "旺季": return "D_PEAK"; case "平季": return "D_NORMAL"; case "淡季": return "D_LOW";
 			case "增长": return "F_GROWTH"; case "利润": return "F_PROFIT"; case "清库存": return "F_CLEARANCE"; case "维持": return "F_HOLD";
 			case "待补数据": return "NEEDS_DATA";
 			default: return null; // 非法标签不写回，保持数据真实性
