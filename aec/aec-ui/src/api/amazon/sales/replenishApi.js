@@ -70,6 +70,10 @@ function loadConfig() {
 function saveSeasonConfig(data) {
     return request.post(BASE + "/config/season", data);
 }
+/** P2：保存历史同期销量叠加层配置(开关/影响权重/窗口/季节来源) */
+function saveHistoryConfig(data) {
+    return request.post(BASE + "/config/history", data);
+}
 /** 加载日销量公式(复用现有产品优化接口) */
 function loadSalesFormula() {
     return request.get("/amazon/api/v1/report/product/productInOpt/loadformula");
@@ -83,5 +87,5 @@ export default {
     list, summary, detail, calculate,
     rules, saveRule, deleteRule, ruleVersions,
     planAdd, planAdjust, linkPurchase, cancelPlan, planList, planDetail, logs,
-    loadConfig, saveSeasonConfig, loadSalesFormula, saveSalesFormula,
+    loadConfig, saveSeasonConfig, saveHistoryConfig, loadSalesFormula, saveSalesFormula,
 };

@@ -127,7 +127,32 @@
     </select>
 
     <select id="selectSeasonConfig" resultType="java.util.HashMap">
-        SELECT season_enabled, season_intensity FROM t_replenish_config WHERE shopid = #{shopid,jdbcType=CHAR}
+        SELECT season_enabled, season_intensity,
+               season_source, history_weight_enabled, hist_influence_weight, hist_window_months
+        FROM t_replenish_config WHERE shopid = #{shopid,jdbcType=CHAR}
+    </select>
+
+    <!-- P1：统一季节来源——取店铺全部 W1~W12 权重，按 asin 关联补货结果 -->
+    <select id="selectSeasonWeights" resultType="java.util.HashMap">
+        SELECT sku, `asin`, marketplaceid, is_parent,
+               w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12
+        FROM product_seasonality_weights
+        WHERE `asin` IS NOT NULL AND `asin` != ''
+        ORDER BY is_parent DESC, id ASC
+    </select>
+
+    <!--
+      P2：去年同期月销（只用销量，不碰库存/在途）。
+      店铺边界：通过 t_amazon_auth.amazonAuthId 关联 shop_id，防跨店串数据。
+      purchase_date 为月首日期；quantity 为月销量。
+    -->
+    <select id="selectLastYearMonthlySales" resultType="java.util.HashMap">
+        SELECT h.sku, h.`asin`, h.marketplaceid, h.purchase_date, h.quantity
+        FROM t_orders_summary_month h
+        JOIN t_amazon_auth a ON a.id = h.amazonAuthId
+        WHERE a.shop_id = #{shopid,jdbcType=CHAR}
+          AND h.purchase_date &gt;= #{startMonth,jdbcType=DATE}
+          AND h.purchase_date &lt;= #{endMonth,jdbcType=DATE}
     </select>
 
 </mapper>

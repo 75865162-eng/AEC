@@ -91,6 +91,35 @@
 				<el-alert :closable="false" type="info" style="margin-top:10px"
 					title="计算规则" description="档位比 = 到货月档位 ÷ 当前月档位；到货月预估月销量 = 近30天销量 × 档位比；影响因子 = 1 + (档位比 − 1) × 强度；最终用「加权日均 × 影响因子」计算建议补货量。档位数据未补齐(默认全10)时档位比为1，不影响补货。" />
 			</el-tab-pane>
+
+			<!-- Tab4：P2 历史同期销量叠加层 -->
+			<el-tab-pane label="历史权重" name="history">
+				<div class="tip">用去年同期真实销量，作为乘在"当前已算结果"上的额外一层，捕捉 W1~W12 表达不了的非季节波动（如 7 月促销暴涨）。历史数据缺失/不完整时自动回退 1.00，不影响原补货量。</div>
+				<div class="season-row">
+					<span class="season-label">启用历史权重</span>
+					<el-switch v-model="histEnabled" />
+					<span class="season-hint">关闭时历史系数恒为 1.00</span>
+				</div>
+				<div class="season-row">
+					<span class="season-label">影响权重 α</span>
+					<el-slider v-model="histAlphaPct" :min="0" :max="50" :step="1" style="width:260px" :disabled="!histEnabled" />
+					<span class="season-val">{{ histAlphaPct }}%</span>
+				</div>
+				<div class="season-row">
+					<span class="season-label">参考窗口(月)</span>
+					<el-input-number v-model="histWindow" :min="1" :max="6" :disabled="!histEnabled" size="small" />
+					<span class="season-hint">当前月+后续N-1月，默认3</span>
+				</div>
+				<div class="season-row">
+					<span class="season-label">季节来源</span>
+					<el-select v-model="seasonSource" size="small" style="width:180px">
+						<el-option label="W1~W12 权重表(推荐)" value="W12" />
+						<el-option label="工作簿档位(旧)" value="WORKBOOK" />
+					</el-select>
+				</div>
+				<el-alert :closable="false" type="info" style="margin-top:10px"
+					title="计算公式" description="历史系数 = clamp(1 + (历史季节指数 − 系统季节指数) × α, 0.70, 1.30)。历史季节指数 = 去年目标窗口日均销量 ÷ 去年全年日均销量；系统季节指数按 §4.3 日历天数加权（W1~W12）。最终预测 = 当前已算结果 × 历史系数。" />
+			</el-tab-pane>
 		</el-tabs>
 
 		<div class="dialog-footer">
@@ -114,6 +143,11 @@
 	// 淡旺季影响因子（全局开关+强度，强度前端用0-100百分比，后端存0-1）
 	const seasonEnabled = ref(false);
 	const seasonIntensityPct = ref(0);
+	// P2 历史同期销量叠加层（α前端用0-50百分比，后端存0-0.5）
+	const histEnabled = ref(false);
+	const histAlphaPct = ref(20);
+	const histWindow = ref(3);
+	const seasonSource = ref('W12');
 
 	function scopeName(s) { return { 0: '全局默认', 1: '店铺站点', 2: '物流渠道', 3: '产品' }[Number(s)] || s; }
 	function routeName(t) { return t === 2 ? '海外仓中转' : (t === 1 ? '国内直发FBA' : '不限'); }
@@ -129,6 +163,13 @@
 			seasonEnabled.value = en === true || en === 1 || String(en) === 'true';
 			const iv = Number(cfg.season_intensity || 0);
 			seasonIntensityPct.value = Math.round((iv <= 1 ? iv * 100 : iv) / 5) * 5;
+			// P2 历史叠加层配置
+			const hen = cfg.history_weight_enabled;
+			histEnabled.value = hen === true || hen === 1 || String(hen) === 'true';
+			const av = Number(cfg.hist_influence_weight || 0.20);
+			histAlphaPct.value = Math.round((av <= 0.5 ? av * 100 : av));
+			histWindow.value = Number(cfg.hist_window_months || 3);
+			seasonSource.value = cfg.season_source || 'W12';
 		});
 	}
 	function addRule() {
@@ -165,6 +206,15 @@
 				intensity: Number((seasonIntensityPct.value / 100).toFixed(2)),
 			}).then(() => {
 				ElMessage.success('淡旺季影响因子已保存，正在按新配置重新计算…'); emit('recalc'); emit('saved');
+			});
+		} else if (activeTab.value === 'history') {
+			replenishApi.saveHistoryConfig({
+				enabled: histEnabled.value,
+				alpha: Number((histAlphaPct.value / 100).toFixed(2)),
+				windowMonths: histWindow.value,
+				seasonSource: seasonSource.value,
+			}).then(() => {
+				ElMessage.success('历史权重配置已保存，正在按新配置重新计算…'); emit('recalc'); emit('saved');
 			});
 		} else {
 			emit('saved');

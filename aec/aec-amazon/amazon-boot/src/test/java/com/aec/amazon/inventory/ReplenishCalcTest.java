@@ -18,6 +18,7 @@ import com.aec.amazon.inventory.mapper.ReplenishResultMapper;
 import com.aec.amazon.inventory.pojo.vo.ReplenishCalcSourceVo;
 import com.aec.amazon.inventory.pojo.vo.ReplenishResultVo;
 import com.aec.amazon.inventory.service.impl.ReplenishCalcServiceImpl;
+import com.aec.amazon.strategy.engine.HistorySeasonEngine;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,7 +40,7 @@ class ReplenishCalcTest {
         calcMapper = Mockito.mock(ReplenishCalcMapper.class);
         resultMapper = Mockito.mock(ReplenishResultMapper.class);
         formulaService = Mockito.mock(IDaysalesFormulaService.class);
-        service = new ReplenishCalcServiceImpl(calcMapper, resultMapper, formulaService);
+        service = new ReplenishCalcServiceImpl(calcMapper, resultMapper, formulaService, new HistorySeasonEngine());
     }
 
     /** 默认规则（无产品/渠道覆盖），模拟 selectRules 返回 */

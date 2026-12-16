@@ -36,4 +36,11 @@ public interface ReplenishRuleMapper {
     int saveSeasonConfig(@Param("shopid") String shopid,
                          @Param("enabled") Boolean enabled,
                          @Param("intensity") java.math.BigDecimal intensity);
+
+    /** P2：保存/更新历史同期销量叠加层配置（开关/权重α/窗口月数/季节来源）。 */
+    int saveHistoryConfig(@Param("shopid") String shopid,
+                          @Param("enabled") Boolean enabled,
+                          @Param("alpha") java.math.BigDecimal alpha,
+                          @Param("windowMonths") Integer windowMonths,
+                          @Param("seasonSource") String seasonSource);
 }

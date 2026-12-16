@@ -38,6 +38,27 @@
 					title="档位比 = 到货月档位 ÷ 当前月档位；预估月销量 = 基准月销量 × 档位比；影响因子 = 1 + (档位比 − 1) × 强度；建议补货量按「加权日均 × 影响因子」计算。" />
 			</template>
 
+			<!-- P2 历史同期叠加层：乘在已算结果上的额外一层，捕捉促销等非季节波动 -->
+			<el-divider content-position="left">历史同期销量叠加层</el-divider>
+			<el-descriptions :column="3" border size="small">
+				<el-descriptions-item label="历史叠加系数"><b class="hl">{{ data.histCoef == null ? '-' : data.histCoef }}</b></el-descriptions-item>
+				<el-descriptions-item label="历史季节指数">{{ data.histIndex == null ? '-' : data.histIndex }}</el-descriptions-item>
+				<el-descriptions-item label="系统季节指数">{{ data.sysIndex == null ? '-' : data.sysIndex }}</el-descriptions-item>
+				<el-descriptions-item label="数据质量状态">
+					<el-tag :type="histStatusType(data.historyDataStatus)" size="small">{{ histStatusLabel(data.historyDataStatus) }}</el-tag>
+				</el-descriptions-item>
+				<el-descriptions-item label="影响权重α">{{ histDetail.alpha == null ? '-' : histDetail.alpha }}</el-descriptions-item>
+				<el-descriptions-item label="计算版本">{{ data.calcVersion || '-' }}</el-descriptions-item>
+			</el-descriptions>
+			<template v-if="histDetail.monthlyQty && Object.keys(histDetail.monthlyQty).length">
+				<el-table :data="histMonthRows" border size="small" style="margin-top:8px">
+					<el-table-column prop="month" label="参考月份" />
+					<el-table-column prop="qty" label="去年销量" align="right" />
+				</el-table>
+			</template>
+			<el-alert :closable="false" :type="data.histCoef && Number(data.histCoef) != 1 ? 'warning' : 'info'" style="margin-top:8px"
+				:title="histExplain" />
+
 			<el-divider content-position="left">各仓库存分布(口径分离，不重复相加)</el-divider>
 			<el-table :data="stockRows" border size="small">
 				<el-table-column prop="wh" label="仓库/阶段" />
@@ -85,6 +106,35 @@
 	const data = ref(null);
 
 	function fmt(v) { if (!v) return '-'; try { return dateFormat(v); } catch (e) { return String(v).slice(0, 10); } }
+
+	// P2 历史叠加层溯源 JSON
+	const histDetail = computed(() => {
+		if (!data.value || !data.value.historyDetail) return {};
+		try { return JSON.parse(data.value.historyDetail); } catch (e) { return {}; }
+	});
+	const histMonthRows = computed(() => {
+		const m = histDetail.value.monthlyQty || {};
+		return Object.keys(m).sort().map(k => ({ month: k + '月', qty: m[k] }));
+	});
+	const HIST_STATUS = {
+		VALID: ['success', '有效'],
+		PARTIAL_HISTORY: ['warning', '历史不完整'],
+		ZERO_HISTORY_UNVERIFIED: ['warning', '窗口销量为0(疑似断货)'],
+		NO_HISTORY_SALES: ['info', '去年无销量'],
+		SKU_NOT_COMPARABLE: ['warning', 'SKU不可比'],
+		CROSS_SHOP_MISMATCH: ['warning', '跨店铺'],
+		MARKETPLACE_MISMATCH: ['warning', '站点不一致'],
+		STOCKOUT_STATUS_UNKNOWN: ['info', '断货状态未知'],
+		NO_HISTORY: ['info', '无历史数据(系数1.00)'],
+	};
+	function histStatusType(s) { return (HIST_STATUS[s] || ['info', s || '-'])[0]; }
+	function histStatusLabel(s) { return (HIST_STATUS[s] || ['info', s || '-'])[1]; }
+	const histExplain = computed(() => {
+		const c = data.value && data.value.histCoef;
+		if (c == null || Number(c) === 1) return '历史系数 = 1.00，本次未对补货量施加额外影响（无可靠历史数据时自动回退）。';
+		const pct = ((Number(c) - 1) * 100).toFixed(1);
+		return `历史系数 = ${c}，对当前已算结果${Number(c) > 1 ? '上修' : '下修'} ${Math.abs(pct)}%；只捕捉 W1~W12 未表达的非季节波动（如促销），不重复计算季节。`;
+	});
 
 	const salesRows = computed(() => data.value ? [
 		{ period: '近7天(订单)', qty: data.value.salesSeven },

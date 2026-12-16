@@ -134,7 +134,14 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
                 scenarioCount.merge(scenario, 1, Integer::sum);
 
                 // 2) 逐日模拟（用场景 forecast30 作为日均基准）
+                // P2：叠加历史同期系数（复用生产主引擎写入结果表的 hist_coef，口径一致、不重复计算）
                 BigDecimal daily = s.getForecast30();
+                double histCoef = toDouble(r.get("histCoef"));
+                if (histCoef > 0 && Math.abs(histCoef - 1.0) > 1e-9 && daily != null) {
+                    daily = daily.multiply(BigDecimal.valueOf(histCoef)).setScale(4, java.math.RoundingMode.HALF_UP);
+                    String prev = s.getReason();
+                    s.setReason((prev == null ? "" : prev + " / ") + "历史同期叠加系数×" + histCoef);
+                }
                 InventorySimulationEngine.SimResult sim = simEngine.simulate(
                         fba, daily, arrivalByDay, simDays, targetM);
                 s.setFirstStockoutDay(sim.firstStockoutDay);
@@ -251,6 +258,11 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
     private BigDecimal toDec(Object o) {
         if (o == null) return null;
         try { return new BigDecimal(o.toString()); } catch (Exception e) { return null; }
+    }
+    private double toDouble(Object o) {
+        if (o == null) return 1.0;
+        try { return ((Number) o).doubleValue(); }
+        catch (Exception e) { try { return Double.parseDouble(o.toString()); } catch (Exception ignore) { return 1.0; } }
     }
     private java.sql.Date toDate(Object o) {
         if (o instanceof java.sql.Date) return (java.sql.Date) o;

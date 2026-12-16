@@ -33,7 +33,7 @@
               <el-select v-model="c.excludeRecentDays" size="small" style="width:90px" :disabled="!c.excludeEnabled">
                 <el-option v-for="n in 11" :key="n" :label="'近' + n + '天'" :value="n" />
               </el-select>
-              <el-select v-model="c.metric" size="small" style="width:120px">
+              <el-select v-model="c.metric" size="small" style="width:120px" @change="v => onMetricChange(c, v)">
                 <el-option v-for="o in dict.METRICS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
               <el-select v-model="c.agg" size="small" style="width:90px">
@@ -51,12 +51,15 @@
                 </el-select>
               </template>
               <template v-else-if="c.op === 'BETWEEN'">
-                <el-input-number v-model="c.value" size="small" :controls="false" style="width:80px" placeholder="下限" />
+                <el-input-number v-model="c.value" size="small" :controls="false" :precision="4" style="width:92px" :placeholder="ph(c.metric)"
+                  :formatter="v => fmt(c.metric, v)" :parser="v => parse(c.metric, v)" />
                 <span>~</span>
-                <el-input-number v-model="c.value2" size="small" :controls="false" style="width:80px" placeholder="上限" />
+                <el-input-number v-model="c.value2" size="small" :controls="false" :precision="4" style="width:92px" :placeholder="ph(c.metric)"
+                  :formatter="v => fmt(c.metric, v)" :parser="v => parse(c.metric, v)" />
               </template>
               <template v-else>
-                <el-input-number v-model="c.value" size="small" :controls="false" style="width:100px" placeholder="请输入" />
+                <el-input-number v-model="c.value" size="small" :controls="false" :precision="4" style="width:110px" :placeholder="ph(c.metric)"
+                  :formatter="v => fmt(c.metric, v)" :parser="v => parse(c.metric, v)" />
               </template>
               <el-button link size="small" type="danger" title="删除条件" :disabled="g.conditions.length <= 1" @click="removeCondition(gi, ci)"><el-icon><Remove /></el-icon></el-button>
             </div>
@@ -79,11 +82,24 @@
 <script setup>
 import { CopyDocument, Delete, Remove } from '@element-plus/icons-vue'
 import * as dict from './conditionDict.js'
-import { defaultCondition, defaultGroup, summarizeDSL } from './conditionDict.js'
+import { defaultCondition, defaultGroup, summarizeDSL, formatMetricValue, parseMetricValue, isPercentMetric } from './conditionDict.js'
 
 const props = defineProps({ modelValue: { type: Object, required: true } })
 const emit = defineEmits(['update:modelValue'])
 const dsl = props.modelValue
+
+// el-input-number 的显示/解析：百分比指标显示成 "30%"，编辑值仍以小数(0.3)存在 DSL 中。
+// formatter 在渲染/失焦时把小数 ×100 加 %；parser 在输入时把 "30%" ÷100 还原成小数。
+function fmt(metric, v) { return formatMetricValue(metric, v); }
+function parse(metric, v) { return parseMetricValue(metric, v); }
+function ph(metric) { return isPercentMetric(metric) ? '填30表示30%' : '请输入'; }
+// 切换指标后旧阈值语义失效（点击数 5 → ACOS 5% 含义完全不同），百分比指标重置为 0，其它重置为 0。
+function onMetricChange(c, v) {
+  c.value = 0;
+  c.value2 = null;
+  c.dynamicMetric = null;
+  touch();
+}
 
 // 原地修改响应式 props（父级 v-model 绑定的是 reactive 深层对象），emit 同引用仅作通知，
 // 避免用新对象替换导致组件内缓存的 dsl 引用失效。
