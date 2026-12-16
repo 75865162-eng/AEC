@@ -49,7 +49,12 @@ services:
     environment:
       MODE: standalone
       JVM_OPT: "-Xms256m -Xmx256m -XX:+UseSerialGC -XX:MaxMetaspaceSize=160m"
-      NACOS_AUTH_ENABLE: "false"
+      # 【2026-12-16 安全加固】Nacos 鉴权开启（S1）。生产配置不再对未认证请求可读。
+      # token/identity 由 /opt/aec/config/nacos-server.env(600) 注入，密钥不入库。
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:-}
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:-aec-srv-identity}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:-}
     ports:
       - "8848:8848"    # Nacos 2.x 客户端按 8848+1000 推导 gRPC 端口，宿主端口须保持 8848
       - "9848:9848"

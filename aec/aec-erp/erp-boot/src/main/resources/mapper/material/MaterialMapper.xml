@@ -529,7 +529,7 @@
 			select opt.msku, max(inf.asin) asin, max(inf.name) title
 			from db_amazon.t_product_in_opt opt
 			join db_amazon.t_product_info inf on inf.id = opt.pid
-			where opt.msku is not null and opt.msku <> '' and IFNULL(opt.disable,FALSE)=FALSE
+			where opt.msku is not null and opt.msku &lt;&gt; '' and IFNULL(opt.disable,FALSE)=FALSE
 			group by opt.msku
 		) pai on pai.msku = m.sku
 		<if test="param.mainid != null">
