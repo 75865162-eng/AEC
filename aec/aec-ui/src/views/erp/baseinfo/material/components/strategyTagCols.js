@@ -1,12 +1,12 @@
 // 经营标签列表展示工具：一次性分维度拉取经营标签，按 ASIN(回退 sku) 建索引，
-// 供本地产品列表按行展示 A/B/C/D/F 五维经营打标结果。
+// 供本地产品列表按行展示 A/B/C/F 四维经营打标结果（季节 D 维已下线，季节性由淡旺季月份权重表表达）。
 // 设计要点：
 //  - 商品策略中心标签表按 子SKU(sku) + 站点 存储，本地产品主档 SKU 即 ASIN，通过 asin 字段桥接；
-//  - 一次并行拉 5 个维度（单维度数据量小，避免一次性拉全量 tags 2.7MB 解析失败）；
+//  - 一次并行拉 4 个维度（单维度数据量小，避免一次性拉全量 tags 2.7MB 解析失败）；
 //  - 模块级缓存：索引只加载一次，翻页/搜索复用；打标后调用 refreshStrategyTagIndex() 失效重建。
 import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 
-const DIMS = ['A', 'B', 'C', 'D', 'F'];
+const DIMS = ['A', 'B', 'C', 'F'];
 
 // tagCode -> 中文，与 ProductTagPanel 的 options 保持一致（单一事实源在后端 tagCode，这里仅做展示映射）
 const LABELS = {
@@ -14,7 +14,6 @@ const LABELS = {
 	B_OUT_OF_STOCK: '马上断货', B_LOW: '库存不足', B_HEALTHY: '库存合适', B_OVERSTOCK: '库存冗余',
 	C_NEW_PROTECT: '新品保护', C_NEW_ACCELERATE: '新品加速', C_NEW_TEST: '新品测试',
 	C_DECLINE_REVIEW: '衰退复盘', C_CONTROL: '控量', C_DEFEND: '防守', C_CLEAR: '清仓', C_BALANCE: '平衡',
-	D_PEAK: '旺季', D_NORMAL: '平季', D_LOW: '淡季',
 	F_GROWTH: '增长', F_PROFIT: '利润', F_CLEARANCE: '清库存', F_HOLD: '维持',
 	NEEDS_DATA: '待补数据'
 };
@@ -27,7 +26,7 @@ function labelOf(code) {
 	return LABELS[code] || code;
 }
 
-// 构建索引：一次并行拉 5 维，按 asin 优先、sku 回退建键。
+// 构建索引：一次并行拉 4 维，按 asin 优先、sku 回退建键。
 // 注意 request 拦截器按 config.url 去重会 cancel 同 URL 的并行请求，故每维带 ignoreRepeat 放行
 // （后端忽略该未知参数，无害；与 productImages 的写法一致）。
 async function buildIndex() {
@@ -76,13 +75,13 @@ export function refreshStrategyTagIndex() {
 	return getStrategyTagIndex(true);
 }
 
-// 取某个本地产品 SKU(即ASIN) 的五维标签结构化数组：
+// 取某个本地产品 SKU(即ASIN) 的四维标签结构化数组：
 // [{dim:'A',label:'生命周期',text:'成熟期',code:'A_MATURE',source:'MANUAL'}, ...]（仅返回有标签的维度）
 export function tagListOf(sku, index) {
 	if (!sku || !index) return [];
 	const row = index[sku] || index[String(sku).toUpperCase()] || null;
 	if (!row) return [];
-	const dimNames = { A: '生命周期', B: '库存健康', C: '经营策略', D: '季节', F: '经营目标' };
+	const dimNames = { A: '生命周期', B: '库存健康', C: '经营策略', F: '经营目标' };
 	const out = [];
 	DIMS.forEach(d => {
 		const code = row.__codes[d];

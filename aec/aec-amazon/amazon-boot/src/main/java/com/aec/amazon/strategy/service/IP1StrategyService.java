@@ -20,7 +20,7 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
 
     /**
      * 人工保存经营标签（最高优先级，落库并 locked=1 防重算覆盖，写变化历史）。
-     * 校验维度 A/B/C/D/F 与标签代码合法性，非法输入拒绝，不臆造。
+     * 校验维度 A/B/C/F 与标签代码合法性，非法输入拒绝，不臆造。
      */
     Map<String, Object> saveManualTag(ProductStrategyTag tag, Long operator);
 
@@ -38,7 +38,7 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
     Map<String, Object> saveProfile(Map<String, Object> profile);
 
     /**
-     * 从补货结果重算库存健康 + 标签（A/B/C/D/F 维）。
+     * 从补货结果重算库存健康 + 标签（A/B/C/F 维；季节 D 维已下线）。
      * @param dryRun true 只算不写
      */
     Map<String, Object> recalculate(boolean dryRun);

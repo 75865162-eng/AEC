@@ -109,16 +109,5 @@ public class SeasonalityWeightEngine {
         return BigDecimal.valueOf(cur).divide(avg, 4, RoundingMode.HALF_UP);
     }
 
-    /** D维季节阶段标签代码 */
-    public String seasonTagCode(String phase) {
-        if (phase == null) return "NEEDS_DATA";
-        switch (phase) {
-            case PHASE_PEAK: return "D_PEAK";
-            case PHASE_LOW: return "D_LOW";
-            case PHASE_NORMAL: return "D_NORMAL";
-            default: return "NEEDS_DATA";
-        }
-    }
-
     private Integer firstNonNull(Integer a, Integer b) { return a != null ? a : b; }
 }
