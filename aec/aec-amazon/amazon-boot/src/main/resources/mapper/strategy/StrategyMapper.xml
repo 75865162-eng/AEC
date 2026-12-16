@@ -147,7 +147,15 @@
 	</select>
 	<select id="selectWeight" resultType="com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights">
 		SELECT * FROM product_seasonality_weights
-		WHERE sku = #{sku} AND (marketplaceid = #{marketplaceid} OR (marketplaceid IS NULL AND #{marketplaceid} IS NULL))
+		WHERE sku = #{sku}
+		<choose>
+			<when test="marketplaceid != null and marketplaceid != ''">
+				AND (marketplaceid = #{marketplaceid} OR (marketplaceid IS NULL AND #{marketplaceid} IS NULL))
+			</when>
+			<otherwise>
+				<!-- 前端只传 sku（本地产品主档无站点维度）：取该 sku 任意一条权重，避免全100假数据 -->
+			</otherwise>
+		</choose>
 		LIMIT 1
 	</select>
 	<insert id="upsertWeight" parameterType="com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights">
