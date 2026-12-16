@@ -38,10 +38,15 @@ public class DqRepairServiceImpl implements DqRepairService {
     /** 字段白名单：规则码 -> 允许补录的真实字段（防止前端塞任意列）。 */
     private static final Map<String, Set<String>> FIELD_WHITELIST = Map.of(
             "SEASON_WEIGHT_RANGE", Set.of("w1","w2","w3","w4","w5","w6","w7","w8","w9","w10","w11","w12","asin"),
+            "SEASON_WEIGHT_MISSING", Set.of("w1","w2","w3","w4","w5","w6","w7","w8","w9","w10","w11","w12","asin"),
             "PROFIT_COST_MISSING", Set.of("purchaseCost"),
             "PRODUCT_KEY_MISSING", Set.of("sku","asin","marketplaceid"),
+            "STRATEGY_GOAL_MISSING", Set.of("goal"),
+            "PRODUCT_OPEN_DATE_MISSING", Set.of("openDate"),
             "AD_REPORT_STALE", Set.of("start","end")
     );
+    /** 经营目标枚举（product_strategy_profile.goal），与 P1 策略口径一致。 */
+    private static final Set<String> GOAL_ENUM = Set.of("GROWTH","PROFIT","CLEARANCE","HOLD");
 
     @Override
     public Map<String, Object> repairCapability(String ruleCode) {
@@ -75,8 +80,50 @@ public class DqRepairServiceImpl implements DqRepairService {
         out.put("ruleCode", rule);
         Map<String, Object> existing = new LinkedHashMap<>();
         List<String> missing = new ArrayList<>();
-        // 仅商品主数据类问题支持「按真实记录带出已有字段」；其它规则由前端既有表单处理。
-        if ("PRODUCT_KEY_MISSING".equals(rule)) {
+        // B 类可补录规则：按真实记录带出已有字段，让用户看到当前值再补录。
+        if ("PRODUCT_OPEN_DATE_MISSING".equals(rule)) {
+            String sku = issue.getObjectId();
+            String market = issue.getMarketplace();
+            if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU，无法预检"); return out; }
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT id, sku, asin, marketplaceid, name, openDate FROM db_amazon.t_product_info WHERE sku = ? AND marketplaceid = ? LIMIT 5",
+                    sku, market == null ? "" : market);
+            if (rows.isEmpty()) { out.put("reason", "商品主档未找到该 SKU/站点，禁止臆造（sku=" + sku + "）"); return out; }
+            Map<String, Object> cur = rows.get(0);
+            existing.put("sku", str(cur.get("sku")));
+            existing.put("asin", firstNonBlank(issue.getAsin(), str(cur.get("asin"))));
+            existing.put("marketplaceid", str(cur.get("marketplaceid")));
+            existing.put("name", str(cur.get("name")));
+            existing.put("openDate", str(cur.get("openDate")));
+            existing.put("objectId", String.valueOf(cur.get("id")));
+        } else if ("STRATEGY_GOAL_MISSING".equals(rule)) {
+            String sku = issue.getObjectId();
+            String market = issue.getMarketplace();
+            if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU，无法预检"); return out; }
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT goal FROM db_amazon.product_strategy_profile WHERE sku = ? AND marketplaceid = ? LIMIT 1",
+                    sku, market == null ? "" : market);
+            existing.put("sku", sku);
+            existing.put("marketplaceid", market == null ? "" : market);
+            existing.put("goal", rows.isEmpty() ? "" : str(rows.get(0).get("goal")));
+            existing.put("objectId", sku);
+        } else if ("SEASON_WEIGHT_MISSING".equals(rule)) {
+            // 复用季节权重既有表：带出当前 12 月权重，用户只补缺失月份。
+            String sku = issue.getObjectId();
+            String market = issue.getMarketplace();
+            if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU，无法预检"); return out; }
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,asin FROM db_amazon.product_seasonality_weights WHERE sku = ? AND marketplaceid = ? LIMIT 1",
+                    sku, market == null ? "" : market);
+            existing.put("sku", sku);
+            existing.put("marketplaceid", market == null ? "" : market);
+            existing.put("asin", rows.isEmpty() ? str(issue.getAsin()) : str(rows.get(0).get("asin")));
+            if (!rows.isEmpty()) {
+                Map<String, Object> cur = rows.get(0);
+                for (int i = 1; i <= 12; i++) { String k = "w" + i; existing.put(k, cur.get(k)); }
+            }
+            existing.put("objectId", sku);
+        } else if ("PRODUCT_KEY_MISSING".equals(rule)) {
             String objId = issue.getObjectId();
             Long id;
             try { id = Long.valueOf(objId); }
@@ -142,9 +189,11 @@ public class DqRepairServiceImpl implements DqRepairService {
 
         try {
             switch (rule) {
-                case "SEASON_WEIGHT_RANGE" -> repairSeason(issue, clean, op, out);
+                case "SEASON_WEIGHT_RANGE", "SEASON_WEIGHT_MISSING" -> repairSeason(issue, clean, op, out);
                 case "PROFIT_COST_MISSING" -> repairPurchaseCost(issue, clean, op, out);
                 case "PRODUCT_KEY_MISSING" -> repairProductKey(issue, clean, op, out);
+                case "STRATEGY_GOAL_MISSING" -> repairGoal(issue, clean, op, out);
+                case "PRODUCT_OPEN_DATE_MISSING" -> repairOpenDate(issue, clean, op, out);
                 case "AD_REPORT_STALE" -> repullAdReport(issue, clean, op, out);
                 default -> { out.put("ok", false); out.put("reason", "规则 " + rule + " 未实现补录"); }
             }
@@ -296,6 +345,65 @@ public class DqRepairServiceImpl implements DqRepairService {
         }
     }
 
+    // ===== 经营目标：写 product_strategy_profile.goal（枚举 GROWTH/PROFIT/CLEARANCE/HOLD）=====
+    private void repairGoal(DqIssue issue, Map<String, Object> v, String op, Map<String, Object> out) {
+        String sku = issue.getObjectId();
+        String market = issue.getMarketplace();
+        if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU，无法补录经营目标"); return; }
+        String goal = v.get("goal") == null ? "" : String.valueOf(v.get("goal")).trim().toUpperCase();
+        if (!GOAL_ENUM.contains(goal)) {
+            out.put("ok", false);
+            out.put("reason", "经营目标必须是 GROWTH/PROFIT/CLEARANCE/HOLD 之一");
+            return;
+        }
+        String mk = market == null ? "" : market.trim();
+        // 按真实 sku + marketplaceid 定位主档（唯一键 uk_sku_market）；不存在则按真实对象新建，不臆造其它字段。
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, goal FROM db_amazon.product_strategy_profile WHERE sku = ? AND marketplaceid = ? LIMIT 1", sku, mk);
+        String before = rows.isEmpty() ? null : str(rows.get(0).get("goal"));
+        int n;
+        if (rows.isEmpty()) {
+            n = jdbcTemplate.update(
+                    "INSERT INTO db_amazon.product_strategy_profile (sku, asin, marketplaceid, goal, operator, notes, created_at, updated_at) "
+                            + "VALUES (?, ?, ?, ?, NULL, ?, NOW(), NOW())",
+                    sku, str(issue.getAsin()), mk, goal, "DHC 首页补录 by " + op);
+        } else {
+            n = jdbcTemplate.update(
+                    "UPDATE db_amazon.product_strategy_profile SET goal = ?, updated_at = NOW() WHERE id = ?",
+                    goal, rows.get(0).get("id"));
+        }
+        if (n <= 0) { audit(issue, "goal", before, goal, op, "FAILED", "rows=0"); out.put("reason", "经营目标主档写入影响0行"); return; }
+        audit(issue, "goal", before, goal, op, "SUCCESS", "sku=" + sku + ";market=" + mk);
+        issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+        out.put("ok", true); out.put("targetTable", "product_strategy_profile.goal");
+        out.put("before", before); out.put("after", goal); out.put("updatedRows", n);
+    }
+
+    // ===== 上架日期：写 t_product_info.openDate（日期格式 yyyy-MM-dd）=====
+    private void repairOpenDate(DqIssue issue, Map<String, Object> v, String op, Map<String, Object> out) {
+        String sku = issue.getObjectId();
+        String market = issue.getMarketplace();
+        if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU，无法补录上架日期"); return; }
+        String openDate = v.get("openDate") == null ? "" : String.valueOf(v.get("openDate")).trim();
+        if (!openDate.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            out.put("ok", false); out.put("reason", "上架日期格式须为 yyyy-MM-dd"); return;
+        }
+        String mk = market == null ? "" : market.trim();
+        // 精确按 sku + marketplaceid 定位真实商品记录，禁止按标题/对象拼接盲写。
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, openDate FROM db_amazon.t_product_info WHERE sku = ? AND marketplaceid = ? LIMIT 5", sku, mk);
+        if (rows.isEmpty()) { out.put("reason", "商品主档未找到该 SKU/站点，禁止盲写（sku=" + sku + "）"); return; }
+        Object id = rows.get(0).get("id");
+        String before = str(rows.get(0).get("openDate"));
+        int n = jdbcTemplate.update(
+                "UPDATE db_amazon.t_product_info SET openDate = ?, refreshtime = NOW() WHERE id = ?", openDate, id);
+        if (n <= 0) { audit(issue, "openDate", before, openDate, op, "FAILED", "rows=0"); out.put("reason", "上架日期写入影响0行"); return; }
+        audit(issue, "openDate", before, openDate, op, "SUCCESS", "sku=" + sku + ";market=" + mk + ";id=" + id);
+        issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+        out.put("ok", true); out.put("targetTable", "t_product_info.openDate");
+        out.put("before", before); out.put("after", openDate); out.put("updatedRows", n);
+    }
+
     // ===== 审计留痕 =====
     private void audit(DqIssue issue, String fields, String before, String after, String op, String result, String extra) {
         try {
@@ -314,9 +422,10 @@ public class DqRepairServiceImpl implements DqRepairService {
     private static String targetTable(String rule) {
         if (rule == null) return "";
         return switch (rule) {
-            case "SEASON_WEIGHT_RANGE" -> "product_seasonality_weights";
+            case "SEASON_WEIGHT_RANGE", "SEASON_WEIGHT_MISSING" -> "product_seasonality_weights";
             case "PROFIT_COST_MISSING" -> "t_amz_settlement_summary_sku_month.local_fifo_cost";
-            case "PRODUCT_KEY_MISSING" -> "t_product_info";
+            case "PRODUCT_KEY_MISSING", "PRODUCT_OPEN_DATE_MISSING" -> "t_product_info";
+            case "STRATEGY_GOAL_MISSING" -> "product_strategy_profile.goal";
             case "AD_REPORT_STALE" -> "adv-report-repull";
             default -> "";
         };

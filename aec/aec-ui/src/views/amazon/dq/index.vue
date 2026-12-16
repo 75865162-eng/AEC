@@ -297,6 +297,58 @@
           <template v-else-if="repairCurrent.ruleCode==='PROFIT_COST_MISSING'">
             <el-form-item label="采购成本"><el-input-number v-model="repairForm.purchaseCost" :min="0" :precision="4" :controls="false" placeholder="真实采购成本(原币)" style="width:220px"/></el-form-item>
           </template>
+          <template v-else-if="repairCurrent.ruleCode==='SEASON_WEIGHT_MISSING'">
+            <el-alert type="info" :closable="false" show-icon style="margin-bottom:10px"
+              title="季节权重缺失：只填需要补的月份（10-100，100=中性），留空保持原值。写入真实权重表并自动关单。"/>
+            <el-form-item v-for="m in 12" :key="m" :label="'w'+m">
+              <el-input-number v-model="repairForm['w'+m]" :min="10" :max="100" :controls="false"
+                :placeholder="repairPreviewData && repairPreviewData.existing['w'+m]!=null ? ('当前:'+repairPreviewData.existing['w'+m]+' 留空不改') : '缺失·请填(10-100)'" style="width:240px"/>
+              <span v-if="repairPreviewData && repairPreviewData.existing['w'+m]!=null" style="color:#67c23a;font-size:12px;margin-left:8px">当前 {{repairPreviewData.existing['w'+m]}}</span>
+              <span v-else style="color:#f56c6c;font-size:12px;margin-left:8px">缺失</span>
+            </el-form-item>
+          </template>
+          <template v-else-if="repairCurrent.ruleCode==='STRATEGY_GOAL_MISSING'">
+            <el-alert v-if="repairPreviewLoading" type="info" :closable="false" title="正在读取经营主档真实数据…" show-icon style="margin-bottom:10px"/>
+            <el-alert v-if="repairPreviewData && repairPreviewData.reason" type="warning" :closable="false" :title="repairPreviewData.reason" show-icon style="margin-bottom:10px"/>
+            <template v-if="repairPreviewData && !repairPreviewData.reason">
+              <el-form-item label="SKU">
+                <span style="color:#606266;font-size:12px">{{ repairPreviewData.existing.sku || '—' }}</span>
+              </el-form-item>
+              <el-form-item label="当前目标">
+                <span style="color:#909399;font-size:12px">{{ repairPreviewData.existing.goal || '未配置' }}</span>
+              </el-form-item>
+              <el-form-item label="经营目标">
+                <el-select v-model="repairForm.goal" placeholder="选择经营目标" style="width:240px">
+                  <el-option label="GROWTH 增长" value="GROWTH"/>
+                  <el-option label="PROFIT 利润" value="PROFIT"/>
+                  <el-option label="CLEARANCE 清仓" value="CLEARANCE"/>
+                  <el-option label="HOLD 维持" value="HOLD"/>
+                </el-select>
+              </el-form-item>
+              <el-alert type="info" :closable="false" show-icon style="margin-top:4px"
+                title="经营目标写入策略主档 goal，驱动 F 维标签与广告/清仓策略；提交后自动关单。"/>
+            </template>
+          </template>
+          <template v-else-if="repairCurrent.ruleCode==='PRODUCT_OPEN_DATE_MISSING'">
+            <el-alert v-if="repairPreviewLoading" type="info" :closable="false" title="正在读取商品主档真实数据…" show-icon style="margin-bottom:10px"/>
+            <el-alert v-if="repairPreviewData && repairPreviewData.reason" type="warning" :closable="false" :title="repairPreviewData.reason" show-icon style="margin-bottom:10px"/>
+            <template v-if="repairPreviewData && !repairPreviewData.reason">
+              <el-form-item label="SKU">
+                <span style="color:#606266;font-size:12px">{{ repairPreviewData.existing.sku || '—' }}</span>
+              </el-form-item>
+              <el-form-item label="商品名">
+                <span style="color:#606266;font-size:12px">{{ repairPreviewData.existing.name || '—' }}</span>
+              </el-form-item>
+              <el-form-item label="当前上架日">
+                <span style="color:#909399;font-size:12px">{{ repairPreviewData.existing.openDate || '缺失' }}</span>
+              </el-form-item>
+              <el-form-item label="上架日期">
+                <el-date-picker v-model="repairForm.openDate" type="date" value-format="yyyy-MM-dd" placeholder="选择真实上架日期" style="width:240px"/>
+              </el-form-item>
+              <el-alert type="warning" :closable="false" show-icon style="margin-top:4px"
+                title="上架日期影响新品期判定与生命周期标签；请填真实上架日，写入商品主档后自动关单。"/>
+            </template>
+          </template>
           <template v-else-if="repairCurrent.ruleCode==='PRODUCT_KEY_MISSING'">
             <el-alert v-if="repairPreviewLoading" type="info" :closable="false" title="正在读取商品主档真实数据…" show-icon style="margin-bottom:10px"/>
             <el-alert v-if="repairPreviewData && repairPreviewData.reason" type="warning" :closable="false" :title="repairPreviewData.reason" show-icon style="margin-bottom:10px"/>
@@ -361,6 +413,32 @@
       </el-space>
     </div>
   </el-drawer>
+
+  <!-- C 类问题「具体修复方案」：系统计算值无手填入口，点修复先弹出可执行方案，再决定是否前往 -->
+  <el-dialog v-model="guideVisible" width="600px" :title="'修复方案 · '+(guideRow?displayIssueTitle(guideRow):'')">
+    <template v-if="guideRow">
+      <el-alert type="warning" show-icon :closable="false" style="margin-bottom:12px"
+        :title="guide.title"
+        :description="guide.why"/>
+      <div style="font-size:13px;line-height:1.9">
+        <div style="font-weight:600;margin:6px 0 4px">该问题为什么不能直接填</div>
+        <div style="color:#606266">{{ guide.why }}</div>
+        <div style="font-weight:600;margin:12px 0 4px">具体修复步骤</div>
+        <ol style="margin:0;padding-left:20px;color:#606266">
+          <li v-for="(s,i) in guide.steps" :key="i">{{ s }}</li>
+        </ol>
+        <div style="font-weight:600;margin:12px 0 4px">修复后如何消除</div>
+        <div style="color:#606266">{{ guide.close }}</div>
+      </div>
+      <div style="margin-top:14px;padding:8px 10px;background:var(--el-fill-color-light,#f5f7fa);border-radius:4px;font-size:12px;color:#909399">
+        目标页面：{{ guide.routeLabel }}（{{ guide.route }}）· 已按 ASIN/SKU 定位到该记录，进入后请用页面筛选框核对同一 SKU/站点。
+      </div>
+    </template>
+    <template #footer>
+      <el-button @click="guideVisible=false">关闭</el-button>
+      <el-button type="primary" @click="gotoGuideRoute">前往「{{ guide.routeLabel }}」处理</el-button>
+    </template>
+  </el-dialog>
 </div>
 </template>
 
@@ -426,6 +504,87 @@ export default {
         AD_REPORT_STALE: '/amazon/a/download',
         PROFIT_COST_MISSING: '/amazon/profit/v2',
         PROFIT_DATA_INCOMPLETE: '/amazon/profit/v2'
+      },
+      // C 类：系统计算值，无手填入口。点修复弹出具体方案再前往，不让用户跳过去干瞪眼。
+      guideVisible: false,
+      guideRow: null,
+      guide: { title:'', why:'', steps:[], close:'', route:'', routeLabel:'' },
+      repairGuides: {
+        REPLENISH_SALES_MISSING: {
+          title: '补货销量基准缺失 —— 系统计算值，需在智能补货中心重算',
+          why: '近30天销量(sales_month)由「订单/销量报表同步 → 汇总 → 补货引擎」自动算出，页面没有手填销量的入口。跳过去直接改不了是正常的，需要走重算链路。',
+          steps: [
+            '进入智能补货中心后，用筛选框按该 SKU/站点定位到这条补货结果。',
+            '先在「数据链路监测」确认该 SKU 的订单/销量报表是否成功同步、落库（若 API 未返回或映射失败，重算也不会有数据）。',
+            '若上游有销量数据但未同步：先重拉对应站点的订单/销量报表，等数据落库。',
+            '回到智能补货中心，点「正式重算写库」，系统用真实销量重算 sales_month 与补货量。',
+            '重算完成后回到本工作台点「增量检测」，该问题自动闭环。'
+          ],
+          close: '销量由真实订单数据重算补齐，不手工造数；重算后下次扫描此问题自动消失。',
+          route: '/amazon/sales/replenish3', routeLabel: '智能补货中心'
+        },
+        FORECAST_NO_BASE: {
+          title: '需求预测无基准 —— 系统计算值，需在智能补货中心重算预测',
+          why: 'forecast_30 由需求预测引擎基于多窗口销量算出，无有效月销量则整行判 NEEDS_DATA，页面没有手填入口。',
+          steps: [
+            '进入智能补货中心，切到「需求预测」页签，按该 SKU/站点定位。',
+            '确认该 SKU 近30/15/7天销量是否已同步（在页面的诊断面板可直接看到各窗口销量与缺失项）。',
+            '若销量缺失：先补齐订单/销量报表同步，再点「正式重算写库」重算需求预测。',
+            '低基数/断货导致的，先补齐断货期销量与库存数据再重算。',
+            '重算完成后回本工作台点「增量检测」，问题自动闭环。'
+          ],
+          close: '预测值随真实销量重算生成；数据齐备后下次扫描自动消失。',
+          route: '/amazon/sales/replenish3', routeLabel: '智能补货中心'
+        },
+        INVENTORY_HEALTH_NEEDS_DATA: {
+          title: '库存健康分档缺数据 —— 系统计算值，需在智能补货中心重算',
+          why: '库存健康分档由销量和覆盖天数自动判定（无有效销量/覆盖天数即为 NEEDS_DATA），页面没有手填分档的入口。',
+          steps: [
+            '进入智能补货中心，按该 SKU/站点定位到库存健康记录。',
+            '确认该 SKU 的销量基准与 FBA 库存/在途数据是否同步完整。',
+            '补齐后点「正式重算写库」，系统按真实销量与库存重新计算健康分档与覆盖天数。',
+            '重算完成后回本工作台点「增量检测」，问题自动闭环。'
+          ],
+          close: '健康分档随真实销量与库存重算生成；数据齐备后下次扫描自动消失。',
+          route: '/amazon/sales/replenish3', routeLabel: '智能补货中心'
+        },
+        AD_REPORT_DATA_MISSING: {
+          title: '广告报表关键数据缺失 —— 需在广告报表下载页重新拉取',
+          why: '广告销量/花费来自亚马逊广告报表同步，不是手填字段；缺数据时需重新拉取报表（异步入库）。',
+          steps: [
+            '进入广告报表下载页，选择对应站点与日期范围。',
+            '使用对应店铺授权(authid)重新拉取广告报表，等待异步入库完成。',
+            '入库后广告决策引擎用真实报表数据重算，不再判 BLOCKED/NEEDS_DATA。',
+            '回本工作台点「增量检测」，问题自动闭环。'
+          ],
+          close: '广告数据由真实报表重拉补齐；入库后下次扫描自动消失。',
+          route: '/amazon/a/download', routeLabel: '广告报表下载'
+        },
+        TAG_NEEDS_DATA: {
+          title: '经营标签数据不足(NEEDS_DATA) —— 标签是算出来的，要补的是上游数据',
+          why: 'A/B/C/D/F 五维经营标签由标签引擎基于销量、库存、季节权重、主档目标自动计算；任一维上游数据缺失即 NEEDS_DATA，标签本身没有手填入口。',
+          steps: [
+            '进入本地产品页后，用筛选框按该 SKU 定位，打开该商品的工作簿/标签面板，查看是哪一维（销量/库存/权重/目标）显示 NEEDS_DATA。',
+            '若为销量不足：到智能补货中心核对销量同步并重算；若为季节权重：在权重面板补齐 12 个月权重；若为经营目标：在策略主档配置 goal。',
+            '上游数据补齐后，标签引擎会在下次重算时自动把该维从 NEEDS_DATA 更新为真实标签。',
+            '回本工作台点「增量检测」，问题自动闭环。'
+          ],
+          close: '标签随上游数据重算自动生成；数据齐备后下次扫描自动消失。',
+          route: '/erp/product/localproduct', routeLabel: '本地产品'
+        },
+        PROFIT_DATA_INCOMPLETE: {
+          title: '利润数据不完整 —— 依赖成本/费用源数据补齐后重算',
+          why: '利润为派生计算结果（收入减采购成本、头程、广告费等），data_completeness 不足时判不完整；需在利润中心核对缺失的源数据项，利润值本身不能手填。',
+          steps: [
+            '进入利润中心 V2，按该 SKU/站点定位到利润结果行，查看 missing_items 指向哪个缺失项。',
+            '若为采购成本缺失：本工作台的「采购成本缺失」问题可直接补录（抽屉填成本→自动重算利润）。',
+            '若为其它费用项（头程/广告费/退货等）：确认对应结算/费用源表是否已同步该 SKU 数据，缺失则先重拉对应报表。',
+            '源数据补齐后在利润中心触发重算，data_completeness 恢复完整。',
+            '回本工作台点「增量检测」，问题自动闭环。'
+          ],
+          close: '利润随真实源数据重算补齐；数据齐备后下次扫描自动消失。',
+          route: '/amazon/profit/v2', routeLabel: '利润中心'
+        }
       }
     };
   },
@@ -563,6 +722,14 @@ export default {
         this.openRepairDrawer(row);
         return;
       }
+      // C 类：系统计算值，页面无手填入口。先弹出「具体修复方案」，让用户明确去哪/做什么/怎么消除，
+      // 不再跳过去干瞪眼；用户点「前往」才跳转（跳过去仍按 SKU 定位）。
+      if (this.repairGuides[row.ruleCode]) {
+        this.guideRow = row;
+        this.guide = Object.assign({}, this.repairGuides[row.ruleCode]);
+        this.guideVisible = true;
+        return;
+      }
       // 路由取值优先级：issue 自带 repair_route(后端 Mapper 已修为会写库) > 前端兜底映射表。
       // 兜底表按规则码给出生产在册真实路径，覆盖历史存量 issue(repair_route 为 NULL)与
       // 任何漏写场景，杜绝"该类型暂不支持首页补录"把用户卡死、不知道去哪补录的问题。
@@ -571,8 +738,11 @@ export default {
         this.$message.warning('该类型暂未配置补录入口，请联系管理员补充规则 ' + row.ruleCode);
         return;
       }
-      // 携带问题对象定位参数：目标页 mounted 读取后预填查询框并自动查询，
-      // 用户跳转后直接看到该 SKU，不再需要自己在整站列表里找。
+      this.gotoRoute(route, row);
+    },
+    // 携带问题对象定位参数跳转：目标页 mounted 读取后预填查询框并自动查询，
+    // 用户跳转后直接看到该 SKU，不再需要自己在整站列表里找。
+    gotoRoute(route, row) {
       const query = {};
       const sku = String((row && (row.objectId || row.sku)) || '').trim();
       const asin = String((row && row.asin) || '').trim();
@@ -581,10 +751,16 @@ export default {
       else if (asin) query.sku = asin;
       if (asin) query.asin = asin;
       if (marketplace) query.marketplaceid = marketplace;
+      this.guideVisible = false;
       this.$router.push({
         path: route,
         query: Object.assign({ title: this.displayIssueTitle(row) }, query)
       });
+    },
+    gotoGuideRoute() {
+      if (!this.guideRow) return;
+      const route = this.guide.route || (this.guideRow.repairRoute || this.repairRouteFallback[this.guideRow.ruleCode]);
+      if (route) this.gotoRoute(route, this.guideRow);
     },
     changeStatus(row, status) {
       dqApi.updateStatus(row.issueKey || row.issue_key, status, row.assignedUserId).then(()=>{
@@ -595,7 +771,11 @@ export default {
     // ===== 补录闭环 =====
     repairSupported(ruleCode) {
       if (this.repairCapCache[ruleCode] != null) return this.repairCapCache[ruleCode];
-      return ['SEASON_WEIGHT_RANGE','PROFIT_COST_MISSING','PRODUCT_KEY_MISSING','AD_REPORT_STALE'].indexOf(ruleCode) >= 0;
+      // 首页可直接补录的规则（真实源表 + 审计 + 自动关单）：
+      // 原有4条 + B类三条(季节权重缺失/经营目标缺失/上架日期缺失)。
+      return ['SEASON_WEIGHT_RANGE','SEASON_WEIGHT_MISSING','PROFIT_COST_MISSING',
+              'PRODUCT_KEY_MISSING','PRODUCT_OPEN_DATE_MISSING','STRATEGY_GOAL_MISSING',
+              'AD_REPORT_STALE'].indexOf(ruleCode) >= 0;
     },
     startRepairLoop() {
       if (!this.repairableIssues.length) return;
@@ -621,7 +801,8 @@ export default {
       this.loadRepairPreview(row);
     },
     loadRepairPreview(row) {
-      if (row.ruleCode !== 'PRODUCT_KEY_MISSING') { this.repairPreviewData = null; return; }
+      const previewRules = ['PRODUCT_KEY_MISSING','PRODUCT_OPEN_DATE_MISSING','STRATEGY_GOAL_MISSING','SEASON_WEIGHT_MISSING'];
+      if (previewRules.indexOf(row.ruleCode) < 0) { this.repairPreviewData = null; return; }
       this.repairPreviewLoading = true;
       const key = row.issueKey || row.issue_key;
       dqApi.repairPreview(key).then(r => {
