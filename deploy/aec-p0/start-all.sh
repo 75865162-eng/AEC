@@ -3,6 +3,8 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 P0="$ROOT/deploy/aec-p0"; WM="$ROOT/aec"
+# 【长期默认关闭开关】回退路径同样跳过禁用服务；缺失配置时视为空（全部启动，保持旧行为）。
+if [ -f "$P0/svc-enabled.conf" ]; then . "$P0/svc-enabled.conf"; else DISABLED_SVCS=""; svc_is_disabled(){ return 1; }; fi
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64; export JAVA_HOME
 mkdir -p /tmp/aec-p0-logs
 
@@ -78,18 +80,24 @@ jar_for() {
   else echo ""; fi
 }
 
-start_jar gateway  "$(jar_for aec-gateway "$WM/aec-gateway/target/aec-gateway.jar")" aec-gateway
-start_jar admin    "$(jar_for admin-boot "$WM/aec-admin/admin-boot/target/admin-boot.jar")" admin-boot
-start_jar erp      "$(jar_for erp-boot "$WM/aec-erp/erp-boot/target/erp-boot.jar")" erp-boot
-start_jar amazon   "$(jar_for amazon-boot "$WM/aec-amazon/amazon-boot/target/amazon-boot.jar")" amazon-boot
-start_jar finance  "$(jar_for aec-finance "$WM/aec-finance/target/aec-finance.jar")" aec-finance
-start_jar data     "$(jar_for aec-data "$WM/aec-data/target/aec-data.jar")" aec-data
+# 【长期默认关闭】包装器：禁用服务跳过启动。
+start_if_enabled() {
+  local name="$1"; shift
+  if svc_is_disabled "$name"; then echo "[disabled] 跳过 $name"; return 0; fi
+  start_jar "$@"
+}
+start_if_enabled gateway  gateway  "$(jar_for aec-gateway "$WM/aec-gateway/target/aec-gateway.jar")" aec-gateway
+start_if_enabled admin    admin    "$(jar_for admin-boot "$WM/aec-admin/admin-boot/target/admin-boot.jar")" admin-boot
+start_if_enabled erp      erp      "$(jar_for erp-boot "$WM/aec-erp/erp-boot/target/erp-boot.jar")" erp-boot
+start_if_enabled amazon   amazon   "$(jar_for amazon-boot "$WM/aec-amazon/amazon-boot/target/amazon-boot.jar")" amazon-boot
+start_if_enabled finance  finance  "$(jar_for aec-finance "$WM/aec-finance/target/aec-finance.jar")" aec-finance
+start_if_enabled data     data     "$(jar_for aec-data "$WM/aec-data/target/aec-data.jar")" aec-data
 ADV=$(jar_for amazon-adv "$(find "$WM/aec-amazon-adv/amazon-adv-boot/target" -maxdepth 1 -name '*.jar' ! -name original* ! -name '*sources*' 2>/dev/null | head -1)")
-[ -n "$ADV" ] && start_jar amazon-adv "$ADV" amazon-adv
+[ -n "$ADV" ] && start_if_enabled amazon-adv amazon-adv "$ADV" amazon-adv
 QUOTE=$(jar_for quote-boot "$(find "$WM/aec-quote/quote-boot/target" -maxdepth 1 -name '*.jar' ! -name original* 2>/dev/null | head -1)")
-[ -n "$QUOTE" ] && start_jar quote "$QUOTE" quote-boot
+[ -n "$QUOTE" ] && start_if_enabled quote quote "$QUOTE" quote-boot
 GEN=$(jar_for aec-gen "$(find "$WM/aec-gen/target" -maxdepth 1 -name '*.jar' ! -name original* 2>/dev/null | head -1)")
-[ -n "$GEN" ] && start_jar gen "$GEN" aec-gen
+[ -n "$GEN" ] && start_if_enabled gen gen "$GEN" aec-gen
 AIJAR=$(jar_for aec-ai "$(find "$WM/aec-ai/target" -maxdepth 1 -name 'aec-ai-*.jar' ! -name original* 2>/dev/null | head -1)")
 [ -n "$AIJAR" ] && start_jar ai "$AIJAR" aec-ai --ai.persistence=jdbc \
   "--ai.datasource.url=jdbc:mysql://127.0.0.1:13306/db_ai?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai" \
