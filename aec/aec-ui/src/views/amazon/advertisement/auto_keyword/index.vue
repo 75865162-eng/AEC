@@ -381,6 +381,15 @@ function openAdd() {
   loadCampaignOptions(state.form.profileid, false);
   state.dialogVisible = true;
 }
+/** 后端 conditionGroups 是 JSON 字符串；解析成对象供编辑器使用，兼容历史对象值，非法值回退默认 DSL。 */
+function parseConditionGroups(raw) {
+  if (!raw) return defaultDSL();
+  let obj = raw;
+  if (typeof raw === 'string') {
+    try { obj = JSON.parse(raw); } catch (e) { return defaultDSL(); }
+  }
+  return (obj && !isEmptyDSL(obj)) ? obj : defaultDSL();
+}
 function openEdit(row) {
   state.editId = row.id;
   state.form = {
@@ -391,7 +400,8 @@ function openEdit(row) {
     defaultBid: row.defaultBid,
     maxAddPerRun: row.maxAddPerRun, cron: row.cron || '0 0 6 * * ?',
     enabled: row.ruleState === 'ENABLED',
-    conditionGroups: (row.conditionGroups && !isEmptyDSL(row.conditionGroups)) ? JSON.parse(JSON.stringify(row.conditionGroups)) : defaultDSL()
+    // 后端返回的是 JSON 字符串，先 parse 成对象再交给组件；兼容历史可能的对象值。
+    conditionGroups: parseConditionGroups(row.conditionGroups)
   };
   loadProfileOptions();
   loadCampaignOptions(state.form.profileid, false);
@@ -413,7 +423,9 @@ function submitRule() {
     maxAddPerRun: state.form.maxAddPerRun,
     cron: state.form.cron,
     ruleState: state.form.enabled ? 'ENABLED' : 'DISABLED',
-    conditionGroups: isEmptyDSL(state.form.conditionGroups) ? null : state.form.conditionGroups
+    // 后端实体 conditionGroups 字段是 String(JSON 文本)，必须序列化成字符串再提交，
+    // 直接传对象会触发 Jackson "Cannot deserialize value of type String from Object value"。
+    conditionGroups: isEmptyDSL(state.form.conditionGroups) ? null : JSON.stringify(state.form.conditionGroups)
   };
   autoKeywordApi.save(payload).then(() => {
     ElMessage.success('保存成功'); state.dialogVisible = false; handleQuery();

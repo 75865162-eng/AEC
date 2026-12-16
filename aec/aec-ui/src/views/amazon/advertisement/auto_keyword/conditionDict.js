@@ -84,6 +84,34 @@ export function aggLabel(v) { return labelOf(AGGS, v); }
 export function opSymbol(v) { return labelOf(OPS, v); }
 export function valueTypeLabel(v) { return labelOf(VALUE_TYPES, v); }
 
+// ---------- 百分比指标 ----------
+// 这四类指标在 DSL 内部以「小数」存储（ACOS 0.3 = 30%，CTR/CVR 同理，ROAS 3 = 300%），
+// 与后端 ConditionEvaluator.metricValue 的 cost/sales、clicks/impressions 等计算口径一致。
+// 界面统一按「百分比数值」展示并带 % 标志，输入时再 ÷100 存回小数，避免用户分不清 0.3 还是 30。
+export const PERCENT_METRICS = ['ACOS', 'ROAS', 'CTR', 'CVR'];
+export function isPercentMetric(v) { return PERCENT_METRICS.indexOf(v) >= 0; }
+
+/** DSL 数值 → 展示值：百分比指标 ×100 并附加 %；其它指标原样返回数值 */
+export function formatMetricValue(metric, v) {
+  if (v == null || v === '') return '';
+  const n = Number(v);
+  if (!isFinite(n)) return String(v);
+  if (!isPercentMetric(metric)) return n;
+  const p = Math.round(n * 100 * 10000) / 10000; // 规避浮点尾数
+  return p + '%';
+}
+
+/** 展示值 → DSL 数值：百分比指标去掉 % 后 ÷100；其它指标原样返回数值 */
+export function parseMetricValue(metric, v) {
+  if (v == null || v === '') return null;
+  const s = String(v).replace('%', '').trim();
+  if (s === '') return null;
+  const n = Number(s);
+  if (!isFinite(n)) return null;
+  if (!isPercentMetric(metric)) return n;
+  return Math.round((n / 100) * 10000) / 10000; // 规避浮点尾数
+}
+
 // ---------- DSL 默认值 ----------
 export function defaultCondition() {
   return {
@@ -177,9 +205,10 @@ export function summarizeDSL(dsl) {
       if (c.valueType === 'DYNAMIC') {
         val = metricLabel(c.dynamicMetric) || '动态指标';
       } else if (c.op === 'BETWEEN') {
-        val = (c.value == null ? '' : c.value) + '~' + (c.value2 == null ? '' : c.value2);
+        val = formatMetricValue(c.metric, c.value) + '~' + formatMetricValue(c.metric, c.value2);
       } else {
-        val = c.value == null ? '' : String(c.value);
+        const f = formatMetricValue(c.metric, c.value);
+        val = f === '' ? '' : String(f);
       }
       let text = joiner + w + '【' + m + a + op + val + '】';
       if (c.excludeRecentDays && c.excludeRecentDays > 0) text += '（排除近' + c.excludeRecentDays + '天）';
