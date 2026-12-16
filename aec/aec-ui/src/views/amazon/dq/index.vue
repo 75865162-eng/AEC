@@ -540,14 +540,32 @@ export default {
     },
     openRepair(row) {
       // 已做补录闭环的规则直接打开补录抽屉（写真实源表+审计留痕），
-      // 不再弹第一阶段的“仅记录与跳转”提示；不支持补录的仍走既有跳转/提示。
+      // 不再弹第一阶段的“仅记录与跳转”提示；不支持补录的走既有入口直达该 SKU。
       if (this.repairSupported(row.ruleCode)) {
         this.openRepairDrawer(row);
         return;
       }
+      // repairRoute 由后端 021-dq-fix-repair-route.sql 修正为生产在册的真实路径，
+      // 这里直接采用，不再硬编码（历史硬编码的 /amazon/product/list 等已下线会 404）。
       const route = row.repairRoute;
-      if (route) this.$router.push({ path: route });
-      else this.$message.info('该类型暂不支持首页补录，请走既有修复入口');
+      if (!route) {
+        this.$message.info('该类型暂不支持首页补录，请走既有修复入口');
+        return;
+      }
+      // 携带问题对象定位参数：目标页 mounted 读取后预填查询框并自动查询，
+      // 用户跳转后直接看到该 SKU，不再需要自己在整站列表里找。
+      const query = {};
+      const sku = String((row && (row.objectId || row.sku)) || '').trim();
+      const asin = String((row && row.asin) || '').trim();
+      const marketplace = String((row && row.marketplace) || '').trim();
+      if (sku && !/^B0/i.test(sku)) query.sku = sku;
+      else if (asin) query.sku = asin;
+      if (asin) query.asin = asin;
+      if (marketplace) query.marketplaceid = marketplace;
+      this.$router.push({
+        path: route,
+        query: Object.assign({ title: this.displayIssueTitle(row) }, query)
+      });
     },
     changeStatus(row, status) {
       dqApi.updateStatus(row.issueKey || row.issue_key, status, row.assignedUserId).then(()=>{

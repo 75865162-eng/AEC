@@ -428,6 +428,13 @@
 	import Helper from "@/components/header/helper.vue";
 	import consumableApi from '@/api/erp/purchase/plan/consumableApi.js';
 	onMounted(()=>{
+		// 首页问题工作台「商品上架日期缺失」跳转直达：读 URL query 预填 SKU 定位到该商品
+		const route = useRoute();
+		const q = route && route.query ? route.query : {};
+		if (q.sku) {
+			state.searchKeywords = q.sku;
+			state.searchType = 'sku';
+		}
 		changeData();
 	})
 	const supplierRef=ref();

@@ -256,6 +256,10 @@ export default {
 		};
 	},
 	mounted() {
+		// 首页问题工作台跳转直达：读取 URL query 预填 SKU/站点并自动定位
+		const q = this.$route && this.$route.query ? this.$route.query : {};
+		if (q.sku) this.form.sku = q.sku;
+		if (q.marketplaceid) this.fcForm.marketplaceid = q.marketplaceid;
 		this.loadRows();
 		this.loadCount();
 		this.loadForecasts();

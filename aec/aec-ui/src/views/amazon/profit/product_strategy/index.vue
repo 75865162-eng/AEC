@@ -169,6 +169,7 @@ export default { name: "商品策略中心" };
 </script>
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
@@ -490,7 +491,13 @@ function doImport() {
 }
 
 onMounted(() => {
-	if (marketRef.value) marketRef.value.show(null, true);
+	// 首页问题工作台「库存健康分档」跳转直达：读 URL query 预填并自动定位到该 SKU
+	const route = useRoute();
+	const q = route && route.query ? route.query : {};
+	if (q.sku) form.sku = q.sku;
+	if (q.marketplaceid) form.marketplaceid = q.marketplaceid;
+	if (q.status) form.status = q.status;
+	if (marketRef.value && !form.marketplaceid) marketRef.value.show(null, true);
 	loadData();
 });
 </script>

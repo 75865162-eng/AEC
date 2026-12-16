@@ -302,7 +302,7 @@ export default{ name:"商品分析" };
 	import BatchModifypriceDialog from"./components/batchmodifypriceDialog.vue"
 	import SaleFormula from"./components/sale_formula.vue"
 	import Group from '@/views/amazon/listing/common/group.vue';
-	import {useRouter } from 'vue-router'
+	import {useRouter, useRoute } from 'vue-router'
 	import Owner from '@/components/header/owner.vue';
 	import filtericon from "@/components/icon/filtericon.vue";
 	import Tags from '@/components/header/tags.vue';
@@ -321,7 +321,15 @@ export default{ name:"商品分析" };
   import store from '@/store/index.js';
  
 			onMounted(()=>{
-				
+				// 首页问题工作台跳转直达：读 URL query 预填 SKU 搜索并定位到该商品
+				const route = useRoute();
+				const q = route && route.query ? route.query : {};
+				if (q.sku) {
+					searchtype.value = 'sku';
+					queryParam.searchtype = 'sku';
+					changeKeywords(q.sku);
+					nextTick(() => { if (tableRef.value) tableRef.value.loadData(queryParam); });
+				}
 			})
 			const filterBtnColor = ref()
 			const modifypriceRef=ref();

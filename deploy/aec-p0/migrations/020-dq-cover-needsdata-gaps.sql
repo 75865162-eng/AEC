@@ -71,9 +71,9 @@ SET @n5=(SELECT COUNT(*) FROM db_amazon.t_dq_rule WHERE rule_code='INVENTORY_HEA
 INSERT INTO db_amazon.t_dq_rule
  (rule_code,rule_version,rule_name,domain_code,issue_type,severity,check_sql,count_sql,evidence_sql,repair_route,enabled,remark,created_at,updated_at)
 SELECT 'INVENTORY_HEALTH_NEEDS_DATA','v1.0','库存健康分档NEEDS_DATA','INVENTORY','MISSING','P1',
- 'SELECT h.sku AS object_id, h.marketplaceid AS marketplace, h.asin AS asin, h.health_status AS current_value FROM db_amazon.product_inventory_health h WHERE h.health_status = ''NEEDS_DATA'' OR h.data_enough = 0',
- 'SELECT COUNT(*) FROM db_amazon.product_inventory_health WHERE health_status = ''NEEDS_DATA'' OR data_enough = 0',
- 'SELECT sku,asin,marketplaceid,sales_month,fba_available,cover_days,health_status,data_enough,calc_version,calc_time FROM db_amazon.product_inventory_health WHERE health_status = ''NEEDS_DATA'' OR data_enough = 0',
+ 'SELECT h.sku AS object_id, h.marketplaceid AS marketplace, h.asin AS asin, h.health_status AS current_value FROM db_amazon.product_inventory_health h WHERE (h.health_status = ''NEEDS_DATA'' OR h.data_enough = 0) AND h.sku NOT LIKE ''amzn.gr.%'' AND (h.asin IS NULL OR h.asin NOT LIKE ''amzn.gr.%'')',
+ 'SELECT COUNT(*) FROM db_amazon.product_inventory_health WHERE (health_status = ''NEEDS_DATA'' OR data_enough = 0) AND sku NOT LIKE ''amzn.gr.%'' AND (asin IS NULL OR asin NOT LIKE ''amzn.gr.%'')',
+ 'SELECT sku,asin,marketplaceid,sales_month,fba_available,cover_days,health_status,data_enough,calc_version,calc_time FROM db_amazon.product_inventory_health WHERE (health_status = ''NEEDS_DATA'' OR data_enough = 0) AND sku NOT LIKE ''amzn.gr.%'' AND (asin IS NULL OR asin NOT LIKE ''amzn.gr.%'')',
  '/amazon/sales/replenish3',1,
  'B维库存健康标签=NEEDS_DATA;无有效销量/覆盖天数不可靠分档,不补零;影响补货优先级',NOW(),NOW()
 WHERE @n5=0;
@@ -95,9 +95,9 @@ SET @n7=(SELECT COUNT(*) FROM db_amazon.t_dq_rule WHERE rule_code='PRODUCT_OPEN_
 INSERT INTO db_amazon.t_dq_rule
  (rule_code,rule_version,rule_name,domain_code,issue_type,severity,check_sql,count_sql,evidence_sql,repair_route,enabled,remark,created_at,updated_at)
 SELECT 'PRODUCT_OPEN_DATE_MISSING','v1.0','商品上架日期缺失(生命周期NEEDS_DATA)','PRODUCT','MISSING','P2',
- 'SELECT p.sku AS object_id, p.marketplaceid AS marketplace, p.asin AS asin, p.name AS current_value FROM db_amazon.t_product_info p WHERE p.sku IS NOT NULL AND p.sku <> '''' AND p.openDate IS NULL',
- 'SELECT COUNT(*) FROM db_amazon.t_product_info WHERE sku IS NOT NULL AND sku <> '''' AND openDate IS NULL',
- 'SELECT id,sku,asin,marketplaceid,name,openDate,createdate FROM db_amazon.t_product_info WHERE openDate IS NULL',
+ 'SELECT p.sku AS object_id, p.marketplaceid AS marketplace, p.asin AS asin, p.name AS current_value FROM db_amazon.t_product_info p WHERE p.sku IS NOT NULL AND p.sku <> '''' AND p.openDate IS NULL AND LOWER(p.sku) NOT LIKE ''amzn.gr.%'' AND (p.asin IS NULL OR LOWER(p.asin) NOT LIKE ''amzn.gr.%'')',
+ 'SELECT COUNT(*) FROM db_amazon.t_product_info WHERE sku IS NOT NULL AND sku <> '''' AND openDate IS NULL AND LOWER(sku) NOT LIKE ''amzn.gr.%'' AND (asin IS NULL OR LOWER(asin) NOT LIKE ''amzn.gr.%'')',
+ 'SELECT id,sku,asin,marketplaceid,name,openDate,createdate FROM db_amazon.t_product_info WHERE openDate IS NULL AND LOWER(sku) NOT LIKE ''amzn.gr.%'' AND (asin IS NULL OR LOWER(asin) NOT LIKE ''amzn.gr.%'')',
  '/amazon/product/list',1,
  'A维生命周期标签按上架天数+月销判断,openDate缺失->NEEDS_DATA;影响新品/衰退期补货策略',NOW(),NOW()
 WHERE @n7=0;
