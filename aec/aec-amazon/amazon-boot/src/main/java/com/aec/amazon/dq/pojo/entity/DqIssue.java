@@ -39,7 +39,11 @@ public class DqIssue {
     private String currency;
     private Date firstDetectedAt;
     private Date lastDetectedAt;
+    private Long lastSeenRunId; // 最近一次命中的扫描 run id（本轮未命中则由结算自动闭环）
     private Date lastVerifiedAt;
+    private Date resolvedAt;
+    private String resolvedBy;
+    private String closeReason;
     private Integer recurrenceCount;
     private String assignedUserId;
     private String repairRoute;

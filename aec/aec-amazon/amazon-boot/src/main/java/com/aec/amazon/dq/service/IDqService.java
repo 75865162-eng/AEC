@@ -15,6 +15,9 @@ public interface IDqService {
     /** 多条件筛选问题工作台。 */
     List<DqIssue> queryIssues(Map<String, Object> query);
 
+    /** 服务端分页问题列表（total 与列表同 where 口径）。 */
+    Map<String, Object> queryIssuesPage(Map<String, Object> query);
+
     /** 某问题的证据明细（可追溯到源头）。 */
     List<Map<String, Object>> queryEvidence(String issueKey);
 
@@ -23,6 +26,9 @@ public interface IDqService {
 
     /** 触发检测（人工检测）：scanType=ALL 全量, INCREMENTAL 增量；返回本次扫描统计。 */
     Map<String, Object> runScan(String scanType, String ruleCode);
+
+    /** Phase0 看门狗：最近一次成功扫描超过 26h 则生成/更新 SCAN_STALE P0 问题，恢复则自动闭环。 */
+    Map<String, Object> runWatchdog();
 
     /** 公式与指标字典（区分实际代码公式 vs 业务期望公式）。 */
     List<Map<String, Object>> queryFormulas(String domainCode);

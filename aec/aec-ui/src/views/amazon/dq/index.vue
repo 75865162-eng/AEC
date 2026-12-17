@@ -11,6 +11,23 @@
     </el-space>
   </div>
 
+  <!-- Phase0 体检状态条：证明"每天定时找到问题"是否成立（最近扫描/失败/停更红条） -->
+  <div v-if="lastScan && lastScan.present" class="dq-statusbar"
+       :class="lastScan.stale || lastScan.status==='FAILED' ? 'dq-status-bad' : (lastScan.status==='PARTIAL' || lastScan.rulesFailed ? 'dq-status-warn' : 'dq-status-ok')">
+    <span class="dq-status-dot"></span>
+    <span><b>最近体检：</b>{{ scanStatusText }}</span>
+    <span class="dq-status-sep">|</span>
+    <span>规则 {{ lastScan.rulesSuccess || 0 }}/{{ lastScan.rulesTotal || 0 }} 成功<span v-if="lastScan.rulesFailed">，<b class="dq-status-err">{{ lastScan.rulesFailed }} 条失败</b></span></span>
+    <span class="dq-status-sep">|</span>
+    <span>命中 {{ lastScan.issuesFound || 0 }} · 新增 {{ lastScan.issuesOpened || 0 }} · 自动闭环 {{ lastScan.issuesClosed || 0 }}</span>
+    <span class="dq-status-sep">|</span>
+    <span>耗时 {{ scanDurationText }}</span>
+    <span v-if="lastScan.stale" class="dq-status-err">　⚠ 已超过 26 小时无成功扫描（看门狗将生成 SCAN_STALE P0 问题）</span>
+    <span v-else-if="lastScan.rulesFailed && lastScan.errorMessage" class="dq-status-err">　{{ lastScan.errorMessage }}</span>
+  </div>
+  <el-alert v-else-if="lastScan && !lastScan.present" type="info" :closable="false" show-icon style="margin-bottom:12px"
+    title="扫描运行记录尚未初始化（迁移未执行）；首次扫描后可在此查看每日体检状态。"/>
+
   <!-- 公共筛选条件 -->
   <el-card shadow="never" class="dq-filter">
     <el-form :inline="true" size="small">
@@ -41,7 +58,7 @@
       <el-form-item label="时间范围">
         <el-date-picker v-model="timeRange" type="daterange" value-format="yyyy-MM-dd" start-placeholder="起" end-placeholder="止" style="width:220px"/>
       </el-form-item>
-      <el-form-item><el-button type="primary" @click="loadAll">查询</el-button></el-form-item>
+      <el-form-item><el-button type="primary" @click="search">查询</el-button></el-form-item>
     </el-form>
   </el-card>
 
@@ -113,7 +130,8 @@
         </el-table-column>
       </el-table>
       <el-pagination style="margin-top:8px" layout="total, sizes, prev, pager, next"
-        :total="issues.length" :page-sizes="[100,200,500]" v-model:page-size="q.limit" v-model:current-page="page"/>
+        :total="issueTotal" :page-sizes="[50,100,200,500]" v-model:page-size="pageSize" v-model:current-page="page"
+        @current-change="loadIssues" @size-change="onSizeChange"/>
     </el-tab-pane>
 
     <!-- 3. 字段级诊断 -->
@@ -160,7 +178,7 @@
         title="四段区分：API未返回 / 映射失败 / 落库失败 / 计算未使用。NULL 表示未知，不以数据库条数反推 API 完整性。"/>
       <div style="margin-bottom:10px;text-align:right">
         <el-button size="small" type="primary" :loading="syncRefreshing" @click="doRefreshSyncChain">刷新链路快照</el-button>
-        <span style="margin-left:8px;color:#909399;font-size:12px">从真实报表请求记录派生；每日 04:35 自动刷新</span>
+        <span style="margin-left:8px;color:#909399;font-size:12px">快照更新时间：{{ syncUpdatedAt || '未知' }} · 每日 04:35 自动刷新</span>
       </div>
       <el-table :data="syncChain" size="small" border max-height="560">
         <el-table-column prop="taskName" label="任务" width="200"/>
@@ -182,10 +200,17 @@
     <el-tab-pane label="模块体检" name="modules">
       <el-row :gutter="12">
         <el-col :span="6" v-for="d in domains" :key="d.v" style="margin-bottom:12px">
-          <el-card shadow="never" class="dq-card" @click="drillDomain({domain_code:d.v})" style="cursor:pointer">
+          <el-card shadow="never" class="dq-card" :class="domainRuleCount(d.v)===0 ? 'dq-card-uncovered' : ''"
+            @click="domainRuleCount(d.v)===0 ? null : drillDomain({domain_code:d.v})" style="cursor:pointer">
             <div class="dq-card-label">{{d.l}}</div>
-            <div class="dq-card-num">{{ domainIssueCount(d.v) }}</div>
-            <div class="dq-card-sub">条未闭环问题</div>
+            <template v-if="domainRuleCount(d.v)===0">
+              <div class="dq-card-num dq-uncovered">未覆盖</div>
+              <div class="dq-card-sub">暂无检测规则（不是健康，是还没量）</div>
+            </template>
+            <template v-else>
+              <div class="dq-card-num">{{ domainIssueCount(d.v) }}</div>
+              <div class="dq-card-sub">{{ domainRuleCount(d.v) }} 条规则 · 条未闭环问题</div>
+            </template>
           </el-card>
         </el-col>
       </el-row>
@@ -201,7 +226,7 @@
         </el-button>
         <span style="color:#909399;font-size:12px">按问题对象补录到真实源表；已补录 {{ resolvedCount }} 条</span>
       </div>
-      <el-table :data="issues.filter(r=>r.issueStatus!=='RESOLVED')" size="small" border max-height="560">
+      <el-table :data="repairIssues" size="small" border max-height="560">
         <el-table-column label="图片" width="64" align="center">
           <template #default="{row}"><SkuThumb :row="row" :sku-fields="['asin','objectId','sku']" /></template>
         </el-table-column>
@@ -454,9 +479,12 @@ export default {
       scanning: false,
       loading: false,
       page: 1,
+      pageSize: 100,
+      issueTotal: 0,
+      repairIssues: [],
       // 问题工作台默认只看未闭环：已 RESOLVED/IGNORED 的问题（如已补齐真实成本的成本缺失项）
       // 不再占据工作台首屏——"没问题就不展示"。需要追溯历史时用上方「状态」下拉切到 RESOLVED/全部。
-      q: { sellerAccountId:'', asin:'', marketplace:'', domainCode:'', issueType:'', severity:'', issueStatus:'OPEN', assignedUserId:'', limit:500 },
+      q: { sellerAccountId:'', asin:'', marketplace:'', domainCode:'', issueType:'', severity:'', issueStatus:'OPEN', assignedUserId:'' },
       timeRange: [],
       domains: [
         {v:'PRODUCT',l:'商品'},{v:'ORDER',l:'订单'},{v:'FINANCE',l:'财务'},{v:'PROFIT',l:'利润'},
@@ -589,6 +617,28 @@ export default {
     };
   },
   computed: {
+    lastScan() {
+      return (this.overview && this.overview.lastScan) || {};
+    },
+    scanStatusText() {
+      const s = this.lastScan || {};
+      const map = { SUCCESS:'成功', PARTIAL:'部分成功', FAILED:'失败', RUNNING:'执行中' };
+      const st = map[s.status] || s.status || '未知';
+      return (s.startedAt || '未知时间') + ' · ' + st;
+    },
+    scanDurationText() {
+      const ms = Number(this.lastScan.durationMs || 0);
+      if (!ms) return '-';
+      return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms';
+    },
+    syncUpdatedAt() {
+      let max = '';
+      (this.syncChain || []).forEach(r => {
+        const v = String(r.updated_at || r.updatedAt || '');
+        if (v && v > max) max = v;
+      });
+      return max;
+    },
     statCards() {
       const o = this.overview || {};
       return [
@@ -598,9 +648,9 @@ export default {
         {label:'P0 严重', value: o.p0Issues||0, cls:'dq-danger', sub:'未闭环·影响财务/利润/链路'}
       ];
     },
-    // 待补录问题（未闭环；支持补录的优先，全部列出去掉纯跳转的由表单提示）
+    // 待补录问题（未闭环；修复任务页独立加载，不受问题列表分页影响）
     repairableIssues() {
-      return (this.issues || []).filter(r => r.issueStatus !== 'RESOLVED');
+      return (this.repairIssues || []).filter(r => r.issueStatus !== 'RESOLVED');
     },
     resolvedCount() {
       return (this.issues || []).filter(r => r.issueStatus === 'RESOLVED').length;
@@ -629,10 +679,35 @@ export default {
     loadAll() {
       this.loading = true;
       dqApi.overview().then(r => { this.overview = r.data || r || {}; }).catch(()=>{});
-      dqApi.issues(this.buildQuery()).then(r => { this.issues = r.data || []; }).catch(()=>{ this.issues=[]; }).finally(()=>{ this.loading=false; });
+      this.loadIssues();
+      this.loadRepairIssues();
       dqApi.rules({}).then(r => { this.rules = r.data || []; }).catch(()=>{});
       dqApi.formulas({}).then(r => { this.formulas = r.data || []; }).catch(()=>{});
       dqApi.syncChain({}).then(r => { this.syncChain = r.data || []; }).catch(()=>{});
+    },
+    search() {
+      this.page = 1;
+      this.loadAll();
+    },
+    // 问题列表：服务端分页（total 与筛选同口径，1937+ 条全部可达，不再被 LIMIT 500 截断）
+    loadIssues() {
+      const q = Object.assign(this.buildQuery(), { page: this.page, pageSize: this.pageSize });
+      delete q.limit;
+      this.loading = true;
+      dqApi.issuesPage(q).then(r => {
+        const d = r.data || {};
+        this.issues = d.rows || [];
+        this.issueTotal = d.total || 0;
+      }).catch(()=>{ this.issues = []; this.issueTotal = 0; }).finally(()=>{ this.loading = false; });
+    },
+    onSizeChange() {
+      this.page = 1;
+      this.loadIssues();
+    },
+    // 修复任务页：未闭环队列独立加载（最多 500 条），避免分页导致"逐条补录"只覆盖当前页
+    loadRepairIssues() {
+      const q = Object.assign(this.buildQuery(), { issueStatus: 'OPEN', limit: 500 });
+      dqApi.issues(q).then(r => { this.repairIssues = r.data || []; }).catch(()=>{ this.repairIssues = []; });
     },
     doRefreshSyncChain() {
       this.syncRefreshing = true;
@@ -644,15 +719,18 @@ export default {
     },
     onTab(tab) {
       const n = tab.name;
-      if (n === 'issues' || n === 'diagnose' || n === 'repair') {
-        dqApi.issues(this.buildQuery()).then(r => { this.issues = r.data || []; });
+      if (n === 'issues' || n === 'diagnose') {
+        this.loadIssues();
+      } else if (n === 'repair') {
+        this.loadRepairIssues();
       }
     },
     runScan(type) {
       this.scanning = true;
       dqApi.scan({ scanType: type }).then(r => {
         const s = r.data || {};
-        this.$message.success('扫描完成：命中 '+(s.issuesFound||0)+' 条，执行规则 '+(s.rulesRan||0)+' 条，失败 '+(s.rulesFailed||0)+' 条');
+        this.$message.success('扫描完成：命中 '+(s.issuesFound||0)+' 条，自动闭环 '+(s.issuesClosed||0)+' 条，执行规则 '+(s.rulesRan||0)+' 条，失败 '+(s.rulesFailed||0)+' 条');
+        this.page = 1;
         this.loadAll();
       }).catch(e => { this.$message.error('扫描失败：'+(e.message||'未知错误')); }).finally(()=>{ this.scanning=false; });
     },
@@ -662,8 +740,9 @@ export default {
       this.q.domainCode = row.domain_code;
       this.q.issueStatus = '';
       this.q.severity = '';
+      this.page = 1;
       this.activeTab = 'issues';
-      dqApi.issues(this.buildQuery()).then(r => { this.issues = r.data || []; });
+      this.loadIssues();
     },
     drillSeverity(row) {
       // 从健康总览下钻：按级别查看。清空默认 OPEN 筛选，展示该级别历史全量
@@ -671,8 +750,12 @@ export default {
       this.q.severity = row.severity;
       this.q.issueStatus = '';
       this.q.domainCode = '';
+      this.page = 1;
       this.activeTab = 'issues';
-      dqApi.issues(this.buildQuery()).then(r => { this.issues = r.data || []; });
+      this.loadIssues();
+    },
+    domainRuleCount(domain) {
+      return (this.rules || []).filter(r => (r.domainCode || r.domain_code) === domain && Number(r.enabled) === 1).length;
     },
     domainIssueCount(domain) {
       const d = (this.overview.byDomain||[]).find(x => x.domain_code===domain);
@@ -894,6 +977,17 @@ export default {
 .dq-warn { color:#e6a23c; }
 .dq-danger { color:#f56c6c; }
 .dq-empty { color:#999; font-size:12px; padding:12px 0; }
+/* Phase0 体检状态条 */
+.dq-statusbar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px 12px; margin-bottom:12px;
+  border-radius:4px; font-size:12px; border:1px solid #e4e7ed; background:#f5f7fa; color:#606266; }
+.dq-status-ok { border-color:#c2e7b0; background:#f0f9eb; color:#529b2e; }
+.dq-status-warn { border-color:#f3d19e; background:#fdf6ec; color:#b88230; }
+.dq-status-bad { border-color:#fab6b6; background:#fef0f0; color:#c45656; }
+.dq-status-dot { width:8px; height:8px; border-radius:50%; background:currentColor; display:inline-block; }
+.dq-status-sep { color:#dcdfe6; }
+.dq-status-err { color:#f56c6c; }
+.dq-card-uncovered { opacity:.75; background:#fafafa; }
+.dq-uncovered { font-size:18px !important; color:#909399 !important; }
 .dq-sku-link { padding:0; height:auto; font-weight:600; }
 .dq-sku-link:hover { text-decoration:underline; }
 .ev-meta p { margin:6px 0; font-size:13px; }

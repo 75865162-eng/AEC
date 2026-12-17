@@ -37,8 +37,16 @@ public class DqDetectEngine {
         this.issueMapper = issueMapper;
     }
 
-    /** 检测单条规则，返回新发现/更新的问题数。 */
+    /** 检测单条规则，返回新发现/更新的问题数（兼容旧调用，无扫描会话）。 */
     public int runRule(DqRule rule) {
+        return runRule(rule, null);
+    }
+
+    /**
+     * 检测单条规则，返回本轮命中的问题数；命中行写入 last_seen_run_id 供扫描结算自动闭环。
+     * check_sql 执行失败时记录 SYNC_ERROR 问题后向上抛出，由调用方标记规则失败（失败规则不结算，绝不误关问题）。
+     */
+    public int runRule(DqRule rule, Long runId) {
         if (rule == null || rule.getEnabled() == null || rule.getEnabled() != 1) return 0;
         String sql = rule.getCheckSql();
         if (!isReadOnlySelect(sql)) {
@@ -48,7 +56,7 @@ public class DqDetectEngine {
         try {
             rows = jdbcTemplate.queryForList(sql);
         } catch (Exception e) {
-            // 规则 SQL 执行失败不影响其它规则；记录到该规则的 error 问题，不臆造业务数据
+            // 规则 SQL 执行失败：留下 SYNC_ERROR 问题便于首页可见，同时向上抛出标记本规则失败
             DqIssue err = buildBase(rule);
             err.setObjectType("RULE");
             err.setObjectId(rule.getRuleCode());
@@ -58,8 +66,13 @@ public class DqDetectEngine {
             err.setIssueTitle("检测规则执行失败: " + rule.getRuleCode());
             err.setIssueDescription(String.valueOf(e.getMessage()));
             err.setIssueKey(md5(joinKey(err)));
-            issueMapper.upsertIssue(err);
-            return 0;
+            err.setLastSeenRunId(runId);
+            try {
+                issueMapper.upsertIssue(err);
+            } catch (Exception ignore) {
+                // 兜底写入失败不得吞掉原始异常
+            }
+            throw new IllegalStateException("规则 check_sql 执行失败: " + rule.getRuleCode() + " -> " + e.getMessage(), e);
         }
         int n = 0;
         Date now = new Date();
@@ -73,13 +86,23 @@ public class DqDetectEngine {
             issue.setAsin(asin);
             issue.setMarketplace(marketplace);
             issue.setCurrentValue(currentValue);
+            // 规则 SQL 如提供 expected_value / affected_count / affected_amount / currency 则采用（不提供保持 NULL，不臆造）
+            issue.setExpectedValue(str(row.get("expected_value")));
+            issue.setAffectedAmount(str(row.get("affected_amount")));
+            issue.setCurrency(str(row.get("currency")));
+            Object ac = row.get("affected_count");
+            if (ac instanceof Number) {
+                issue.setAffectedCount(((Number) ac).intValue());
+            } else {
+                issue.setAffectedCount(1); // 每条检测行对应一个受影响对象；聚合统计由 count_sql 另算
+            }
             issue.setIssueKey(md5(joinKey(issue)));
             issue.setFirstDetectedAt(now);
             issue.setLastDetectedAt(now);
+            issue.setLastSeenRunId(runId);
             // 防御：object_id 可能为 NULL（如商品关键字段全缺失的场景），str() 返回 null，
             // 直接 isEmpty() 会抛 NPE 被外层 runScan 静默吞掉导致整条规则失败。
             issue.setIssueTitle(rule.getRuleName() + (objectId == null || objectId.isEmpty() ? "" : " · " + objectId));
-            issue.setAffectedCount(1); // 每条检测行对应一个受影响对象；聚合统计由 count_sql 另算
             issueMapper.upsertIssue(issue);
             // 证据：保存该行原始数据（去除计算别名外保留全部列），可追溯到具体业务记录
             StringBuilder raw = new StringBuilder();

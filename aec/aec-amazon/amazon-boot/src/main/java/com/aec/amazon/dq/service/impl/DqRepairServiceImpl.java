@@ -240,7 +240,7 @@ public class DqRepairServiceImpl implements DqRepairService {
         String after = weightsSnapshot(w);
         audit(issue, "w1..w12", before, after, op, ok ? "SUCCESS" : "FAILED", "source=MANUAL");
         if (ok) {
-            issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+            issueMapper.resolveIssueWithReason(issueKey(issue), op, "REPAIRED");
             out.put("ok", true); out.put("targetTable", "product_seasonality_weights");
             out.put("before", before); out.put("after", after); out.put("version", r.get("version"));
         } else {
@@ -279,7 +279,7 @@ public class DqRepairServiceImpl implements DqRepairService {
         // 触发利润重算（成本源变了必须重算派生表，否则数据不一致）
         Map<String, Object> recalc = profitV2Service.recalculate(false, null);
         audit(issue, "local_fifo_cost", before, cost.toPlainString(), op, "SUCCESS", extra + ";recalc=" + brief(recalc));
-        issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+        issueMapper.resolveIssueWithReason(issueKey(issue), op, "REPAIRED");
         out.put("ok", true); out.put("targetTable", "t_amz_settlement_summary_sku_month.local_fifo_cost");
         out.put("before", before); out.put("after", cost.toPlainString());
         out.put("updatedRows", n); out.put("recalc", brief(recalc));
@@ -311,7 +311,7 @@ public class DqRepairServiceImpl implements DqRepairService {
         int n = jdbcTemplate.update("UPDATE db_amazon.t_product_info SET " + set + " WHERE id = ?", args.toArray());
         audit(issue, String.join(",", v.keySet()), before, String.valueOf(v), op, n > 0 ? "SUCCESS" : "FAILED", "byId=" + id);
         if (n > 0) {
-            issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+            issueMapper.resolveIssueWithReason(issueKey(issue), op, "REPAIRED");
             out.put("ok", true); out.put("targetTable", "t_product_info");
             out.put("before", before); out.put("after", String.valueOf(v)); out.put("updatedRows", n);
         } else {
@@ -333,7 +333,7 @@ public class DqRepairServiceImpl implements DqRepairService {
             audit(issue, "report", null, "authid=" + authid + ",start=" + start + ",end=" + end, op,
                     ok ? "SUCCESS" : "FAILED", "feign=advschedule/requestReportByDate");
             if (ok) {
-                issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+                issueMapper.resolveIssueWithReason(issueKey(issue), op, "REPAIRED");
                 out.put("ok", true); out.put("mode", "REPULL");
                 out.put("note", "已触发广告报表重新拉取；数据入库为异步，请稍后复检");
             } else {
@@ -374,7 +374,7 @@ public class DqRepairServiceImpl implements DqRepairService {
         }
         if (n <= 0) { audit(issue, "goal", before, goal, op, "FAILED", "rows=0"); out.put("reason", "经营目标主档写入影响0行"); return; }
         audit(issue, "goal", before, goal, op, "SUCCESS", "sku=" + sku + ";market=" + mk);
-        issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+        issueMapper.resolveIssueWithReason(issueKey(issue), op, "REPAIRED");
         out.put("ok", true); out.put("targetTable", "product_strategy_profile.goal");
         out.put("before", before); out.put("after", goal); out.put("updatedRows", n);
     }
@@ -399,7 +399,7 @@ public class DqRepairServiceImpl implements DqRepairService {
                 "UPDATE db_amazon.t_product_info SET openDate = ?, refreshtime = NOW() WHERE id = ?", openDate, id);
         if (n <= 0) { audit(issue, "openDate", before, openDate, op, "FAILED", "rows=0"); out.put("reason", "上架日期写入影响0行"); return; }
         audit(issue, "openDate", before, openDate, op, "SUCCESS", "sku=" + sku + ";market=" + mk + ";id=" + id);
-        issueMapper.updateStatus(issueKey(issue), "RESOLVED", op);
+        issueMapper.resolveIssueWithReason(issueKey(issue), op, "REPAIRED");
         out.put("ok", true); out.put("targetTable", "t_product_info.openDate");
         out.put("before", before); out.put("after", openDate); out.put("updatedRows", n);
     }
