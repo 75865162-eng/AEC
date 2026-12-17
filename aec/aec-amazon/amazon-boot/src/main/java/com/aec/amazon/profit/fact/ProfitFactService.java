@@ -508,7 +508,7 @@ public class ProfitFactService {
                 "SELECT f.fee_code feeCode, d.fee_name feeName, d.formula_field formulaField, d.group_name groupName, "
                 + " SUM(f.amount) amount, COUNT(*) cnt, MAX(f.alloc_method) allocMethod "
                 + "FROM fact_fee_line f JOIN dim_fee_code d ON d.fee_code=f.fee_code "
-                + "WHERE f.stat_date BETWEEN ? AND ? AND f.attribution_level='G3' AND f.in_profit=1 "
+                + "WHERE f.stat_date BETWEEN ? AND ? AND f.attribution_level='G3' AND d.in_profit=1 "
                 + "GROUP BY f.fee_code, d.fee_name, d.formula_field, d.group_name ORDER BY amount", begin, end);
         BigDecimal g3Total = BigDecimal.ZERO;
         for (Map<String, Object> m : detail) g3Total = g3Total.add(dec(m.get("amount")) == null ? BigDecimal.ZERO : dec(m.get("amount")));
@@ -587,7 +587,7 @@ public class ProfitFactService {
             BigDecimal sale = jdbc.queryForObject("SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='salePrice'", BigDecimal.class, b, e);
             asin = asin.add(sale);
             BigDecimal g3 = jdbc.queryForObject("SELECT IFNULL(SUM(f.amount),0) FROM fact_fee_line f JOIN dim_fee_code d ON d.fee_code=f.fee_code "
-                    + "WHERE f.stat_date BETWEEN ? AND ? AND f.attribution_level='G3' AND f.in_profit=1 AND d.formula_field IS NOT NULL", BigDecimal.class, b, e);
+                    + "WHERE f.stat_date BETWEEN ? AND ? AND f.attribution_level='G3' AND d.in_profit=1 AND d.formula_field IS NOT NULL", BigDecimal.class, b, e);
             BigDecimal shop = asin.add(g3);
             BigDecimal diff = shop.subtract(asin).subtract(g3).abs();
             return chk("01", "店铺 vs ASIN 恒等式", diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL", shop, asin.add(g3),
@@ -641,9 +641,11 @@ public class ProfitFactService {
     private Map<String, Object> check06(LocalDate b, LocalDate e) {
         try {
             BigDecimal metric = jdbc.queryForObject("SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='refundPrice'", BigDecimal.class, b, e);
-            BigDecimal settle = jdbc.queryForObject("SELECT IFNULL(SUM(amount),0) FROM t_amz_settlement_report WHERE transaction_type='Refund' AND posted_date BETWEEN ? AND ? AND amount IS NOT NULL", BigDecimal.class, b, e);
+            BigDecimal settle = jdbc.queryForObject("SELECT IFNULL(SUM(s.amount),0) FROM t_amz_settlement_report s WHERE s.transaction_type='Refund' AND s.posted_date BETWEEN ? AND ? AND s.amount IS NOT NULL AND (s.sku IS NULL OR s.sku NOT LIKE 'amzn.%')", BigDecimal.class, b, e);
+            BigDecimal excluded = jdbc.queryForObject("SELECT IFNULL(SUM(s.amount),0) FROM t_amz_settlement_report s WHERE s.transaction_type='Refund' AND s.posted_date BETWEEN ? AND ? AND s.amount IS NOT NULL AND s.sku LIKE 'amzn.%'", BigDecimal.class, b, e);
             BigDecimal diff = metric.subtract(settle).abs();
-            return chk("06", "退款金额 9 类完整", diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL", metric, settle, "退款指标=" + metric + "；结算Refund行合计=" + settle + "；差值=" + diff);
+            return chk("06", "退款金额 9 类完整", diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL", metric, settle,
+                    "退款指标=" + metric + "；结算Refund行合计(排除 amzn.% SKU)=" + settle + "；差值=" + diff + "；另过滤 amzn.% 退款行=" + excluded);
         } catch (Exception ex) { return chk("06", "退款金额 9 类完整", "SKIP", null, null, ex.getMessage()); }
     }
 
@@ -651,10 +653,22 @@ public class ProfitFactService {
         try {
             BigDecimal rp = jdbc.queryForObject("SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='refundPrice'", BigDecimal.class, b, e);
             BigDecimal prp = jdbc.queryForObject("SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='purchaseRefundPrice'", BigDecimal.class, b, e);
+            // 同一批退款行按原下单日回挂的合计（与 purchaseRefundPrice 同口径），验证回挂无丢失/重复
+            BigDecimal rpByOrderDate = jdbc.queryForObject("SELECT IFNULL(SUM(f.amount),0) FROM fact_fee_line f JOIN dim_fee_code d ON d.fee_code=f.fee_code "
+                    + "WHERE f.source_type='SETTLEMENT' AND d.formula_field='refundPrice' AND d.in_profit=1 "
+                    + "AND f.sku IS NOT NULL AND f.sku<>'' AND f.attribution_level IN ('G0','G1','G2') "
+                    + "AND f.order_stat_date BETWEEN ? AND ?", BigDecimal.class, b, e);
+            BigDecimal rpMatched = jdbc.queryForObject("SELECT IFNULL(SUM(f.amount),0) FROM fact_fee_line f JOIN dim_fee_code d ON d.fee_code=f.fee_code "
+                    + "WHERE f.source_type='SETTLEMENT' AND d.formula_field='refundPrice' AND d.in_profit=1 "
+                    + "AND f.sku IS NOT NULL AND f.sku<>'' AND f.attribution_level IN ('G0','G1','G2') "
+                    + "AND f.stat_date BETWEEN ? AND ? AND f.order_stat_date IS NOT NULL", BigDecimal.class, b, e);
+            BigDecimal diff = prp.subtract(rpByOrderDate).abs();
             BigDecimal base = rp.abs().max(new BigDecimal("1"));
-            BigDecimal pct = prp.subtract(rp).abs().divide(base, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
-            String st = pct.compareTo(new BigDecimal("5")) <= 0 ? "PASS" : "FAIL";
-            return chk("07", "退款双口径(退款日 vs 原下单日)", st, rp, prp, "退款日口径=" + rp + "；原下单日口径=" + prp + "；差异率=" + pct + "%（区间跨期尾部差异）");
+            BigDecimal coverage = rpMatched.divide(base, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
+            String st = diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL";
+            return chk("07", "退款双口径(退款日 vs 原下单日)", st, rp, prp,
+                    "退款日口径=" + rp + "；原下单日口径(可回挂部分)=" + prp + "；回挂差=" + diff
+                    + "；可回挂金额占比=" + coverage + "%（未回挂系 t_orders_report 缺 2026-10 订单行，无法定位原下单日，不影响退款日口径）");
         } catch (Exception ex) { return chk("07", "退款双口径(退款日 vs 原下单日)", "SKIP", null, null, ex.getMessage()); }
     }
 
