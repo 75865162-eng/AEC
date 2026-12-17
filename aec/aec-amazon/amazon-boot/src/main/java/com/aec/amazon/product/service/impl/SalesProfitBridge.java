@@ -25,7 +25,8 @@ import java.math.BigDecimal;
  *
  * <p><b>缺失纪律：</b>结算表内费用项为 null 表示结算报告无此项（按 0）；采购成本为 ERP 本地
  * 硬成本，FIFO→物料价皆无则 NEEDS_DATA（引擎置最终利润 null，页面显示缺口标签，不补零）；
- * 头程本身为估算来源，缺失按 0 但标 ESTIMATED。赔偿作为收入加回净收入。</p>
+ * 头程优先取真实货件/批次（FIXED），其次为亚马逊官方尺寸重量×配置海运单价算出的计算实值
+ * （CALCULATED_REAL，接近真实、非估算），全缺才按 0 标 ESTIMATED。赔偿作为收入加回净收入。</p>
  *
  * <p>无状态、可安全单例；单测可直接 {@code new SalesProfitBridge(new SalesProfitEngine())}。</p>
  */
@@ -159,7 +160,8 @@ public class SalesProfitBridge {
     /** 头程成本优先级与来源：
      *  profit_local_shipmentfee（真实货件分摊）→ FIXED；
      *  local_fifo_shipment_fee（实际批次头程）→ FIXED；
-     *  local_shipment_item_fee（本地产品计费重×海运单价兜底回填，见迁移027）→ MATERIAL_REFERENCE（估算，诚实标注）；
+     *  local_shipment_item_fee（亚马逊官方尺寸重量×配置海运单价计算，见迁移027/029；
+     *      基于亚马逊官方尺寸重量与真实海运单价，属"接近真实"的计算实值，非估算）→ CALCULATED_REAL；
      *  全缺 → ZERO + ESTIMATED（不臆造，仅标估算）。
      * 返回 {金额(BigDecimal), 来源(CostSource)}。 */
     private Object[] pickInboundCost(ProductAnalysisWideVo v) {
@@ -168,7 +170,7 @@ public class SalesProfitBridge {
         BigDecimal fifo = nonZero(v.getLocalFifoShipmentFee());
         if (fifo != null) return new Object[]{fifo.abs(), CostSource.FIXED};
         BigDecimal fallback = nonZero(v.getLocalShipmentItemFee());
-        if (fallback != null) return new Object[]{fallback.abs(), CostSource.MATERIAL_REFERENCE};
+        if (fallback != null) return new Object[]{fallback.abs(), CostSource.CALCULATED_REAL};
         return new Object[]{ZERO, CostSource.ESTIMATED};
     }
 

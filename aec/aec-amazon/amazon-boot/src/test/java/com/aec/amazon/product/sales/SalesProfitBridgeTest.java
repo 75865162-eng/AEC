@@ -174,7 +174,7 @@ public class SalesProfitBridgeTest {
         assertEquals(0, bd("561").compareTo(operating), "逐项明细可复算最终利润");
     }
 
-    /** 头程来源标注：真实货件→FIXED；本地产品计费重兜底回填(迁移027)→MATERIAL_REFERENCE(估算)；全缺→ESTIMATED。 */
+    /** 头程来源标注：真实货件→FIXED；亚马逊尺寸×海运单价计算兜底(迁移027/028)→CALCULATED_REAL(计算实值,非估算)；全缺→ESTIMATED。 */
     @Test
     public void inboundSourceLabeling() {
         // 1) 真实货件头程（profit_local_shipmentfee）→ FIXED
@@ -183,14 +183,15 @@ public class SalesProfitBridgeTest {
         real.setLocalShipmentItemFee(null);
         assertEquals("商品固定成本", bridge.calculate(real).getInboundSource(), "真实货件头程标 FIXED(商品固定成本)");
 
-        // 2) 重量兜底回填头程（local_shipment_item_fee）→ MATERIAL_REFERENCE（估算，不伪装真实）
+        // 2) 计算实值兜底头程（local_shipment_item_fee，亚马逊尺寸重量×海运单价）→ CALCULATED_REAL（接近真实，不标估算）
+        //    full() 采购为 FIFO 真实成本，故整体不应标 estimated——这正是用户「海运兜底是接近真实值」的诉求
         ProductAnalysisWideVo fallback = full();
         fallback.setProfitLocalShipmentfee(null);
         fallback.setLocalFifoShipmentFee(null);
         fallback.setLocalShipmentItemFee(bd("9.8388"));
         SalesProfitResult rf = bridge.calculate(fallback);
-        assertEquals("物料表参考单价", rf.getInboundSource(), "计费重兜底头程标估算，诚实");
-        assertTrue(rf.isEstimated(), "含估算来源应标 estimated");
+        assertEquals("计算实值", rf.getInboundSource(), "亚马逊尺寸×海运单价兜底头程标 CALCULATED_REAL(计算实值)");
+        assertFalse(rf.isEstimated(), "计算实值为接近真实成本，不应标 estimated");
 
         // 3) 头程全缺 → ESTIMATED（按 0，标估算）
         ProductAnalysisWideVo none = full();

@@ -56,7 +56,7 @@ public class SalesProfitResult {
     private String shopStatus;
 
     // ===== 质量标识 =====
-    /** 是否含估算：成本来源为 ESTIMATED/MATERIAL_REFERENCE 或 FORECAST 模式 */
+    /** 是否含估算：成本来源 isEstimated()=true（ESTIMATED/MATERIAL_REFERENCE）或 FORECAST 模式；CALCULATED_REAL 为接近真实，不算估算 */
     private boolean estimated;
     /** 估算项清单 */
     private List<String> estimatedItems = new ArrayList<>();
