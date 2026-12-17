@@ -131,7 +131,7 @@ import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 				baseforms:{sku:'',name:'',englishName:'',imgfile:{},pkgimgfile:{},
 				taglist:"",effectivedate:new Date(),issfg:"0",isDelete:false},
 				supplierforms:[],
-				specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0},
+				specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0,seaFreight:12},
 				consforms:[],
         custom:{},
 				logisforms:[{cname:'',ename:'',price:0}],
@@ -159,7 +159,7 @@ import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 										baseforms:{sku:'',name:'',englishName:'',imgfile:{},pkgimgfile:{},
 												   taglist:"",effectivedate:new Date(),issfg:"0",isDelete:false},
 					  										supplierforms:[],
-					  										specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0},
+					  										specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0,seaFreight:12},
 					  										consforms:[],
                                 custom:{},
 					  										logisforms:[],
@@ -209,6 +209,7 @@ import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 					 	  specsformsData.boxdim=boxdim;
 					 }
 					 specsformsData.boxnum=res.data.material.boxnum;
+					 specsformsData.seaFreight=(res.data.material.seaFreight!=null && res.data.material.seaFreight!="")?res.data.material.seaFreight:12;
 					 state.forms.specsforms=specsformsData;
 					 state.forms.consforms=res.data.consumableList;
 					 state.forms.baseforms.taglist=res.data.taglist;
@@ -262,6 +263,8 @@ import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 					}
 					var skustr=state.forms.baseforms.sku.toString();
 					datas.material=state.forms.baseforms;
+					// 海运运费单价：规格信息里维护，落到物料主表 sea_freight(头程按重量兜底用)
+					datas.material.seaFreight=state.forms.specsforms.seaFreight;
 					if(type=="product"){
 						datas.material.mtype=0;
 					}

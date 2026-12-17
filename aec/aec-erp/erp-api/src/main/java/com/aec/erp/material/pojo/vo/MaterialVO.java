@@ -181,6 +181,10 @@ public class MaterialVO  extends ErpBaseEntity{
     @ApiModelProperty(value = "价格")
     @TableField(value="price_ship_wavg")
     private BigDecimal priceShipWavg;
+
+    @ApiModelProperty(value = "海运运费单价(元/kg),头程按重量兜底用")
+    @TableField(value="sea_freight")
+    private BigDecimal seaFreight;
     
     @ApiModelProperty(value = "创建人ID【系统填写】")
     @TableField(value = "creator")

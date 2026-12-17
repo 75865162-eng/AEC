@@ -106,6 +106,9 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
         // 系统既有范式（ProductInOptMapper：m.sku = i.asin）：ERP 本地产品主档 sku 实为 ASIN。
         // 一次性批量加载避免逐行查库；匹配不到保持空，绝不以 0 填充。
         Map<String, BigDecimal> localCostBySku = loadLocalProductCost();
+        // 头程运费兜底映射：seller sku → 本地产品计费重(max(实重,体积重)) × 海运运费单价(元/kg)。
+        // 仅在月表 local_shipment_item_fee 为空/0 时使用；无本地尺寸重量或单价 → 不放入映射（保持 null）。
+        Map<String, BigDecimal> localInboundCostBySku = loadLocalInboundCost();
 
         SimpleDateFormat ymd = new SimpleDateFormat("yyyy-MM-dd");
 
@@ -147,12 +150,18 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
             BigDecimal fifoCost = nonZeroOrNull(s.getLocalFifoCost());
             BigDecimal localCost = fifoCost != null ? null : localCostBySku.get(s.getSku());
             r.setPurchaseCost(fifoCost != null ? fifoCost : localCost);
-            r.setInboundCost(null);                     // 源表无独立头程字段 -> null（缺失不补零）
+            // 头程物流费用：真实货件头程(local_shipment_item_fee)>0 优先；
+            // 否则按本地产品计费重 × 海运运费单价兜底；两者皆无 -> null（引擎判 NEEDS_DATA，工作台报"本地数据缺失"）。
+            BigDecimal realInbound = nonZeroOrNull(s.getLocalShipmentItemFee());
+            BigDecimal inboundCost = realInbound != null ? realInbound.abs() : localInboundCostBySku.get(s.getSku());
+            r.setInboundCost(inboundCost);
             r.setCustomFee(nonZeroOrNull(s.getFinSumFee()));        // fin_sum 源表全 0 -> null
 
             r.setRawDataVersion("src=t_amz_settlement_summary_sku_month");
-            r.setCostVersion(fifoCost != null ? "fifo=local_fifo_cost"
-                    : (localCost != null ? "local_product_price=asin-matched" : "fifo=v0(no-history-in-source)"));
+            String inboundSrc = realInbound != null ? "|inbound=real_shipment"
+                    : (inboundCost != null ? "|inbound=weight_fallback" : "|inbound=none");
+            r.setCostVersion((fifoCost != null ? "fifo=local_fifo_cost"
+                    : (localCost != null ? "local_product_price=asin-matched" : "fifo=v0(no-history-in-source)")) + inboundSrc);
             r.setCalcScope("A4.recalculate");
 
             // ---- 2) 调用唯一引擎（毛利润+毛利率同源，缺失不补零）----
@@ -299,6 +308,80 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
             log.warn("[profit-v2] 加载 FNSKU 型本地成本映射失败，跳过该兜底: {}", e.toString());
         }
         return out;
+    }
+
+    /**
+     * 加载本地产品头程运费兜底映射：key = seller sku / ASIN / FNSKU，value = 计费重 × 海运运费单价。
+     *
+     * <p>计费重 = max(实重 kg, 体积重 kg)，体积重 = 长×宽×高(cm) / 5000（电商货代通用弃重口径，
+     * 与 InputDimensions.DIM_BASE=5000 一致）。海运运费单价取 t_erp_material.sea_freight（元/kg，默认 12）。
+     * 尺寸重量取物料 itemdimensions → db_erp.t_dimensions。任一必需值缺失（无尺寸/无重量/无单价）则不放入映射，
+     * 交由利润引擎判 NEEDS_DATA，工作台按"本地数据缺失"提示，绝不臆造按 0 计。</p>
+     */
+    private Map<String, BigDecimal> loadLocalInboundCost() {
+        Map<String, BigDecimal> out = new HashMap<>();
+        // 计费重 = GREATEST(实重, 体积重)；体积重 = L*W*H/5000；运费 = 计费重 * sea_freight
+        // 三条 key 链路与 loadLocalProductCost 一致：seller-sku→asin、ASIN型sku、FNSKU→asin。
+        String chargeExpr = "GREATEST(d.weight, ROUND(d.length * d.width * d.height / 5000, 4)) * m.sea_freight";
+        String dimJoin = " JOIN db_erp.t_dimensions d ON d.id = m.itemdimensions ";
+        String dimWhere = " AND d.weight IS NOT NULL AND d.weight > 0 "
+                + "AND d.length IS NOT NULL AND d.length > 0 "
+                + "AND d.width IS NOT NULL AND d.width > 0 "
+                + "AND d.height IS NOT NULL AND d.height > 0 "
+                + "AND m.sea_freight IS NOT NULL AND m.sea_freight > 0 ";
+
+        // 链路1：seller sku → t_product_info.asin → t_erp_material → t_dimensions
+        try {
+            String sql = "SELECT p.sku AS k, MIN(" + chargeExpr + ") AS inbound "
+                    + "FROM db_amazon.t_product_info p "
+                    + "JOIN db_erp.t_erp_material m ON m.sku = p.asin AND m.isDelete = 0 "
+                    + dimJoin
+                    + "WHERE p.sku IS NOT NULL AND p.sku <> '' "
+                    + "AND p.asin IS NOT NULL AND p.asin <> '' AND p.asin <> 'Non-ASIN' "
+                    + dimWhere
+                    + "GROUP BY p.sku";
+            putInboundMap(out, sql, "k", "inbound", false);
+        } catch (Exception e) {
+            log.warn("[profit-v2] 加载头程兜底(seller-sku链路)失败: {}", e.toString());
+        }
+        // 链路2：ASIN 型 sku（sku 本身以 B0 开头）
+        try {
+            String sql = "SELECT m.sku AS k, MIN(" + chargeExpr + ") AS inbound "
+                    + "FROM db_erp.t_erp_material m " + dimJoin
+                    + "WHERE m.sku LIKE 'B0%' AND m.isDelete = 0 " + dimWhere
+                    + "GROUP BY m.sku";
+            putInboundMap(out, sql, "k", "inbound", true);
+        } catch (Exception e) {
+            log.warn("[profit-v2] 加载头程兜底(ASIN链路)失败: {}", e.toString());
+        }
+        // 链路3：FNSKU 型 sku → t_product_info.asin → t_erp_material → t_dimensions
+        try {
+            String sql = "SELECT pi.fnsku AS k, MIN(" + chargeExpr + ") AS inbound "
+                    + "FROM db_amazon.t_product_info pi "
+                    + "JOIN db_erp.t_erp_material m ON m.sku = pi.asin AND m.isDelete = 0 "
+                    + dimJoin
+                    + "WHERE pi.fnsku IS NOT NULL AND pi.fnsku <> '' "
+                    + "AND pi.asin IS NOT NULL AND pi.asin <> '' AND pi.asin <> 'Non-ASIN' "
+                    + dimWhere
+                    + "GROUP BY pi.fnsku";
+            putInboundMap(out, sql, "k", "inbound", true);
+        } catch (Exception e) {
+            log.warn("[profit-v2] 加载头程兜底(FNSKU链路)失败: {}", e.toString());
+        }
+        return out;
+    }
+
+    /** 执行头程兜底查询并写入映射；putIfAbsent=仅当 key 未命中时补入，保证链路优先级。 */
+    private void putInboundMap(Map<String, BigDecimal> out, String sql, String keyCol, String valCol, boolean putIfAbsent) {
+        for (Map<String, Object> row : jdbcTemplate.queryForList(sql)) {
+            Object key = row.get(keyCol);
+            Object val = row.get(valCol);
+            if (key == null || val == null) continue;
+            BigDecimal c = (val instanceof BigDecimal) ? (BigDecimal) val : new BigDecimal(String.valueOf(val));
+            if (c.signum() <= 0) continue;
+            if (putIfAbsent) out.putIfAbsent(String.valueOf(key), c);
+            else out.put(String.valueOf(key), c);
+        }
     }
 
     private ProfitResultV2 toEntity(ProfitEngineResult r, AmzSettlementSummarySkuMonth s, String version) {

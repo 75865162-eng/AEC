@@ -640,6 +640,8 @@ public class MaterialServiceImpl extends  ServiceImpl<MaterialMapper,Material> i
 			material.setCreatedate(new Date());
 		}
 		material.setPrice(materialvo.getPrice());
+		// 海运运费单价(元/kg)：头程按重量兜底用；空值兜底 12，保证旧数据的 VO 不覆盖为 null
+		material.setSeaFreight(materialvo.getSeaFreight() != null ? materialvo.getSeaFreight() : new BigDecimal("12"));
 		material.setOtherCost(materialvo.getOtherCost());
 		material.setBoxnum(materialvo.getBoxnum());
 		material.setAddfee(materialvo.getAddfee());

@@ -21398,6 +21398,7 @@ CREATE TABLE IF NOT EXISTS `t_erp_material` (
   `is_ass_price` bit(1) DEFAULT NULL,
   `price_wavg` decimal(16,4) DEFAULT NULL,
   `price_ship_wavg` decimal(16,4) DEFAULT NULL,
+  `sea_freight` decimal(20,8) DEFAULT 12.00000000 COMMENT '海运运费单价(元/kg),头程按重量兜底用',
   `addfee` decimal(16,4) DEFAULT NULL,
   `createdate` datetime DEFAULT NULL,
   `creator` bigint unsigned DEFAULT NULL,

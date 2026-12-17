@@ -45,6 +45,12 @@
 	<el-form-item label=" 单箱数量"  v-if="type=='product'">
 		<el-input class="in-wi-24" v-model="dataForms.boxnum" @input="dataForms.boxnum=CheckInputInt(dataForms.boxnum)" placeholder="单箱数量"> </el-input>
 	</el-form-item>
+	<el-form-item label="海运运费" v-if="type=='product'">
+		<el-input class="in-wi-24" v-model="dataForms.seaFreight" @input="dataForms.seaFreight=CheckInputFloat(dataForms.seaFreight)" placeholder="元/公斤">
+			<template #append>元/kg</template>
+		</el-input>
+		<span style="margin-left:8px;color:#909399;font-size:12px;">头程运费兜底单价：计费重(max 实重/体积重) × 本单价；留空默认 12</span>
+	</el-form-item>
 </template>
 
 <script setup>

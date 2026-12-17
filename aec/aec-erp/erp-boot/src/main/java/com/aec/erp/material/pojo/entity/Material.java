@@ -191,6 +191,10 @@ public class Material  extends ErpBaseEntity{
     @ApiModelProperty(value = "加权运费")
     @TableField(value="price_ship_wavg")
     private BigDecimal priceShipWavg;
+
+    @ApiModelProperty(value = "海运运费单价(元/kg),头程按重量兜底用")
+    @TableField(value="sea_freight")
+    private BigDecimal seaFreight;
     
     @ApiModelProperty(value = "附加费")
     @TableField(value="addfee")
