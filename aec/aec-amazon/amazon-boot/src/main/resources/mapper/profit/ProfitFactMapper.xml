@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aec.amazon.profit.fact.mapper.ProfitFactMapper">
+
+  <!-- 手册口径：按 SKU+站点+店铺 聚合 stat_date 区间指标（fact_metric_daily 已按每字段存分子，不存比率） -->
+  <select id="selectSkuProfitAgg" resultType="java.util.LinkedHashMap">
+    select x.sku, x.marketplaceid, x.amazonAuthId,
+           x.saleNum, x.orderNum, x.refundNum, x.salePrice, x.refundPrice, x.purchaseRefundPrice,
+           x.promotionPrice, x.giftWrapAmount, x.shippingChargeAmount, x.taxPrice, x.withheldTaxAmount,
+           x.shippingPrice, x.amazonCommissionPrice, x.shippingChargebackAmount, x.giftwrapChargebackAmount,
+           x.orderOtherPriceAmount, x.compensationAmount, x.adTotalCost, x.promotionTotalAmount,
+           x.storageFeeAmount, x.serviceFeeAmount, x.revenueAmount, x.otherPriceAmount,
+           x.purchaseCost, x.headTripPrice, x.evaluationFee, x.customAsinFee, x.customShopFee,
+           x.profit, x.settlementFlag,
+           case when x.salePrice is null or x.salePrice = 0 or x.profit is null then null
+                else round(x.profit / x.salePrice * 100, 4) end profitRate
+    from (
+      select f.sku, f.marketplace_id marketplaceid, f.amazon_auth_id amazonAuthId,
+             sum(case when f.metric = 'sale_num' then f.value end) saleNum,
+             sum(case when f.metric = 'order_num' then f.value end) orderNum,
+             sum(case when f.metric = 'refund_num' then f.value end) refundNum,
+             sum(case when f.metric = 'salePrice' then f.value end) salePrice,
+             sum(case when f.metric = 'refundPrice' then f.value end) refundPrice,
+             sum(case when f.metric = 'purchaseRefundPrice' then f.value end) purchaseRefundPrice,
+             sum(case when f.metric = 'promotionPrice' then f.value end) promotionPrice,
+             sum(case when f.metric = 'giftWrapAmount' then f.value end) giftWrapAmount,
+             sum(case when f.metric = 'shippingChargeAmount' then f.value end) shippingChargeAmount,
+             sum(case when f.metric = 'taxPrice' then f.value end) taxPrice,
+             sum(case when f.metric = 'withheldTaxAmount' then f.value end) withheldTaxAmount,
+             sum(case when f.metric = 'shippingPrice' then f.value end) shippingPrice,
+             sum(case when f.metric = 'amazonCommissionPrice' then f.value end) amazonCommissionPrice,
+             sum(case when f.metric = 'shippingChargebackAmount' then f.value end) shippingChargebackAmount,
+             sum(case when f.metric = 'giftwrapChargebackAmount' then f.value end) giftwrapChargebackAmount,
+             sum(case when f.metric = 'orderOtherPriceAmount' then f.value end) orderOtherPriceAmount,
+             sum(case when f.metric = 'compensationAmount' then f.value end) compensationAmount,
+             sum(case when f.metric = 'adTotalCost' then f.value end) adTotalCost,
+             sum(case when f.metric = 'promotionTotalAmount' then f.value end) promotionTotalAmount,
+             sum(case when f.metric = 'storageFeeAmount' then f.value end) storageFeeAmount,
+             sum(case when f.metric = 'serviceFeeAmount' then f.value end) serviceFeeAmount,
+             sum(case when f.metric = 'revenueAmount' then f.value end) revenueAmount,
+             sum(case when f.metric = 'otherPriceAmount' then f.value end) otherPriceAmount,
+             sum(case when f.metric = 'purchaseCost' then f.value end) purchaseCost,
+             sum(case when f.metric = 'headTripPrice' then f.value end) headTripPrice,
+             sum(case when f.metric = 'evaluationFee' then f.value end) evaluationFee,
+             sum(case when f.metric = 'customAsinFee' then f.value end) customAsinFee,
+             sum(case when f.metric = 'customShopFee' then f.value end) customShopFee,
+             sum(case when f.metric = 'settlement_flag' then f.value end) settlementFlag,
+             case when sum(case when f.metric = 'settlement_flag' then f.value end) > 0
+                  then sum(case when f.metric in
+                       <foreach collection="metrics" item="m" open="(" separator="," close=")">#{m}</foreach>
+                       then f.value end)
+                  else null end profit
+      from fact_metric_daily f
+      where f.stat_date between #{begin} and #{end}
+      <if test="skuList != null and skuList.size() > 0">
+        and f.sku in
+        <foreach collection="skuList" item="s" open="(" separator="," close=")">#{s}</foreach>
+      </if>
+      group by f.sku, f.amazon_auth_id, f.marketplace_id
+    ) x
+  </select>
+
+</mapper>

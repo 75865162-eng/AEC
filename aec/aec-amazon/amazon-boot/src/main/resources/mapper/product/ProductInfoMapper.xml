@@ -1039,6 +1039,7 @@
 			gro.id groupid,
 			gro.name groupname,
 			t.marketplaceid,
+			t.amazonAuthId amazonAuthId,
 			m.name marketplacename,
 			m.market country,
 			date_format(t.openDate,'%Y-%m-%d') opendate,

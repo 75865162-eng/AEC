@@ -78,6 +78,7 @@ import com.alibaba.fastjson.JSONObject;
  */
 @Service
 public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, ProductInfo> implements IProductInfoService {
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(ProductInfoServiceImpl.class);
     @Autowired
     IProductInOptService iProductInOptService;
     @Autowired
@@ -118,6 +119,8 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 	IProfitService profitService;
 	@Autowired
 	IExchangeRateHandlerService exchangeRateHandlerService;
+	@Autowired
+	com.aec.amazon.profit.fact.ProfitFactService profitFactService;
 	@Autowired
 	IShipInboundTransService shipInboundTransService;
 	@Autowired
@@ -1242,12 +1245,30 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 				// 默认：子SKU明细，沿用原分页查询；对每行调用统一引擎重算"最终利润"
 				IPage<ProductAnalysisWideVo> result = this.baseMapper.selectAnalysisWideList(page, parameter);
 				enrichFinalProfit(result.getRecords());
+				attachProfit(result.getRecords(), parameter);
 				return result;
 			}
 			// 父SKU模式：按本地SKU(msku)聚合。宽表 SQL 权限/搜索/过滤口径完全复用，
 			// 仅取全量后在内存按父键聚合，可加指标求和、率值用汇总分子分母重算，
 			// 缺失数据保持 null（不补零、不臆造），再按原分页参数手工分页返回。
 			return aggregateByParentSku(page, parameter);
+		}
+
+		/**
+		 * 手册口径（2026-12-18）：按所选区间（下单日 stat_date）从 fact_metric_daily 挂载 28 项公式字段/毛利润。
+		 * 与左侧销量/销售额同区间同源，消除旧"结算月快照"双时间轴；缺失不补零（profit 可为 null）。
+		 */
+		private void attachProfit(List<ProductAnalysisWideVo> records, Map<String, Object> parameter) {
+			if (records == null || records.isEmpty()) return;
+			try {
+				Object b = parameter.get("beginDate");
+				Object e = parameter.get("endDate");
+				profitFactService.attachProfit(records,
+						b == null ? null : String.valueOf(b), e == null ? null : String.valueOf(e));
+			} catch (Exception ex) {
+				// 事实层未就绪/查询异常不阻断旧列展示：新字段保持 null（前端显示 '-'）
+				logger.warn("attachProfit failed: " + ex.getMessage());
+			}
 		}
 
 		/**
@@ -1280,6 +1301,7 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 					? new ArrayList<ProductAnalysisWideVo>() : all.getRecords();
 			// 聚合前先用统一引擎重算子行最终利润，随后 mergeParentSku 对 finalProfit 求和
 			enrichFinalProfit(rows);
+			attachProfit(rows, parameter);
 			return manualPage(groupByParentSku(rows), page);
 		}
 
@@ -1384,6 +1406,12 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 				o.setRptAdvSpendLive(sumDec(gs, ProductAnalysisWideVo::getRptAdvSpendLive));
 				o.setProfitProductGross(sumDec(gs, ProductAnalysisWideVo::getProfitProductGross));
 				o.setProfitShopOperating(sumDec(gs, ProductAnalysisWideVo::getProfitShopOperating));
+				// 手册口径（下单日期 28 项）：可加字段求和，利润率用 Σ利润/Σ销售额 重算
+				sumFactProfitFields(o, gs);
+				o.setProfitRate(divPct(o.getProfit(), o.getSalePrice()));
+				o.setSettlementFlag(gs.stream().anyMatch(x -> x.getSettlementFlag() != null && x.getSettlementFlag() > 0) ? 1 : 0);
+				o.setProfitPeriod(first.getProfitPeriod());
+				o.setProfitFormulaVer(first.getProfitFormulaVer());
 			}
 			o.setReturnCount(sumInt(gs, ProductAnalysisWideVo::getReturnCount));
 			o.setNegativeMentions(sumInt(gs, ProductAnalysisWideVo::getNegativeMentions));
@@ -1484,6 +1512,27 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 		}
 		private BigDecimal dec(Number n) { return n == null ? null : new BigDecimal(n.toString()); }
 		/** 比率×100（百分数，如 12.3456） */
+		private static final String[] FACT_PROFIT_FIELDS = {"saleNum","orderNum","refundNum","salePrice","refundPrice",
+			"purchaseRefundPrice","promotionPrice","giftWrapAmount","shippingChargeAmount","taxPrice","withheldTaxAmount",
+			"shippingPrice","amazonCommissionPrice","shippingChargebackAmount","giftwrapChargebackAmount","orderOtherPriceAmount",
+			"compensationAmount","adTotalCost","promotionTotalAmount","storageFeeAmount","serviceFeeAmount","revenueAmount",
+			"otherPriceAmount","purchaseCost","headTripPrice","evaluationFee","customAsinFee","customShopFee","profit"};
+		/** 父SKU聚合：手册口径字段（BigDecimal）可加求和，全组缺失保持 null（不补零） */
+		private void sumFactProfitFields(ProductAnalysisWideVo o, List<ProductAnalysisWideVo> gs) {
+			for (String f : FACT_PROFIT_FIELDS) {
+				BigDecimal sum = null;
+				String cap = Character.toUpperCase(f.charAt(0)) + f.substring(1);
+				try {
+					java.lang.reflect.Method getter = ProductAnalysisWideVo.class.getMethod("get" + cap);
+					for (ProductAnalysisWideVo x : gs) {
+						Object v = getter.invoke(x);
+						if (v != null) sum = (sum == null ? BigDecimal.ZERO : sum).add((BigDecimal) v);
+					}
+					ProductAnalysisWideVo.class.getMethod("set" + cap, BigDecimal.class).invoke(o, sum);
+				} catch (Exception ignore) { }
+			}
+		}
+
 		private BigDecimal divPct(BigDecimal num, BigDecimal den) {
 			if (num == null || den == null || den.compareTo(BigDecimal.ZERO) == 0) return null;
 			return num.multiply(BigDecimal.valueOf(100)).divide(den, 2, RoundingMode.HALF_UP);
@@ -1508,6 +1557,7 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			List<ProductAnalysisWideVo> records = result.getRecords();
 			// 统一引擎重算"最终利润"（运营贡献利润口径），与 wideList 同口径
 			enrichFinalProfit(records);
+			attachProfit(records, parameter);
 			String mode = (String) parameter.get("compareMode");
 			for (ProductAnalysisWideVo vo : records) {
 				vo.setCompareMode(mode == null ? "none" : mode);
