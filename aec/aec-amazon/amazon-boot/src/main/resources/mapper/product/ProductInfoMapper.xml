@@ -99,7 +99,7 @@
 					ifnull(sys.avgsales,0),ifnull(sys.daynum,0),ifnull(sys.oldavgsales,0),now() nowdate,
 					td.length,td.width,td.height,td.weight,td.height_units,td.weight_units,
 					mark.market,mark.region ,v.* from (
-		 SELECT amazonAuthId,marketplaceid,sku,SUM(quantity) sales30,SUM(ordersum) order30,
+		 SELECT orde.amazonAuthId amazonAuthId,orde.marketplaceid marketplaceid,orde.sku sku,SUM(quantity) sales30,SUM(ordersum) order30,
 						ifnull(MAX(rt.salesTodayReal),0) salesToday,
 						SUM(case when (purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 15 DAY),'%Y-%m-%d')
 						and purchase_date &lt; now()) then quantity ELSE 0 END ) sales15,
