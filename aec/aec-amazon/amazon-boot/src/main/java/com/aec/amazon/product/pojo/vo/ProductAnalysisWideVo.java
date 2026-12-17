@@ -123,8 +123,12 @@ public class ProductAnalysisWideVo {
     BigDecimal settleSales;
     @ApiModelProperty("分摊广告费(结算分摊口径优先)")
     BigDecimal shareAdvSpendFee;
-    @ApiModelProperty("广告报表花费")
+    @ApiModelProperty("广告报表花费(结算跑批时点快照,可能落后于广告后台实时数据)")
     BigDecimal rptAdvSpendFee;
+    @ApiModelProperty("广告费对账基准月(最终利润所依据的结算月,如 2026-12)")
+    String settlePeriod;
+    @ApiModelProperty("广告费实时对账值:同一结算月t_amz_advert_report_summary_month按店铺+站点+SKU汇总的spend;仅供对账展示,不参与利润计算")
+    BigDecimal rptAdvSpendLive;
     @ApiModelProperty("分摊优惠券兑换费")
     BigDecimal shareCouponRedemptionFee;
     @ApiModelProperty("分摊月仓储费")

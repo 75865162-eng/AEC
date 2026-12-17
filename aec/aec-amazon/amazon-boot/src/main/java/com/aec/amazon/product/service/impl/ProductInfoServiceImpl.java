@@ -1378,6 +1378,10 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 				o.setProfitRawDataVersion(first.getProfitRawDataVersion());
 				o.setProfitCostVersion(first.getProfitCostVersion());
 				o.setProfitIdempotencyKey(first.getProfitIdempotencyKey());
+				// 对账口径：结算基准月取首行，广告费快照/实时值按可加金额求和（父SKU聚合行对账用）
+				o.setSettlePeriod(first.getSettlePeriod());
+				o.setRptAdvSpendFee(sumDec(gs, ProductAnalysisWideVo::getRptAdvSpendFee));
+				o.setRptAdvSpendLive(sumDec(gs, ProductAnalysisWideVo::getRptAdvSpendLive));
 				o.setProfitProductGross(sumDec(gs, ProductAnalysisWideVo::getProfitProductGross));
 				o.setProfitShopOperating(sumDec(gs, ProductAnalysisWideVo::getProfitShopOperating));
 			}

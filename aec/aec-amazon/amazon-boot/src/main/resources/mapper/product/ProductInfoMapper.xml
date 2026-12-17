@@ -1081,6 +1081,9 @@
 			settle.sales settleSales,
 			settle.shareAdvSpendFee shareAdvSpendFee,
 			settle.rptAdvSpendFee rptAdvSpendFee,
+			/* [对账口径] 最终利润所依据的结算基准月 + 同月广告后台实时花费，仅供溯源对账展示，不参与利润计算 */
+			date_format(settle.settleDate,'%Y-%m') settlePeriod,
+			advlive.spend rptAdvSpendLive,
 			settle.shareCouponRedemptionFee shareCouponRedemptionFee,
 			settle.shareStorageFee shareStorageFee,
 			settle.shareLongStorageFee shareLongStorageFee,
@@ -1176,9 +1179,10 @@
 			       shareReimbursementFee, rptReimbursementsFee, localOtherCost, profitVat,
 			       profitOtherfee, profitMarketfee, profitCustomstax, profitCompanytax,
 			       profitExchangelost, localPrice, localFifoCost, profitLocalShipmentfee,
-			       localFifoShipmentFee, localShipmentItemFee
+			       localFifoShipmentFee, localShipmentItemFee, settleDate
 			from (
 				select s.amazonAuthId, s.marketplace_name, s.sku,
+				       max(s.posted_date) settleDate,
 				       sum(s.profit) profit, sum(s.principal) principal, sum(s.sales) sales,
 				       sum(s.principal)+sum(s.commission)+sum(s.fbafee)+sum(s.promotion)
 				         +sum(s.refund)+sum(s.shipping)+sum(s.tax)+sum(s.otherfee) settleIncome,
@@ -1214,6 +1218,14 @@
 				group by s.amazonAuthId, s.marketplace_name, s.sku, s.posted_date
 			) settle_ranked where rn = 1
 		) settle on settle.sku = t.sku and settle.marketplace_name = m.point_name and settle.amazonAuthId = t.amazonAuthId
+		/* [对账口径] 同店铺+站点+SKU+结算基准月的广告后台花费实时汇总：仅用于溯源抽屉展示快照与实时差异，
+		   不参与 SalesProfitEngine 计算(避免静默改动利润数字)。bydate 按月首存，取 settle 月首匹配。 */
+		left join (
+			select rs.sellerid, rs.marketplaceid, rs.sku, date_format(rs.bydate,'%Y-%m-01') ym, sum(rs.spend) spend
+			from db_amazon_adv.t_amz_advert_report_summary_month rs
+			group by rs.sellerid, rs.marketplaceid, rs.sku, date_format(rs.bydate,'%Y-%m-01')
+		) advlive on advlive.sellerid = a.sellerid and advlive.marketplaceid = t.marketplaceid
+		          and advlive.sku = t.sku and advlive.ym = date_format(settle.settleDate,'%Y-%m-01')
 		/* [毛利诊断] 本地采购成本(ERP物料 price) 与 亚马逊FBA费用报表，作为参考信息展示(不作诊断结论依据) */
 		left join db_erp.t_erp_material emat on emat.sku=op.msku and emat.shopid=a.shop_id and emat.isdelete=false
 		left join t_fba_estimated_fees ffe on ffe.sku=t.sku and ffe.asin=t.asin and ffe.amazonauthid=t.amazonAuthId and ffe.marketplaceid=t.marketplaceid
