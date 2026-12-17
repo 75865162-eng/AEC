@@ -47,8 +47,8 @@
 				</el-form>
 
 				<el-table :data="rows" border stripe size="small" v-loading="loading" height="calc(100vh - 430px)" @row-click="onRowClick">
-					<el-table-column label="SKU" width="180" fixed="left" prop="sku" sortable>
-						<template #default="{ row }"><SkuImageCell :row="row" /></template>
+					<el-table-column label="ASIN" width="180" fixed="left" prop="asin" sortable>
+						<template #default="{ row }"><SkuImageCell :row="row" :sku="row.asin || row.sku" /></template>
 					</el-table-column>
 					<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
 						<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
@@ -76,7 +76,7 @@
 					<el-table-column prop="reason" label="说明" min-width="200" show-overflow-tooltip />
 				</el-table>
 
-				<el-drawer :title="'逐日模拟推演 - ' + curSku" v-model="drawerVisible" size="55%" v-if="curSku">
+				<el-drawer :title="'逐日模拟推演 - ' + curAsin" v-model="drawerVisible" size="55%" v-if="curAsin">
 					<div class="drawer-tip">按天扣减预测销量、按到货日加入在途；库存转负即为断货日。此推演不写库。</div>
 					<div ref="chart" style="width:100%;height:360px"></div>
 					<div class="sim-stat" v-if="simResult">
@@ -132,8 +132,8 @@
 				</div>
 
 				<el-table :data="fcRows" border stripe size="small" v-loading="fcLoading" height="calc(100vh - 470px)">
-					<el-table-column label="SKU" width="180" fixed prop="sku" sortable>
-						<template #default="{ row }"><SkuImageCell :row="row" /></template>
+					<el-table-column label="ASIN" width="180" fixed prop="asin" sortable>
+						<template #default="{ row }"><SkuImageCell :row="row" :sku="row.asin || row.sku" /></template>
 					</el-table-column>
 					<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
 						<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
@@ -187,7 +187,7 @@
 		</el-tabs>
 
 		<!-- 置信度诊断弹窗：点击补货建议置信度查看具体缺失数据，快速定位补录来源 -->
-		<el-dialog :title="'置信度诊断 - ' + diagSku + (diagMarket ? '（' + formatSiteLabel({ marketplaceid: diagMarket }) + '）' : '')" v-model="diagVisible" width="720px" append-to-body>
+		<el-dialog :title="'置信度诊断 - ' + diagAsin + (diagMarket ? '（' + formatSiteLabel({ marketplaceid: diagMarket }) + '）' : '')" v-model="diagVisible" width="720px" append-to-body>
 			<div v-loading="diagLoading" class="diag-wrap">
 				<template v-if="diagForecast">
 					<div class="diag-summary">
@@ -211,7 +211,7 @@
 						<li v-for="(c, i) in diagConclusions" :key="i">{{ c }}</li>
 					</ul>
 				</template>
-				<el-empty v-else-if="!diagLoading" description="未找到该 SKU/站点的需求预测记录，请先到「需求预测」页执行重算写库" />
+				<el-empty v-else-if="!diagLoading" description="未找到该 ASIN/站点的需求预测记录，请先到「需求预测」页执行重算写库" />
 			</div>
 			<template #footer><el-button @click="diagVisible = false">关闭</el-button></template>
 		</el-dialog>
@@ -236,7 +236,7 @@ export default {
 			alertCount: [],
 			recalcStat: null,
 			drawerVisible: false,
-			curSku: '',
+			curAsin: '',
 			curMarket: '',
 			simResult: null,
 			chart: null,
@@ -248,7 +248,7 @@ export default {
 			// 置信度诊断弹窗
 			diagVisible: false,
 			diagLoading: false,
-			diagSku: '',
+			diagAsin: '',
 			diagMarket: '',
 			diagForecast: null,
 			diagDataItems: [],
@@ -305,7 +305,7 @@ export default {
 				.then(() => this.runRecalc(false)).catch(() => {});
 		},
 		onRowClick(row) {
-			this.curSku = row.sku; this.curMarket = row.marketplaceid; this.simResult = null;
+			this.curAsin = row.asin || row.sku; this.curMarket = row.marketplaceid; this.simResult = null;
 			this.drawerVisible = true;
 			api.simulateOne({ sku: row.sku, marketplaceid: row.marketplaceid, simulationDays: this.form.simulationDays })
 				.then(res => {
@@ -377,7 +377,7 @@ export default {
 
 		// ===== 置信度诊断（点击补货建议置信度，定位缺失数据来源）=====
 		openConfidenceDiagnosis(row) {
-			this.diagSku = row.sku;
+			this.diagAsin = row.asin || row.sku;
 			this.diagMarket = row.marketplaceid;
 			this.diagForecast = null;
 			this.diagDataItems = [];
@@ -400,7 +400,23 @@ export default {
 		buildDiagDataItems(f) {
 			const has = v => v !== null && v !== undefined;
 			const disp = v => has(v) ? String(v) : '缺失';
+			// 去年同窗口(目标月+后2月)三月销量：置信度增强项，缺失不报错但降置信度
+			const refMonths = String(f.histRefMonths || '').split(',').map(s => s.trim()).filter(Boolean);
+			const qty = (() => { try { return f.histMonthQty ? JSON.parse(f.histMonthQty) : {}; } catch (e) { return {}; } })();
+			const mName = m => (Number(m) >= 1 && Number(m) <= 12) ? (Number(m) + '月') : (m || '?');
+			const histItems = [0, 1, 2].map(i => {
+				const m = refMonths[i];
+				const v = m ? qty[m] : undefined;
+				const ok = has(v) && Number(v) > 0;
+				return {
+					label: '去年' + (i === 0 ? '当月' : i === 1 ? '下月' : '下下月') + (m ? '(' + mName(m) + ')' : '') + '销量',
+					value: ok ? String(v) : '缺失', missing: !ok,
+					role: '历史同窗口销量，用于校验季节模型外的非季节波动；缺任一月→置信度最多 MEDIUM（不阻断补货）',
+					source: '来自去年订单/销量报表按 sku+站点同步；如为新品无去年数据属正常，无需补录；如为历史同步缺失，恢复去年同月销量数据后重算'
+				};
+			});
 			return [
+				...histItems,
 				{ label: '近30天销量', value: disp(f.salesMonth), missing: !has(f.salesMonth),
 				  role: '需求预测基准（无有效月销量则整行判 NEEDS_DATA）', source: '来自订单/销量报表同步（补货结果 sales_month）' },
 				{ label: '近15天销量', value: disp(f.salesFifteen), missing: !has(f.salesFifteen),
@@ -423,13 +439,22 @@ export default {
 		},
 		buildDiagConclusions(f) {
 			const out = [];
+			// 历史同窗口缺失专项结论（缺任一月即提示，不报错、不阻断）
+			const refMonths = String(f.histRefMonths || '').split(',').map(s => s.trim()).filter(Boolean);
+			const qty = (() => { try { return f.histMonthQty ? JSON.parse(f.histMonthQty) : {}; } catch (e) { return {}; } })();
+			const missHist = refMonths.filter(m => !qty[m] || Number(qty[m]) <= 0);
 			if (f.confidence === 'HIGH') {
-				out.push('该预测置信度为 HIGH：销量窗口与季节权重齐备，数据充分，无需补录。');
+				out.push('该预测置信度为 HIGH：当前销量窗口、季节权重与去年同窗口(' + (refMonths.join('/') || '--') + '月)销量均齐备，数据充分，无需补录。');
 				return out;
+			}
+			if (missHist.length) {
+				out.push('【历史同窗口缺失】去年 ' + missHist.map(m => m + '月').join('、') + ' 销量缺失或为0 → 置信度由 HIGH 降为 MEDIUM（不报 NEEDS_DATA、不阻断补货）。补录方向：新品无去年数据属正常，无需处理；若为历史同步缺失，请恢复该 SKU 去年同窗口销量后重算需求预测。');
+			} else if (f.confidence === 'MEDIUM' && !refMonths.length) {
+				out.push('【无历史同窗口数据】未取得去年同窗口(目标月+后2月)销量 → 置信度最多 MEDIUM。新品/无去年数据属正常；如需提升置信度，请补齐去年同窗口销量后重算。');
 			}
 			const has = v => v !== null && v !== undefined;
 			if (!has(f.salesMonth) || (has(f.salesMonth) && Number(f.salesMonth) <= 0)) {
-				out.push('【关键缺失】近30天销量缺失或为0 → 预测无法启动，整行判 NEEDS_DATA。补录方向：核对订单/销量报表同步是否正常，补回该 SKU 在该站点的销量数据。');
+				out.push('【关键缺失】近30天销量缺失或为0 → 预测无法启动，整行判 NEEDS_DATA。补录方向：核对订单/销量报表同步是否正常，补回该 ASIN 在该站点的销量数据。');
 			}
 			if (!has(f.salesSeven) || !has(f.salesFifteen)) {
 				const miss = [!has(f.salesSeven) ? '近7天' : '', !has(f.salesFifteen) ? '近15天' : ''].filter(Boolean).join('、');

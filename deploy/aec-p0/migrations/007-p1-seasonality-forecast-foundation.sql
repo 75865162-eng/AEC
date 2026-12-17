@@ -73,6 +73,11 @@ CREATE TABLE IF NOT EXISTS `product_demand_forecasts` (
   `target_weight`   DECIMAL(6,2) DEFAULT NULL COMMENT '目标月权重',
   `formula_version` VARCHAR(64)  DEFAULT NULL COMMENT '公式版本',
   `data_enough`     TINYINT(1)   DEFAULT 0 COMMENT '数据是否充分',
+  -- 历史同窗口(去年目标月+后2月)销量：置信度诊断展示 + 降级判定(不参与预测公式)
+  `hist_ref_months` VARCHAR(32)  DEFAULT NULL COMMENT '去年同窗口参考月份,如 11,12,1',
+  `hist_month_qty`  VARCHAR(256) DEFAULT NULL COMMENT '去年同窗口三月销量JSON,如 {"11":120,"12":95,"1":88}',
+  `hist_data_status` VARCHAR(32) DEFAULT 'NO_HISTORY' COMMENT '历史数据质量:VALID/PARTIAL_HISTORY/NO_HISTORY',
+  `hist_complete`   TINYINT(1)   DEFAULT 0 COMMENT '去年同窗口三月是否齐全(缺任一月=0)→置信度最多MEDIUM',
   `reason`          VARCHAR(255) DEFAULT NULL,
   `calc_time`       DATETIME     DEFAULT NULL,
   `created_at`      DATETIME     DEFAULT CURRENT_TIMESTAMP,
