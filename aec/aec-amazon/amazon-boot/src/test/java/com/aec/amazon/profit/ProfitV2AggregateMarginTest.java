@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.util.*;
@@ -30,6 +31,9 @@ public class ProfitV2AggregateMarginTest {
 
     @MockBean
     private IAmzSettlementSummarySkuMonthService settlementService;
+
+    @MockBean
+    private JdbcTemplate jdbcTemplate;
 
     private ProfitResultV2 row(String mp, String cur, BigDecimal gp, BigDecimal inc, String ver) {
         ProfitResultV2 v = new ProfitResultV2();

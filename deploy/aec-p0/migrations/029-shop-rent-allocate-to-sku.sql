@@ -17,7 +17,7 @@
 --
 -- 纪律：幂等（仅填空 NULL/0）、只 UPDATE share_shop_other_fee 一个字段、
 --       分摊合计在店铺/站点/月粒度精确闭合到账单总额、可回滚。
--- 执行：docker exec wm-p0-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 < 本文件
+-- 执行：docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 < 本文件
 -- 验证：029-shop-rent-allocate-to-sku-verify.sql（只读 DRY-RUN）
 -- 回滚：rollback-029-shop-rent-allocate-to-sku.sql
 -- =============================================================================

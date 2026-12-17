@@ -410,14 +410,30 @@ if [ "$USE_SYSTEMD" -eq 1 ]; then
   if [ -z "$RESTART_SVCS" ]; then
     log "[start] ui 档位，后端无需重启"
   else
-    # 只优雅重启受影响服务（SIGTERM），未变更服务保持运行。
+    # P1-09 滚动重启：逐服务 stop→start→等 Actuator 健康 UP 再下一个，网关最后重启。
+    # 所需端口：gateway=8099 admin=8100 erp=8101 amazon=8102 amazon-adv=8103 data=8104 ai=8110
+    svc_port() { case "$1" in gateway) echo 8099;; admin) echo 8100;; erp) echo 8101;; amazon) echo 8102;; amazon-adv) echo 8103;; data) echo 8104;; ai) echo 8110;; *) echo "";; esac; }
+    order=""; gw=""
     for svc in $RESTART_SVCS; do
+      if [ "$svc" = "gateway" ]; then gw="gateway"; else order="$order $svc"; fi
+    done
+    [ -n "$gw" ] && order="$order $gw"
+    for svc in $order; do
       systemctl stop "aec-$svc" 2>/dev/null || true
-    done
-    for svc in $RESTART_SVCS; do
       systemctl start "aec-$svc" 2>/dev/null || true
+      port=$(svc_port "$svc")
+      up=0
+      if [ -n "$port" ]; then
+        for _i in $(seq 1 45); do
+          if curl -s -m 2 "http://127.0.0.1:${port}/actuator/health" 2>/dev/null | grep -q '"UP"'; then up=1; break; fi
+          sleep 2
+        done
+      else
+        up=1
+      fi
+      log "[roll] $svc 重启完成 health=${up}(port=${port:-n/a})"
     done
-    log "[start] systemd 重启完成: $RESTART_SVCS"
+    log "[start] systemd 滚动重启完成: $order"
   fi
   # 【长期默认关闭】禁用服务即使被历史 unit/手工启动，也在每次部署主动 stop + disable，
   # 确保本次上线后立刻释放内存，且开机不自启。放在重启之后避免被 RESTART 覆盖。

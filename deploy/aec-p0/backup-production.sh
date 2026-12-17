@@ -15,6 +15,9 @@ else
   echo "[backup] mysql FAIL"; RC=1
 fi
 
+# 1b) Quartz 执行记录保留 30 天
+docker exec -e MYSQL_PWD="${MYSQL_PWD:?}" wm-p0-mysql mysql -uroot -N -e "DELETE FROM db_admin.t_sys_quartz_task_log WHERE start_time < DATE_SUB(NOW(), INTERVAL 30 DAY);" 2>/dev/null || true
+
 # 2) Redis RDB
 if docker exec -e REDISCLI_AUTH="${REDISCLI_AUTH:?}" wm-p0-redis redis-cli BGSAVE 2>/dev/null | grep -qi 'Background saving\|OK' || true; then
   for i in $(seq 1 30); do

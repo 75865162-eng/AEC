@@ -75,7 +75,10 @@ if [ "$SKIP_BACKEND" = "1" ]; then
   log "[mvn] SKIP_BACKEND=1，跳过后端编译（要求已有 target jar）"
 else
   log "[mvn] 全量 clean package（10 服务，-Djava.version=17）"
-  ( cd "$REPO/aec" && mvn -B -pl "$FULL_MODS" -am -DskipTests -Dmaven.test.skip=true \
+  # P1-04 测试门禁：默认执行单测（SKIP_TESTS=1 仅限紧急热修，需在发布记录说明）
+  MVN_TEST_OPTS="-DskipTests=false"
+  [ "${SKIP_TESTS:-0}" = "1" ] && MVN_TEST_OPTS="-DskipTests -Dmaven.test.skip=true"
+  ( cd "$REPO/aec" && mvn -B -pl "$FULL_MODS" -am $MVN_TEST_OPTS \
       -Djava.version=17 clean package ) > "$OUT.mvn.log" 2>&1 \
     || { tail -40 "$OUT.mvn.log"; fail "后端编译失败，详见 $OUT.mvn.log"; }
   grep -q "BUILD SUCCESS" "$OUT.mvn.log" || { tail -40 "$OUT.mvn.log"; fail "后端编译未成功"; }

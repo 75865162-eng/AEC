@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
-MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
-REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
+# 凭据统一来自 /opt/aec/config/db.env（600, root:root）；禁止在脚本内提供默认口令
+[ -f /opt/aec/config/db.env ] || { echo "[FATAL] 缺少 /opt/aec/config/db.env，无法读取数据库/Redis 口令" >&2; exit 1; }
+set -a; . /opt/aec/config/db.env; set +a
+: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 未配置}"
+: "${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}"
 # 一键恢复生产栈 + 公网隧道（沙箱休眠后刷新用）
 # 用法: bash deploy/aec-p0/restore.sh
 set -uo pipefail
@@ -36,12 +38,14 @@ start_jar() {
 start_jar gateway "$WM/aec-gateway/target/aec-gateway.jar"
 start_jar admin   "$WM/aec-admin/admin-boot/target/admin-boot.jar"
 start_jar erp     "$WM/aec-erp/erp-boot/target/erp-boot.jar"
+[ -f /opt/aec/config/ai.env ] && { set -a; . /opt/aec/config/ai.env; set +a; }
 AI_JAR=$(find "$WM/aec-ai/target" -maxdepth 1 -name 'aec-ai-*.jar' ! -name 'original*' | head -1)
 if ! pgrep -f "jar $AI_JAR" >/dev/null 2>&1; then
   nohup "$JAVA_HOME/bin/java" -Xmx384m -XX:+UseSerialGC -jar "$AI_JAR" \
     --ai.persistence=jdbc \
     "--ai.datasource.url=jdbc:mysql://127.0.0.1:13306/db_ai?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai" \
-    --ai.datasource.username=root --ai.datasource.password=123456 \
+    --ai.datasource.username="${AI_DATASOURCE_USERNAME:?AI_DATASOURCE_USERNAME 未配置}" \
+    --ai.datasource.password="${AI_DATASOURCE_PASSWORD:?AI_DATASOURCE_PASSWORD 未配置}" \
     > "/tmp/aec-p0-logs/ai.log" 2>&1 &
   echo "   ai pid=$!"
 else
@@ -69,7 +73,10 @@ echo "   公网URL: $URL"
 echo ""
 echo "== 验证 =="
 printf '   前端=%s ' "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:8080/)"
-printf '登录=%s ' "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST http://127.0.0.1:8080/admin/api/v1/auth/login -H 'Content-Type: application/json' -d '{"account":"admin@aecob.com","password":"123456"}')"
+if [ -n "${ACCEPT_ACCOUNT:-}" ] && [ -n "${ACCEPT_PASSWORD:-}" ]; then
+  printf '登录=%s ' "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST http://127.0.0.1:8080/admin/api/v1/auth/login -H 'Content-Type: application/json' -d "{\"account\":\"${ACCEPT_ACCOUNT}\",\"password\":\"${ACCEPT_PASSWORD}\"}")"
+else
+  printf '登录=skip(未设置 ACCEPT_ACCOUNT/ACCEPT_PASSWORD) '
+fi
 printf 'AI=%s\n' "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:8080/ai/api/v1/health)"
-echo "   账号: admin@aecob.com / 123456"
 echo "   链接: $URL"

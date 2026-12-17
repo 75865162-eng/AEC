@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
-MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
-REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
+# 凭据统一来自 /opt/aec/config/db.env（600, root:root）；禁止在脚本内提供默认口令
+[ -f /opt/aec/config/db.env ] || { echo "[FATAL] 缺少 /opt/aec/config/db.env，无法读取数据库/Redis 口令" >&2; exit 1; }
+set -a; . /opt/aec/config/db.env; set +a
+: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 未配置}"
+: "${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}"
 # =============================================================================
 # AEC ERP 生产只读基础设施健康检查（RO = Read-Only）
 # 与 check-all-services.sh（应用级 10 服务状态）互补：本脚本覆盖

@@ -12,7 +12,7 @@
 -- 本次动作：把算出的单位头程回填到结算宽表 local_shipment_item_fee（单价口径，与采购成本local_price对称）
 -- 纪律：幂等（仅填空/NULL）、只 UPDATE 头程一个字段、关联用 MIN() 聚合防一对多、可回滚。
 --       来源标注为「重量兜底估算」由 Bridge 侧微调实现（见代码改动）。
--- 执行：docker exec -i wm-p0-mysql mysql -uroot -p123456 < 本文件
+-- 执行：docker exec -i wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" < 本文件
 -- 验证：027-profit-inbound-weight-backfill-verify.sql（只读 DRY-RUN）
 -- 回滚：rollback-027-profit-inbound-weight-backfill.sql
 -- =============================================================================

@@ -1,7 +1,7 @@
 -- ============================================================================
 -- 026 成本链路补齐 · 只读验证脚本（DRY-RUN，绝不含写操作）
 -- 用途：回填前确认「源头 v2 物料参考价有数 + 可关联 + 影响行数」，回填后复核覆盖率。
--- 用法：docker exec -i wm-p0-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 < 本文件
+-- 用法：docker exec -i wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 < 本文件
 -- 判定：C1.purchase_cost_rows=369 且 C3.cover_rows=209 且 C3.dup_keys=0 → 可执行回填。
 -- ============================================================================
 SET NAMES utf8mb4;

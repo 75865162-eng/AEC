@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
+# 凭据统一来自 /opt/aec/config/db.env（600, root:root）；禁止在脚本内提供默认口令
+[ -f /opt/aec/config/db.env ] || { echo "[FATAL] 缺少 /opt/aec/config/db.env，无法读取数据库/Redis 口令" >&2; exit 1; }
+set -a; . /opt/aec/config/db.env; set +a
+: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 未配置}"
+: "${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}"
 # Aec P0 地基一键部署（8GB 单机）。端口与生产条条 ERP 隔离。
 # 用法：bash deploy/aec-p0/deploy.sh [install|start|verify|all]
 set -euo pipefail
-[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
-MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
-REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"          # .../woker
 P0="$ROOT/deploy/aec-p0"
 UI="$ROOT/aec/aec-ui"

@@ -31,11 +31,12 @@ import com.aec.common.service.SystemSchedulerService;
 import cn.hutool.core.util.StrUtil;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.quartz.SchedulerFactoryBean;
 
 @Service
 public class SystemSchedulerServiceImpl implements SystemSchedulerService {
     @Autowired
-    SchedulerFactoryBeanWithShutdownDelay schedulerFactory;
+    SchedulerFactoryBean schedulerFactory;
     @Autowired
     QuartzTaskMapper quartzTaskMapper;
     @Value("${service.name}")
@@ -74,6 +75,8 @@ public class SystemSchedulerServiceImpl implements SystemSchedulerService {
     	JobKey jobKey = JobKey.jobKey(quartzTask.getName(), quartzTask.getFgroup());
         JobDataMap jobDataMap = new JobDataMap();
         jobDataMap.put("id", quartzTask.getId());
+        jobDataMap.put("name", quartzTask.getName());
+        jobDataMap.put("fgroup", quartzTask.getFgroup());
         jobDataMap.put("jobPath", quartzTask.getPath());
         jobDataMap.put("parameter", quartzTask.getParameter());
         jobDataMap.put("description", quartzTask.getDescription());

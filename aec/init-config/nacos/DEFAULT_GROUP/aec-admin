@@ -1,5 +1,5 @@
 spring.datasource.type=com.alibaba.druid.pool.DruidDataSource
-spring.datasource.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_admin?allowMultiQueries=true&useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
+spring.datasource.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_admin?useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
 spring.datasource.username=${mysql.username}
 spring.datasource.password=${mysql.password}
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
@@ -7,10 +7,16 @@ spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 spring.quartz.jdbc.initialize-schema=NEVER
 spring.quartz.job-store-type=jdbc
 spring.quartz.properties.org.quartz.jobStore.dataSource=quartzDataSource
-spring.quartz.properties.org.quartz.jobStore.misfireThreshold=360000
+spring.quartz.properties.org.quartz.jobStore.misfireThreshold=60000
+# P1-03：JDBC JobStore（集群模式），与 db_quartz 表前缀/大小写一致
+spring.quartz.properties.org.quartz.jobStore.tablePrefix=qrtz_
+spring.quartz.properties.org.quartz.jobStore.isClustered=true
+spring.quartz.properties.org.quartz.jobStore.clusterCheckinInterval=20000
+spring.quartz.properties.org.quartz.jobStore.acquireTriggersWithinLock=true
+spring.quartz.wait-for-jobs-to-complete-on-shutdown=true
 
 spring.datasource.quartz.type=com.alibaba.druid.pool.DruidDataSource
-spring.datasource.quartz.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_quartz?allowMultiQueries=true&useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
+spring.datasource.quartz.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_quartz?useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
 spring.datasource.quartz.username=${mysql.username}
 spring.datasource.quartz.password=${mysql.password}
 spring.datasource.quartz.driver-class-name=com.mysql.cj.jdbc.Driver
@@ -19,7 +25,7 @@ spring.datasource.quartz.driver-class-name=com.mysql.cj.jdbc.Driver
 spring.quartz.properties.org.quartz.scheduler.instanceName= clusteredScheduler
 spring.quartz.properties.org.quartz.scheduler.instanceId= AUTO
 spring.quartz.properties.org.quartz.threadPool.class= org.quartz.simpl.SimpleThreadPool
-spring.quartz.properties.org.quartz.threadPool.threadCount= 80000
+spring.quartz.properties.org.quartz.threadPool.threadCount= 30
 spring.quartz.properties.org.quartz.threadPool.threadPriority= 5
 spring.quartz.properties.org.quartz.threadPool.threadsInheritContextClassLoaderOfInitializingThread= true
 
