@@ -173,4 +173,30 @@ public class SalesProfitBridgeTest {
                 .subtract(b.get("ASIN自定义费")).subtract(b.get("其他运营费"));
         assertEquals(0, bd("561").compareTo(operating), "逐项明细可复算最终利润");
     }
+
+    /** 头程来源标注：真实货件→FIXED；本地产品计费重兜底回填(迁移027)→MATERIAL_REFERENCE(估算)；全缺→ESTIMATED。 */
+    @Test
+    public void inboundSourceLabeling() {
+        // 1) 真实货件头程（profit_local_shipmentfee）→ FIXED
+        ProductAnalysisWideVo real = full();
+        real.setProfitLocalShipmentfee(bd("50"));
+        real.setLocalShipmentItemFee(null);
+        assertEquals("商品固定成本", bridge.calculate(real).getInboundSource(), "真实货件头程标 FIXED(商品固定成本)");
+
+        // 2) 重量兜底回填头程（local_shipment_item_fee）→ MATERIAL_REFERENCE（估算，不伪装真实）
+        ProductAnalysisWideVo fallback = full();
+        fallback.setProfitLocalShipmentfee(null);
+        fallback.setLocalFifoShipmentFee(null);
+        fallback.setLocalShipmentItemFee(bd("9.8388"));
+        SalesProfitResult rf = bridge.calculate(fallback);
+        assertEquals("物料表参考单价", rf.getInboundSource(), "计费重兜底头程标估算，诚实");
+        assertTrue(rf.isEstimated(), "含估算来源应标 estimated");
+
+        // 3) 头程全缺 → ESTIMATED（按 0，标估算）
+        ProductAnalysisWideVo none = full();
+        none.setProfitLocalShipmentfee(null);
+        none.setLocalFifoShipmentFee(null);
+        none.setLocalShipmentItemFee(null);
+        assertEquals("估算值", bridge.calculate(none).getInboundSource(), "头程全缺按 0 标估算");
+    }
 }

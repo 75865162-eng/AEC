@@ -55,10 +55,9 @@ public class SalesProfitBridge {
         Object[] purchase = pickPurchaseCost(v);
         BigDecimal purchaseAmount = (BigDecimal) purchase[0];
         CostSource purchaseSource = purchase[1] == null ? CostSource.NEEDS_DATA : (CostSource) purchase[1];
-        BigDecimal inbound = firstNonZeroAbs(v.getProfitLocalShipmentfee(),
-                v.getLocalFifoShipmentFee(), v.getLocalShipmentItemFee());
-        // 头程有真实运费记录→FIXED；全缺按 0 处理→ESTIMATED（不臆造，仅标估算）
-        CostSource inboundSource = inbound.compareTo(ZERO) > 0 ? CostSource.FIXED : CostSource.ESTIMATED;
+        Object[] inboundPick = pickInboundCost(v);
+        BigDecimal inbound = (BigDecimal) inboundPick[0];
+        CostSource inboundSource = (CostSource) inboundPick[1];
 
         SalesProfitInput in = SalesProfitInput.builder()
                 .shopId(null)
@@ -155,6 +154,22 @@ public class SalesProfitBridge {
         BigDecimal local = nonZero(v.getLocalPrice());
         if (local != null) return new Object[]{local.abs(), CostSource.MATERIAL_REFERENCE};
         return new Object[]{null, null};
+    }
+
+    /** 头程成本优先级与来源：
+     *  profit_local_shipmentfee（真实货件分摊）→ FIXED；
+     *  local_fifo_shipment_fee（实际批次头程）→ FIXED；
+     *  local_shipment_item_fee（本地产品计费重×海运单价兜底回填，见迁移027）→ MATERIAL_REFERENCE（估算，诚实标注）；
+     *  全缺 → ZERO + ESTIMATED（不臆造，仅标估算）。
+     * 返回 {金额(BigDecimal), 来源(CostSource)}。 */
+    private Object[] pickInboundCost(ProductAnalysisWideVo v) {
+        BigDecimal real = nonZero(v.getProfitLocalShipmentfee());
+        if (real != null) return new Object[]{real.abs(), CostSource.FIXED};
+        BigDecimal fifo = nonZero(v.getLocalFifoShipmentFee());
+        if (fifo != null) return new Object[]{fifo.abs(), CostSource.FIXED};
+        BigDecimal fallback = nonZero(v.getLocalShipmentItemFee());
+        if (fallback != null) return new Object[]{fallback.abs(), CostSource.MATERIAL_REFERENCE};
+        return new Object[]{ZERO, CostSource.ESTIMATED};
     }
 
     /** 取第一个非 0 值的绝对值；全空/全 0 返回 ZERO（结算内费用项缺失按 0） */
