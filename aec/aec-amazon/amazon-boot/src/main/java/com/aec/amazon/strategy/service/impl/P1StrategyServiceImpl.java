@@ -486,7 +486,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             if (Boolean.TRUE.equals(w.getIsParent())) parentMap.put(str(w.getSku()), w);
         }
 
-        int scanned = 0, written = 0, lowBase = 0, needsData = 0;
+        int scanned = 0, written = 0, lowBase = 0, needsData = 0, histCompleteCount = 0;
         Map<String, Integer> confCount = new LinkedHashMap<>();
 
         for (Map<String, Object> row : src) {
@@ -503,6 +503,15 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             f.setSalesFifteen(toInt(row.get("salesFifteen")));
             f.setSalesMonth(toInt(row.get("salesMonth")));
             f.setMode(useMode);
+
+            // ---- 去年同窗口(目标月+后2月)销量：置信度诊断展示 + 降级判定，不参与预测公式 ----
+            // 数据来自 P2 已落库的 t_replenish_result.history_detail（HistorySeasonEngine 权威口径）；
+            // 解析失败/无数据 → histComplete=false → 置信度最多 MEDIUM（缺失不报错、不阻断补货）。
+            HistoryWindow hist = parseHistoryWindow(row.get("historyDetail"), str(row.get("historyDataStatus")));
+            f.setHistRefMonths(hist.refMonths);
+            f.setHistMonthQty(hist.monthQtyJson);
+            f.setHistDataStatus(hist.status);
+            f.setHistComplete(hist.complete);
 
             // 季节权重（子级优先，父级继承）
             ProductSeasonalityWeights sw = weightMap.get(tagKey(sku, str(row.get("marketplaceid"))));
@@ -526,7 +535,8 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
 
             // 广告增量预测：本轮不臆造广告增量（t_amz广告归因不重复计入），默认 0
             // 后续 P2 决策引擎可回传真实的 adIncremental
-            forecastEngine.evaluate(f, sw, targetMonth, lifecycleLow, stockoutLow, null);
+            forecastEngine.evaluate(f, sw, targetMonth, lifecycleLow, stockoutLow, null, hist.complete);
+            if (Boolean.TRUE.equals(hist.complete)) histCompleteCount++;
 
             String conf = f.getConfidence();
             confCount.merge(conf, 1, Integer::sum);
@@ -549,6 +559,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         stat.put("written", written);
         stat.put("lowBaseRisk", lowBase);
         stat.put("needsData", needsData);
+        stat.put("histComplete", histCompleteCount);
         stat.put("confidenceCount", confCount);
         stat.put("elapsedMs", System.currentTimeMillis() - t0);
         return stat;
@@ -804,6 +815,61 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             try { out[i] = Integer.valueOf(p); } catch (NumberFormatException e) { return null; }
         }
         return out;
+    }
+
+    // ===== 去年同窗口销量解析（供置信度诊断 + 降级判定）=====
+    /** 解析结果：refMonths=月份列表, monthQtyJson=三月销量JSON, status=数据质量, complete=三月是否齐全 */
+    private static class HistoryWindow {
+        String refMonths;
+        String monthQtyJson;
+        String status;
+        boolean complete;
+        HistoryWindow(String refMonths, String monthQtyJson, String status, boolean complete) {
+            this.refMonths = refMonths; this.monthQtyJson = monthQtyJson;
+            this.status = status; this.complete = complete;
+        }
+    }
+
+    /**
+     * 解析 t_replenish_result.history_detail（HistorySeasonEngine.toDetail 产出的 JSON）。
+     * 口径：仅当 dataStatus=VALID 且 refMonths 三个月在 monthlyQty 中均存在且 >0 → complete=true；
+     * 其余（无数据/部分/为0/异常/解析失败）→ complete=false（置信度最多 MEDIUM），但不报错、不阻断。
+     */
+    private HistoryWindow parseHistoryWindow(Object rawDetail, String dataStatus) {
+        String status = (dataStatus == null || dataStatus.isEmpty()) ? "NO_HISTORY" : dataStatus;
+        if (rawDetail == null) return new HistoryWindow(null, null, status, false);
+        try {
+            JsonObject d = JsonParser.parseString(String.valueOf(rawDetail)).getAsJsonObject();
+            StringBuilder months = new StringBuilder();
+            if (d.has("refMonths") && d.get("refMonths").isJsonArray()) {
+                for (com.google.gson.JsonElement e : d.getAsJsonArray("refMonths")) {
+                    if (months.length() > 0) months.append(',');
+                    months.append(e.getAsString());
+                }
+            }
+            String refMonths = months.length() > 0 ? months.toString() : null;
+            com.google.gson.JsonObject qty = d.has("monthlyQty") && d.get("monthlyQty").isJsonObject()
+                    ? d.getAsJsonObject("monthlyQty") : null;
+            String qtyJson = qty == null ? null : qty.toString();
+            boolean complete = false;
+            if ("VALID".equals(status) && qty != null) {
+                complete = true;
+                if (d.has("refMonths") && d.get("refMonths").isJsonArray()) {
+                    for (com.google.gson.JsonElement e : d.getAsJsonArray("refMonths")) {
+                        String m = e.getAsString();
+                        if (qty.get(m) == null || !qty.get(m).isJsonPrimitive()
+                                || !qty.get(m).getAsJsonPrimitive().isNumber() || qty.get(m).getAsInt() <= 0) {
+                            complete = false; break;
+                        }
+                    }
+                } else {
+                    complete = false;
+                }
+            }
+            return new HistoryWindow(refMonths, qtyJson, status, complete);
+        } catch (Exception ignore) {
+            return new HistoryWindow(null, null, status, false);
+        }
     }
 
     // ===== 类型转换辅助 =====

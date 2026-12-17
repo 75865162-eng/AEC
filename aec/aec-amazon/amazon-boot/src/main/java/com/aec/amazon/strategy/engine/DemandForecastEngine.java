@@ -18,7 +18,9 @@ import java.math.RoundingMode;
  *   <li>基准需求经趋势、生命周期、供货约束修正后的值（本引擎接收已修正的基准需求）。</li>
  *   <li>低基数保护：基准销量极低(&lt;阈值)或断货/新品导致的人为低基数，触发 LOW_CONFIDENCE +
  *     lowBaseRisk 标记，禁止按权重放大，须人工确认——杜绝 166×10=1660 的误备货。</li>
- *   <li>置信度三级：HIGH(历史充分/库存正常/销售稳定)、MEDIUM(有数据波动)、LOW(新品/缺货/广告异常/历史不足)。</li>
+ *   <li>置信度三级：HIGH(当前窗口齐备 且 去年同窗口三月销量齐全)、MEDIUM(当前窗口有波动或缺去年同窗口销量)、
+ *     LOW(新品/缺货/广告异常/低基数/无目标权重)。去年同窗口销量是增强项——缺失不报 NEEDS_DATA、不阻断补货，
+ *     只把 HIGH 降为 MEDIUM（2026-12-17 用户定稿）。</li>
  *   <li>总需求 = 自然需求预测 + 广告增量预测；广告增量由调用方传入(广告归因不重复计入历史总量)。</li>
  *   <li>缺失输出 NEEDS_DATA，窗口预测留 NULL，不补零。</li>
  * </ol>
@@ -30,7 +32,7 @@ public class DemandForecastEngine {
      * 引擎版本。v1.1.0 起 forecast60/90 口径统一为"沿用 forecast30、不线性放大"
      * （任务书 D6/3.6 冻结口径，2026-12-12）。v1.0.0 为旧版按月×2/×3外推，仅历史数据保留。
      */
-    public static final String CALC_VERSION = "v1.1.0-p1-forecast";
+    public static final String CALC_VERSION = "v1.2.0-p1-forecast-hist-confidence";
 
     public static final String MODE_BASE_MONTH = "BASE_MONTH";
     public static final String MODE_YEAR_NORMALIZED = "YEAR_NORMALIZED";
@@ -51,10 +53,13 @@ public class DemandForecastEngine {
      * @param lifecycleLowBase 是否生命周期低基数(新品/无历史)，外部传入
      * @param stockoutLowBase 是否因断货导致的低基数，外部传入
      * @param adIncremental 广告增量预测(可空)；总需求=自然+广告增量
+     * @param histComplete 去年同窗口(目标月+后2月)三月销量是否齐全(可空=未取得)；
+     *                     仅用于置信度降级：false/null → 最多 MEDIUM，不改预测数值、不阻断补货
      */
     public ProductDemandForecast evaluate(ProductDemandForecast f, ProductSeasonalityWeights sw,
                                           int targetMonth, boolean lifecycleLowBase,
-                                          boolean stockoutLowBase, BigDecimal adIncremental) {
+                                          boolean stockoutLowBase, BigDecimal adIncremental,
+                                          Boolean histComplete) {
         if (f == null) return null;
         f.setFormulaVersion(CALC_VERSION);
         f.setCalcTime(new java.util.Date());
@@ -127,8 +132,8 @@ public class DemandForecastEngine {
         f.setForecast60(forecast30);
         f.setForecast90(forecast30);
 
-        // ---- 置信度三级 ----
-        f.setConfidence(confidence(f, lowBase, targetW == null));
+        // ---- 置信度三级（纳入去年同窗口完整性：缺任一月 → 最多 MEDIUM）----
+        f.setConfidence(confidence(f, lowBase, targetW == null, histComplete));
         f.setDataEnough(!lowBase && f.getSalesFifteen() != null && f.getSalesSeven() != null);
         if (lowBase) {
             f.setReason((stockoutLowBase ? "断货" : lifecycleLowBase ? "新品/无历史" : "低基数")
@@ -172,10 +177,21 @@ public class DemandForecastEngine {
         return "FLAT";
     }
 
-    /** 置信度：低基数/无目标权重→LOW；历史不足(缺7/15天)→MEDIUM；否则 HIGH */
-    private String confidence(ProductDemandForecast f, boolean lowBase, boolean noTargetWeight) {
+    /**
+     * 置信度（2026-12-17 定稿，纳入去年同窗口销量）：
+     *   <ol>
+     *     <li>低基数 / 无目标权重 → LOW（最严，保持不变）；</li>
+     *     <li>当前窗口历史不足(缺 7/15 天) → MEDIUM（保持不变）；</li>
+     *     <li>去年同窗口(目标月+后2月)销量缺任一月/未取得 → MEDIUM（本次新增）；</li>
+     *     <li>以上全部齐备 → HIGH。</li>
+     *   </ol>
+     * 去年数据是增强项：缺失只降一档、不报 NEEDS_DATA、不改 forecast 数值、不阻断补货。
+     */
+    private String confidence(ProductDemandForecast f, boolean lowBase, boolean noTargetWeight,
+                              Boolean histComplete) {
         if (lowBase || noTargetWeight) return CONF_LOW;
         if (f.getSalesFifteen() == null || f.getSalesSeven() == null) return CONF_MEDIUM;
+        if (!Boolean.TRUE.equals(histComplete)) return CONF_MEDIUM;
         return CONF_HIGH;
     }
 

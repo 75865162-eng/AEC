@@ -123,6 +123,8 @@
 		       r.sales_seven    AS salesSeven,
 		       r.sales_fifteen  AS salesFifteen,
 		       r.sales_month    AS salesMonth,
+		       r.history_detail AS historyDetail,
+		       r.history_data_status AS historyDataStatus,
 		       DATEDIFF(CURDATE(), p.first_open) AS openDays
 		FROM t_replenish_result r
 		LEFT JOIN (
@@ -226,13 +228,15 @@
 			sales_today, sales_seven, sales_fifteen, sales_month,
 			forecast_30, forecast_60, forecast_90, natural_forecast, ad_incremental,
 			mode, confidence, low_base_risk, trend, base_weight, target_weight,
-			formula_version, data_enough, reason, calc_time
+			formula_version, data_enough, hist_ref_months, hist_month_qty, hist_data_status, hist_complete,
+			reason, calc_time
 		) VALUES (
 			#{f.sellerAccountId}, #{f.sku}, #{f.asin}, #{f.marketplaceid},
 			#{f.salesToday}, #{f.salesSeven}, #{f.salesFifteen}, #{f.salesMonth},
 			#{f.forecast30}, #{f.forecast60}, #{f.forecast90}, #{f.naturalForecast}, #{f.adIncremental},
 			#{f.mode}, #{f.confidence}, #{f.lowBaseRisk}, #{f.trend}, #{f.baseWeight}, #{f.targetWeight},
-			#{f.formulaVersion}, #{f.dataEnough}, #{f.reason}, #{f.calcTime}
+			#{f.formulaVersion}, #{f.dataEnough}, #{f.histRefMonths}, #{f.histMonthQty}, #{f.histDataStatus}, #{f.histComplete},
+			#{f.reason}, #{f.calcTime}
 		)
 		ON DUPLICATE KEY UPDATE
 			asin=VALUES(asin),
@@ -243,6 +247,8 @@
 			mode=VALUES(mode), confidence=VALUES(confidence), low_base_risk=VALUES(low_base_risk),
 			trend=VALUES(trend), base_weight=VALUES(base_weight), target_weight=VALUES(target_weight),
 			formula_version=VALUES(formula_version), data_enough=VALUES(data_enough),
+			hist_ref_months=VALUES(hist_ref_months), hist_month_qty=VALUES(hist_month_qty),
+			hist_data_status=VALUES(hist_data_status), hist_complete=VALUES(hist_complete),
 			reason=VALUES(reason), calc_time=VALUES(calc_time), updated_at=CURRENT_TIMESTAMP
 	</insert>
 

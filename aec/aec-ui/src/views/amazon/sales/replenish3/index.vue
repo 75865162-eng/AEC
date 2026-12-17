@@ -400,7 +400,23 @@ export default {
 		buildDiagDataItems(f) {
 			const has = v => v !== null && v !== undefined;
 			const disp = v => has(v) ? String(v) : '缺失';
+			// 去年同窗口(目标月+后2月)三月销量：置信度增强项，缺失不报错但降置信度
+			const refMonths = String(f.histRefMonths || '').split(',').map(s => s.trim()).filter(Boolean);
+			const qty = (() => { try { return f.histMonthQty ? JSON.parse(f.histMonthQty) : {}; } catch (e) { return {}; } })();
+			const mName = m => (Number(m) >= 1 && Number(m) <= 12) ? (Number(m) + '月') : (m || '?');
+			const histItems = [0, 1, 2].map(i => {
+				const m = refMonths[i];
+				const v = m ? qty[m] : undefined;
+				const ok = has(v) && Number(v) > 0;
+				return {
+					label: '去年' + (i === 0 ? '当月' : i === 1 ? '下月' : '下下月') + (m ? '(' + mName(m) + ')' : '') + '销量',
+					value: ok ? String(v) : '缺失', missing: !ok,
+					role: '历史同窗口销量，用于校验季节模型外的非季节波动；缺任一月→置信度最多 MEDIUM（不阻断补货）',
+					source: '来自去年订单/销量报表按 sku+站点同步；如为新品无去年数据属正常，无需补录；如为历史同步缺失，恢复去年同月销量数据后重算'
+				};
+			});
 			return [
+				...histItems,
 				{ label: '近30天销量', value: disp(f.salesMonth), missing: !has(f.salesMonth),
 				  role: '需求预测基准（无有效月销量则整行判 NEEDS_DATA）', source: '来自订单/销量报表同步（补货结果 sales_month）' },
 				{ label: '近15天销量', value: disp(f.salesFifteen), missing: !has(f.salesFifteen),
@@ -423,9 +439,18 @@ export default {
 		},
 		buildDiagConclusions(f) {
 			const out = [];
+			// 历史同窗口缺失专项结论（缺任一月即提示，不报错、不阻断）
+			const refMonths = String(f.histRefMonths || '').split(',').map(s => s.trim()).filter(Boolean);
+			const qty = (() => { try { return f.histMonthQty ? JSON.parse(f.histMonthQty) : {}; } catch (e) { return {}; } })();
+			const missHist = refMonths.filter(m => !qty[m] || Number(qty[m]) <= 0);
 			if (f.confidence === 'HIGH') {
-				out.push('该预测置信度为 HIGH：销量窗口与季节权重齐备，数据充分，无需补录。');
+				out.push('该预测置信度为 HIGH：当前销量窗口、季节权重与去年同窗口(' + (refMonths.join('/') || '--') + '月)销量均齐备，数据充分，无需补录。');
 				return out;
+			}
+			if (missHist.length) {
+				out.push('【历史同窗口缺失】去年 ' + missHist.map(m => m + '月').join('、') + ' 销量缺失或为0 → 置信度由 HIGH 降为 MEDIUM（不报 NEEDS_DATA、不阻断补货）。补录方向：新品无去年数据属正常，无需处理；若为历史同步缺失，请恢复该 SKU 去年同窗口销量后重算需求预测。');
+			} else if (f.confidence === 'MEDIUM' && !refMonths.length) {
+				out.push('【无历史同窗口数据】未取得去年同窗口(目标月+后2月)销量 → 置信度最多 MEDIUM。新品/无去年数据属正常；如需提升置信度，请补齐去年同窗口销量后重算。');
 			}
 			const has = v => v !== null && v !== undefined;
 			if (!has(f.salesMonth) || (has(f.salesMonth) && Number(f.salesMonth) <= 0)) {

@@ -53,6 +53,13 @@ public class ProductDemandForecast implements Serializable {
     private BigDecimal targetWeight;
     private String formulaVersion;
     private Boolean dataEnough;
+
+    // ===== 历史同窗口(去年目标月+后2月)销量：置信度诊断展示 + 降级判定，不参与预测公式 =====
+    private String histRefMonths;    // 参考月份列表,如 "11,12,1"
+    private String histMonthQty;     // 三月销量JSON,如 {"11":120,"12":95,"1":88}
+    private String histDataStatus;   // VALID/PARTIAL_HISTORY/NO_HISTORY_SALES/NO_HISTORY
+    private Boolean histComplete;    // 三月齐全(缺任一月或为0=false) → 置信度最多 MEDIUM
+
     private String reason;
     private Date calcTime;
     private Date createdAt;
