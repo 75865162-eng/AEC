@@ -101,6 +101,19 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.recalculateForecast(mode, targetMonth, dryRun));
     }
 
+    /**
+     * 定时调度专用端点：调度框架 SchedulerApiUtil 统一用 HTTP GET 调用任务 path，
+     * 而运维写库入口 /forecast/recalculate 是 POST（GET 会 405）。单独提供 GET 端点，
+     * 强制 dryRun=false（不接受调用方覆盖），每天在补货主表重算之后重算需求预测表
+     * product_demand_forecasts，使诊断弹窗读到的 sales_today / 权重随当日实时数据滚动更新。
+     * targetMonth=0 表示取当前自然月。
+     */
+    @ApiOperation("定时重算需求预测（GET，强制写库，供Quartz调度）")
+    @GetMapping("/forecast/recalculate-scheduled")
+    public Result<Map<String, Object>> recalcForecastScheduled() {
+        return Result.success(p1StrategyService.recalculateForecast("BASE_MONTH", 0, false));
+    }
+
     @ApiOperation("查询季节权重")
     @GetMapping("/weights")
     public Result<List<ProductSeasonalityWeights>> weights() {

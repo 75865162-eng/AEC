@@ -100,7 +100,7 @@
 					td.length,td.width,td.height,td.weight,td.height_units,td.weight_units,
 					mark.market,mark.region ,v.* from (
 		 SELECT amazonAuthId,marketplaceid,sku,SUM(quantity) sales30,SUM(ordersum) order30,
-						SUM(case when purchase_date &gt;= CURDATE() then quantity ELSE 0 END ) salesToday,
+						ifnull(MAX(rt.salesTodayReal),0) salesToday,
 						SUM(case when (purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 15 DAY),'%Y-%m-%d')
 						and purchase_date &lt; now()) then quantity ELSE 0 END ) sales15,
 						SUM(case when (purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 7 DAY),'%Y-%m-%d')
@@ -112,7 +112,17 @@
 						SUM(case when (purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 7 DAY),'%Y-%m-%d') 
 						and purchase_date &lt; now()) then orderprice ELSE 0 END ) orderprice7
 					FROM t_orders_summary orde
-					WHERE purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 30 DAY),'%Y-%m-%d') AND purchase_date &lt; now()
+					-- 当日销量改取实时订单明细表 t_amz_order_item（按 sku+站点+账号聚合 QuantityOrdered）。
+					-- 原 t_orders_summary 走"按订单日期报表"T+1，当天数据次日才回，导致今日销量长期缺失。
+					-- 实时 Orders API（每15min）落 t_amz_order_item，可拿到当日真实销量。
+					LEFT JOIN (
+						SELECT rti.sku sku, rti.marketplaceId marketplaceid, rti.amazonAuthId amazonAuthId,
+						       SUM(rti.QuantityOrdered) salesTodayReal
+						FROM t_amz_order_item rti
+						WHERE rti.purchase_date &gt;= CURDATE() AND rti.purchase_date &lt; NOW()
+						GROUP BY rti.sku, rti.marketplaceId, rti.amazonAuthId
+					) rt ON rt.sku = orde.sku AND rt.marketplaceid = orde.marketplaceid AND rt.amazonAuthId = orde.amazonAuthId
+					WHERE orde.purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 30 DAY),'%Y-%m-%d') AND orde.purchase_date &lt; now()
 					<if test="amazonAuthId != null">
 					and orde.amazonAuthId = #{amazonAuthId,jdbcType=CHAR}
 					</if>
