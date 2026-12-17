@@ -49,7 +49,11 @@ public class BasePageQuery {
         		String[] sortarray = sort.split(",");
         		String[] orderarray = order.split(",");
         		for(int i=0;i<sortarray.length;i++) {
-        			String msort=sortarray[i];
+        			String msort=sortarray[i]==null?"":sortarray[i].trim();
+        			// 【安全加固】排序字段会进入 ORDER BY，仅允许合法列名（可带表别名点号）
+        			if(!msort.matches("[A-Za-z_][A-Za-z0-9_.]*")) {
+        				continue;
+        			}
         			String morder="asc";
         			if(i<orderarray.length) {
         				morder=orderarray[i];

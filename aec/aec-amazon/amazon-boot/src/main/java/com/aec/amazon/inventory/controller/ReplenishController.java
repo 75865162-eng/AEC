@@ -52,7 +52,13 @@ public class ReplenishController {
     public Result<IPage<ReplenishResultVo>> list(@RequestBody ReplenishResultDTO dto) {
         UserInfo u = UserInfoContext.get();
         dto.setShopid(u.getCompanyid());
+        dto.setOrder(safeOrder(dto.getOrder()));
         return Result.success(resultMapper.selectResultPage(dto.getPage(), dto));
+    }
+
+    /** 【安全加固】order 会被 ${} 拼进 ORDER BY，仅允许 asc/desc。 */
+    private static String safeOrder(String order) {
+        return "asc".equalsIgnoreCase(order) ? "asc" : "desc";
     }
 
     @ApiOperation("顶部统计卡片(与筛选条件一致)")
@@ -60,6 +66,7 @@ public class ReplenishController {
     public Result<Map<String, Object>> summary(@RequestBody ReplenishResultDTO dto) {
         UserInfo u = UserInfoContext.get();
         dto.setShopid(u.getCompanyid());
+        dto.setOrder(safeOrder(dto.getOrder()));
         return Result.success(resultMapper.selectSummary(dto));
     }
 

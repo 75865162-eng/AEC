@@ -95,6 +95,43 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 	
 	private final ISysMailManagerService iSysMailManagerService;
     private final OperationLogMapper operationLogMapper;
+    private final org.springframework.data.redis.core.StringRedisTemplate stringRedisTemplate;
+
+    /** 登录失败限速：15 分钟内连续失败 5 次锁定。 */
+    private static final String LOGIN_FAIL_KEY = "aec:login:fail:";
+    private static final int LOGIN_MAX_FAIL = 5;
+    private static final long LOGIN_LOCK_SECONDS = 900L;
+
+    private void checkLoginLocked(String account) {
+        if (StrUtil.isBlank(account)) return;
+        String v = stringRedisTemplate.opsForValue().get(LOGIN_FAIL_KEY + account);
+        if (v != null) {
+            try {
+                if (Integer.parseInt(v) >= LOGIN_MAX_FAIL) {
+                    throw new BizException("登录失败次数过多，请15分钟后再试");
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+    }
+
+    private void recordLoginFailure(String account) {
+        if (StrUtil.isBlank(account)) return;
+        try {
+            Long n = stringRedisTemplate.opsForValue().increment(LOGIN_FAIL_KEY + account);
+            stringRedisTemplate.expire(LOGIN_FAIL_KEY + account, LOGIN_LOCK_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void clearLoginFailure(String account) {
+        if (StrUtil.isBlank(account)) return;
+        try {
+            stringRedisTemplate.delete(LOGIN_FAIL_KEY + account);
+        } catch (Exception ignored) {
+        }
+    }
+
 	@Value("${sys.admin.id}")
 	String adminid;
 	public String getAdminid() {
@@ -247,7 +284,12 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 				throw new BizException("MFA验证码校验失败");
 			}
 		}
-		if(m_user.getPassword().equals(PasswordHelper.encryptPassword(account, password, m_user.getSalt()))) {
+		if(PasswordHelper.matches(account, password, m_user.getSalt(), m_user.getPassword())) {
+			if (!PasswordHelper.isBcrypt(m_user.getPassword())) {
+				m_user.setSalt(PasswordHelper.initRoundomSalt());
+				m_user.setPassword(PasswordHelper.encryptPassword(account, password, m_user.getSalt()));
+				this.updateById(m_user);
+			}
 			if(this.addUserWechatMPInfo(m_user,accesstoken,refreshtoken,openid,appType)) {
 				String shopid = getUserShopByUser(m_user);
 				m_user.setShopid(shopid);
@@ -282,9 +324,16 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 	@Override
 	public SysUser verifyAccount(String account, String password) {
 		// TODO Auto-generated method stub
+		checkLoginLocked(account);
 		SysUser m_user = this.findOneByAccountOrEmail(account);
 		checkUser(m_user);
-		if(m_user.getPassword().equals(PasswordHelper.encryptPassword(account, password, m_user.getSalt()))) {
+		if(PasswordHelper.matches(account, password, m_user.getSalt(), m_user.getPassword())) {
+			clearLoginFailure(account);
+			// 历史 MD5 哈希首次登录成功后静默升级为 BCrypt
+			if (!PasswordHelper.isBcrypt(m_user.getPassword())) {
+				m_user.setSalt(PasswordHelper.initRoundomSalt());
+				m_user.setPassword(PasswordHelper.encryptPassword(account, password, m_user.getSalt()));
+			}
 			//m_user = this.findOneByAccountOrEmail("");
 			m_user.setShopid(getUserShopByUser(m_user));
 			m_user.setLastlogintime(new Date());
@@ -304,6 +353,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 			operationLogMapper.insert(log);
 			return m_user;
 		}else{
+			recordLoginFailure(account);
 			throw new BizException("账号或密码有误");
 		}
 		

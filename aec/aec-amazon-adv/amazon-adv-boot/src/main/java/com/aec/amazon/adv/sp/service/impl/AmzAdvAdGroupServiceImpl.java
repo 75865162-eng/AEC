@@ -399,6 +399,11 @@ public class AmzAdvAdGroupServiceImpl extends BaseService<AmzAdvAdgroups> implem
 		String[] serchArray = serch.split(",");
 		String serchlist = "";
 		for (int i = 0; i < serchArray.length; i++) {
+			// 【安全加固】searchlist 元素必须为合法列标识符（防 SQL 注入），非标识符直接忽略
+			serchArray[i] = serchArray[i] == null ? "" : serchArray[i].trim();
+			if (!serchArray[i].matches("[A-Za-z_][A-Za-z0-9_]*")) {
+				continue;
+			}
 			   if(campaignType.equals("sp")||campaignType.equals("sd")) {
 				   if ("ACOS".equals(serchArray[i])) {
 						serchlist = serchlist + "ifnull(sum(cost) / sum(attributedSales7d),0) ACOS ,";

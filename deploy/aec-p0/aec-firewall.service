@@ -1,0 +1,13 @@
+[Unit]
+Description=AEC host firewall rules (IoT hardening)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/aec-firewall.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

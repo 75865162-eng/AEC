@@ -572,6 +572,11 @@ public class AmzAdvKeywordsServiceImpl extends BaseService<AmzAdvKeywords>implem
 		String serchlist = "";
 		String HSAcsrt = "";
 		for (int i = 0; i < serchArray.length; i++) {
+			// 【安全加固】searchlist 元素必须为合法列标识符（防 SQL 注入），非标识符直接忽略
+			serchArray[i] = serchArray[i] == null ? "" : serchArray[i].trim();
+			if (!serchArray[i].matches("[A-Za-z_][A-Za-z0-9_]*")) {
+				continue;
+			}
 				if ("ACOS".equals(serchArray[i])) {
 					HSAcsrt = HSAcsrt + "ifnull(sum(cost) / sum(attributedSales14d),0) ACOS ,";
 					HSAcsrt= HSAcsrt.replace("7", "14");

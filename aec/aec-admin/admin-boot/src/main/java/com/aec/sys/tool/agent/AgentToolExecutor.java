@@ -33,6 +33,9 @@ public class AgentToolExecutor {
     private static Map<String, ToolEndpoint> endpointMap;
     private static final Object lock = new Object();
 
+    @org.springframework.beans.factory.annotation.Value("${security.userinfo.sign-secret:}")
+    private String signSecret;
+
     /**
      * HTTP方法常量
      */
@@ -209,9 +212,11 @@ public class AgentToolExecutor {
 
             // 关键：将用户信息序列化后添加到请求头，与前端请求保持一致
             // 后端微服务通过 UserInfoFilter 从 X-USERINFO 请求头解析用户信息到 ThreadLocal
-            String jsonUser = JSONObject.toJSONString(userInfo);
-            jsonUser = URLEncodeUtil.encode(jsonUser, Charset.forName("utf-8"));
+            String rawUser = JSONObject.toJSONString(userInfo);
+            String jsonUser = URLEncodeUtil.encode(rawUser, Charset.forName("utf-8"));
             headers.set(UserInfoContext.HEADER_USER_INFO, jsonUser);
+            headers.set(com.aec.common.security.UserInfoSigner.HEADER_SIGN,
+                    com.aec.common.security.UserInfoSigner.sign(rawUser, signSecret));
 
             ResponseEntity<String> response;
             HttpMethod httpMethod = METHOD_POST.equalsIgnoreCase(endpoint.method) ? HttpMethod.POST : HttpMethod.GET;
