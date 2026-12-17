@@ -65,6 +65,8 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.*;
 import java.util.function.Function;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 
 /**
  * <p>
@@ -136,6 +138,8 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 	FollowOfferChangeMapper followOfferChangeMapper;
 	@Autowired
 	FileUpload fileUpload;
+	@Autowired
+	SalesProfitBridge salesProfitBridge;
 	@Override
 	public List<ProductInfo> selectBySku(String sku, String marketplaceid, String amazonAuthId) {
 		// TODO Auto-generated method stub
@@ -1235,13 +1239,32 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 		public IPage<ProductAnalysisWideVo> getAnalysisWideList(Page<?> page, Map<String, Object> parameter) {
 			Object groupBy = parameter.get("groupBy");
 			if (!"parentsku".equalsIgnoreCase(String.valueOf(groupBy))) {
-				// 默认：子SKU明细，沿用原分页查询，零回归
-				return this.baseMapper.selectAnalysisWideList(page, parameter);
+				// 默认：子SKU明细，沿用原分页查询；对每行调用统一引擎重算"最终利润"
+				IPage<ProductAnalysisWideVo> result = this.baseMapper.selectAnalysisWideList(page, parameter);
+				enrichFinalProfit(result.getRecords());
+				return result;
 			}
 			// 父SKU模式：按本地SKU(msku)聚合。宽表 SQL 权限/搜索/过滤口径完全复用，
 			// 仅取全量后在内存按父键聚合，可加指标求和、率值用汇总分子分母重算，
 			// 缺失数据保持 null（不补零、不臆造），再按原分页参数手工分页返回。
 			return aggregateByParentSku(page, parameter);
+		}
+
+		/**
+		 * 对宽表每一行调用唯一权威 SalesProfitEngine 重算"最终利润"（运营贡献利润口径），
+		 * 页面只展示这一个数字。不改结算表、不影响利润中心V2、不触碰任何敏感资料。
+		 */
+		private void enrichFinalProfit(List<ProductAnalysisWideVo> records) {
+			if (records == null) return;
+			for (ProductAnalysisWideVo v : records) {
+				if (v == null) continue;
+				try {
+					salesProfitBridge.applyTo(v, salesProfitBridge.calculate(v));
+				} catch (Exception e) {
+					// 单行计算异常不影响整页：宁可该行显示缺口，也不让整页 500
+					salesProfitBridge.applyTo(v, null);
+				}
+			}
 		}
 
 		/**
@@ -1255,6 +1278,8 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			IPage<ProductAnalysisWideVo> all = this.baseMapper.selectAnalysisWideList(allPage, parameter);
 			List<ProductAnalysisWideVo> rows = all.getRecords() == null
 					? new ArrayList<ProductAnalysisWideVo>() : all.getRecords();
+			// 聚合前先用统一引擎重算子行最终利润，随后 mergeParentSku 对 finalProfit 求和
+			enrichFinalProfit(rows);
 			return manualPage(groupByParentSku(rows), page);
 		}
 
@@ -1334,6 +1359,28 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			o.setAdSpend(sumDec(gs, ProductAnalysisWideVo::getAdSpend));
 			o.setAdSales(sumDec(gs, ProductAnalysisWideVo::getAdSales));
 			o.setGrossProfit(sumDec(gs, ProductAnalysisWideVo::getGrossProfit));
+			// 最终利润（统一引擎运营贡献利润口径）：可加求和；利润率用 Σ利润/Σ净收入 重算，分母<=0 显示 --
+			o.setFinalProfit(sumDec(gs, ProductAnalysisWideVo::getFinalProfit));
+			o.setNetRevenue(sumDec(gs, ProductAnalysisWideVo::getNetRevenue));
+			o.setFinalMargin(divPct(o.getFinalProfit(), o.getNetRevenue()));
+			o.setProfitEstimated(gs.stream().anyMatch(x -> Boolean.TRUE.equals(x.getProfitEstimated())));
+			boolean allMissing = gs.stream().allMatch(x -> x.getFinalProfit() == null);
+			o.setProfitMissingItems(allMissing ? "结算数据未拉取或采购成本缺失" : "");
+			o.setProfitCalcVersion(gs.isEmpty() ? null : gs.get(0).getProfitCalcVersion());
+			// 明细溯源：父SKU为聚合行，breakdown 按 key 逐项求和（金额可加），版本/来源取首行
+			o.setProfitBreakdown(mergeBreakdown(gs));
+			if (!gs.isEmpty()) {
+				o.setProfitEstimatedItems(first.getProfitEstimatedItems());
+				o.setProfitPurchaseSource(first.getProfitPurchaseSource());
+				o.setProfitInboundSource(first.getProfitInboundSource());
+				o.setProfitFormulaVersion(first.getProfitFormulaVersion());
+				o.setProfitRuleVersion(first.getProfitRuleVersion());
+				o.setProfitRawDataVersion(first.getProfitRawDataVersion());
+				o.setProfitCostVersion(first.getProfitCostVersion());
+				o.setProfitIdempotencyKey(first.getProfitIdempotencyKey());
+				o.setProfitProductGross(sumDec(gs, ProductAnalysisWideVo::getProfitProductGross));
+				o.setProfitShopOperating(sumDec(gs, ProductAnalysisWideVo::getProfitShopOperating));
+			}
 			o.setReturnCount(sumInt(gs, ProductAnalysisWideVo::getReturnCount));
 			o.setNegativeMentions(sumInt(gs, ProductAnalysisWideVo::getNegativeMentions));
 			o.setFbaFulfillable(sumInt(gs, ProductAnalysisWideVo::getFbaFulfillable));
@@ -1407,6 +1454,25 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			for (ProductAnalysisWideVo g : gs) { BigDecimal v = f.apply(g); if (v != null) s = (s == null ? BigDecimal.ZERO : s).add(v); }
 			return s;
 		}
+		/** 父SKU聚合：把各子行 breakdown(JSON) 按 key 逐项求和，返回聚合 JSON；全缺返回 null（不臆造） */
+		private String mergeBreakdown(List<ProductAnalysisWideVo> gs) {
+			Map<String, BigDecimal> merged = new LinkedHashMap<>();
+			boolean any = false;
+			for (ProductAnalysisWideVo g : gs) {
+				String js = g.getProfitBreakdown();
+				if (js == null || js.isEmpty()) continue;
+				try {
+					JSONObject obj = JSON.parseObject(js);
+					for (String k : obj.keySet()) {
+						BigDecimal v = obj.getBigDecimal(k);
+						if (v == null) continue;
+						merged.merge(k, v, BigDecimal::add);
+						any = true;
+					}
+				} catch (Exception ignored) { /* 单行坏数据隔离，不影响聚合行 */ }
+			}
+			return any ? JSON.toJSONString(merged) : null;
+		}
 		private BigDecimal avgDec(List<ProductAnalysisWideVo> gs, Function<ProductAnalysisWideVo, BigDecimal> f) {
 			BigDecimal s = null; int n = 0;
 			for (ProductAnalysisWideVo g : gs) { BigDecimal v = f.apply(g); if (v != null) { s = (s == null ? BigDecimal.ZERO : s).add(v); n++; } }
@@ -1436,6 +1502,8 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			Page<?> queryPage = parentSku ? new Page<>(1, 50000) : page;
 			IPage<ProductAnalysisWideVo> result = this.baseMapper.selectAnalysisWideList(queryPage, parameter);
 			List<ProductAnalysisWideVo> records = result.getRecords();
+			// 统一引擎重算"最终利润"（运营贡献利润口径），与 wideList 同口径
+			enrichFinalProfit(records);
 			String mode = (String) parameter.get("compareMode");
 			for (ProductAnalysisWideVo vo : records) {
 				vo.setCompareMode(mode == null ? "none" : mode);

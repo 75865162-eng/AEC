@@ -120,8 +120,8 @@
 							</div>
 						</template>
 					</el-table-column>
-						<!-- [毛利诊断] 毛利三列：值为空时显示可点击缺口标签，展开看缺什么+引导补录 -->
-					<el-table-column v-else-if="['grossProfit','grossMargin','avgGrossProfit'].includes(col.prop)"
+					<!-- [利润诊断] 最终利润/利润率两列：值为空时显示可点击缺口标签，展开看缺什么+引导补录 -->
+				<el-table-column v-else-if="['finalProfit','finalMargin'].includes(col.prop)"
 						:fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
 						:label="col.title" :width="col.width" :sortable="col.sortable">
 						<template #header>
@@ -134,25 +134,27 @@
 							</span>
 						</template>
 						<template #default="{ row }">
+							<!-- 有值：可点击查看该 SKU 利润详情溯源（任务书 P4/最终验收） -->
 							<span v-if="row[col.prop] !== null && row[col.prop] !== undefined && row[col.prop] !== ''"
-								class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</span>
+								class="cell-main profit-detail-link" :title="'查看『'+(row.sku||row.msku||'')+'』利润构成明细'"
+								@click="openProfitDetail(row)">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}<el-icon class="profit-detail-arrow"><Right /></el-icon></span>
 							<el-popover v-else placement="top" :width="280" trigger="click">
 								<template #reference>
 									<span class="profit-gap-tag" :title="diagnosisText(row)">- <el-icon><QuestionFilled /></el-icon></span>
 								</template>
-								<div class="profit-diagnosis">
-									<div class="pd-title">毛利未算出 · {{ row.sku || row.msku || '' }}</div>
-									<div class="pd-reason">{{ diagnosisText(row) }}</div>
-									<div class="pd-detail">
-										采购成本：<b>{{ row.localCost != null ? row.localCost : '未填' }}</b><br/>
-										FBA费用报表：<b>{{ row.fbaFeeReady ? '已有' : '缺失' }}</b>
-									</div>
-									<div class="pd-hint" v-if="row.profitDiagnosis === 'missing_settlement'">毛利取结算真实财务数据，未结算到的 SKU 不补零、不估算（可在结算报表拉取后刷新）。</div>
-									<div class="pd-actions">
-										<el-button size="small" @click="handleQuery">刷新</el-button>
-										<el-button size="small" v-if="row.profitDiagnosis !== 'missing_settlement'" type="primary" @click="gotoMaterial(row)">去补录成本</el-button>
-									</div>
+							<div class="profit-diagnosis">
+								<div class="pd-title">最终利润未算出 · {{ row.sku || row.msku || '' }}</div>
+								<div class="pd-reason">{{ diagnosisText(row) }}</div>
+								<div class="pd-detail" v-if="row.profitMissingItems">
+									缺失/估算项：<b>{{ row.profitMissingItems }}</b><br/>
+									采购参考价：<b>{{ row.localCost != null ? row.localCost : '未填' }}</b>
 								</div>
+								<div class="pd-hint" v-if="row.profitDiagnosis === 'missing_settlement'">最终利润取结算真实财务数据并按赛狐口径扣除全部可分摊费用；未结算到的 SKU 不补零、不估算（可在结算报表拉取后刷新）。</div>
+								<div class="pd-actions">
+									<el-button size="small" @click="handleQuery">刷新</el-button>
+									<el-button size="small" v-if="row.profitDiagnosis !== 'missing_settlement'" type="primary" @click="gotoMaterial(row)">去补录成本</el-button>
+								</div>
+							</div>
 							</el-popover>
 						</template>
 					</el-table-column>
@@ -178,6 +180,77 @@
 			</div>
 		</div>
 		<columnSet ref="columnSetRef" @change="loadFields" />
+
+		<!-- SKU 利润详情溯源抽屉：点最终利润/利润率打开，逐项复算+来源+版本+幂等键（任务书 P4/最终验收） -->
+		<el-drawer v-model="profitDetailVisible" size="720px" direction="rtl" :with-header="false"
+			class="profit-detail-drawer">
+			<div class="pdd-wrap" v-if="profitDetailRow">
+				<div class="pdd-head">
+					<div class="pdd-title">SKU 利润详情溯源</div>
+					<div class="pdd-sub">{{ profitDetailRow.sku || profitDetailRow.msku || '' }}
+						<span v-if="profitDetailRow.groupname"> · {{ profitDetailRow.groupname }}</span>
+						<span v-if="profitDetailRow.marketplacename"> · {{ profitDetailRow.marketplacename }}</span></div>
+					<el-button class="pdd-close" text circle @click="profitDetailVisible = false"><el-icon><EditPen /></el-icon></el-button>
+				</div>
+
+				<!-- 最终利润主卡（唯一展示口径） -->
+				<div class="pdd-hero">
+					<div class="pdd-hero-label">最终利润 <el-tooltip content="统一引擎运营贡献利润（赛狐口径）：净收入扣除全部可分摊成本费用；店铺级费用不分摊故不扣"><el-icon><QuestionFilled /></el-icon></el-tooltip></div>
+					<div class="pdd-hero-value" :class="Number(profitDetailRow.finalProfit) < 0 ? 'neg' : ''">{{ fmtMoney(profitDetailRow, { property: 'finalProfit' }, profitDetailRow.finalProfit) }}</div>
+					<div class="pdd-hero-meta">
+						利润率 <b>{{ fmtMarginPct(profitDetailRow, { property: 'finalMargin' }, profitDetailRow.finalMargin) }}</b>
+						<span class="pdd-sep">|</span> 净销售收入 <b>{{ fmtMoney(profitDetailRow, { property: 'netRevenue' }, profitDetailRow.netRevenue) }}</b>
+						<span class="pdd-sep">|</span> 数据完整率 <b>{{ profitDetailRow.profitDataCompleteness != null ? Number(profitDetailRow.profitDataCompleteness).toFixed(0) + '%' : '--' }}</b>
+					</div>
+					<div class="pdd-flags">
+						<el-tag v-if="profitDetailRow.profitEstimated" type="warning" size="small" effect="plain">含估算</el-tag>
+						<el-tag v-if="profitDetailRow.profitMissingItems" type="danger" size="small" effect="plain">缺口: {{ profitDetailRow.profitMissingItems }}</el-tag>
+						<el-tag v-if="!profitDetailRow.profitEstimated && !profitDetailRow.profitMissingItems" type="success" size="small" effect="plain">数据完整</el-tag>
+					</div>
+				</div>
+
+				<!-- 逐项瀑布：净收入构成 → 成本费用扣减 → 三层利润 -->
+				<div class="pdd-section">
+					<div class="pdd-section-title">逐项复算（瀑布）</div>
+					<div class="pdd-table">
+						<div class="pdd-row pdd-row-head"><span>项目</span><span>金额</span><span>方向</span></div>
+						<template v-for="item in profitDetailRows" :key="item.name">
+							<div class="pdd-row" :class="{ 'pdd-subtotal': item.isSubtotal, 'pdd-income': item.isIncome, 'pdd-cost': !item.isIncome && !item.isSubtotal }">
+								<span class="pdd-item">{{ item.name }}</span>
+								<span class="pdd-amt">{{ item.sign }}{{ item.amount }}</span>
+		                        <span class="pdd-note">{{ item.isSubtotal ? '小计' : (item.isIncome ? '收入' : '扣减') }}</span>
+							</div>
+						</template>
+					</div>
+				</div>
+
+				<!-- 三层利润内部口径（详情可见，主表不展示） -->
+				<div class="pdd-section" v-if="profitDetailRow.profitProductGross != null || profitDetailRow.finalProfit != null">
+					<div class="pdd-section-title">三层利润口径 <span class="pdd-hint-inline">（内部口径，主表仅展示最终利润）</span></div>
+					<div class="pdd-layers">
+						<div class="pdd-layer"><span>商品毛利</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.profitProductGross) }}</b></div>
+						<div class="pdd-layer highlight"><span>运营贡献利润 = 最终利润</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.finalProfit) }}</b></div>
+						<div class="pdd-layer"><span>店铺经营利润（含店铺级费用）</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.profitShopOperating) }}</b></div>
+					</div>
+				</div>
+
+				<!-- 成本来源与追溯 -->
+				<div class="pdd-section">
+					<div class="pdd-section-title">来源与追溯</div>
+					<div class="pdd-trace">
+						<div><span>采购成本来源</span><b>{{ profitDetailRow.profitPurchaseSource || '--' }}</b></div>
+						<div><span>头程成本来源</span><b>{{ profitDetailRow.profitInboundSource || '--' }}</b></div>
+						<div><span>估算项</span><b>{{ profitDetailRow.profitEstimatedItems || '无' }}</b></div>
+						<div><span>公式版本</span><b>{{ profitDetailRow.profitFormulaVersion || '--' }}</b></div>
+						<div><span>规则版本</span><b>{{ profitDetailRow.profitRuleVersion || '--' }}</b></div>
+						<div><span>原始数据</span><b>{{ profitDetailRow.profitRawDataVersion || '--' }}</b></div>
+						<div><span>成本版本</span><b>{{ profitDetailRow.profitCostVersion || '--' }}</b></div>
+						<div class="pdd-trace-full"><span>幂等键</span><b :title="profitDetailRow.profitIdempotencyKey">{{ profitDetailRow.profitIdempotencyKey ? profitDetailRow.profitIdempotencyKey.slice(0,16)+'…' : '--' }}</b></div>
+					</div>
+				</div>
+				<div class="pdd-disclaimer">口径：结算净收入已含佣金/FBA配送费/退款/促销/销售税，运营层不重复扣减；采购 FIFO 优先、缺失不补零。计算时间以引擎版本为准。</div>
+			</div>
+		</el-drawer>
 	</div>
 </template>
 
@@ -185,7 +258,7 @@
 export default { name: "销售利润" };
 </script>
 <script setup>
-import { Search, EditPen, QuestionFilled } from '@element-plus/icons-vue';
+import { Search, EditPen, QuestionFilled, Right } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { SettingTwo } from '@icon-park/vue-next';
 import Group from '@/components/header/group.vue';
@@ -303,9 +376,8 @@ const COL_DEF = {
 	adCpc:{title:'CPC',width:'90',group:'ad',sortable:true,fmt:'money'},
 	adSales:{title:'广告销售额',width:'120',group:'ad',sortable:true,fmt:'money'},
 	adAcos:{title:'ACoS',width:'100',group:'ad',sortable:true,fmt:'ratio'},
-	grossProfit:{title:'毛利润',width:'110',group:'profit',sortable:true,fmt:'money'},
-	grossMargin:{title:'毛利率',width:'100',group:'profit',sortable:true,fmt:'marginPct'},
-	avgGrossProfit:{title:'平均毛利润',width:'120',group:'profit',sortable:true,fmt:'money'},
+	finalProfit:{title:'最终利润',width:'120',group:'profit',sortable:true,fmt:'money'},
+	finalMargin:{title:'利润率',width:'100',group:'profit',sortable:true,fmt:'marginPct'},
 	fbaFulfillable:{title:'FBA可售',width:'100',group:'stock',sortable:true},
 	fbaAvailable:{title:'FBA可用',width:'100',group:'stock',sortable:true},
 	fbaInbound:{title:'FBA在途',width:'100',group:'stock',sortable:true},
@@ -346,9 +418,8 @@ const FORMULA = {
 	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
 	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
 	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	grossProfit:'毛利润(结算真实财务口径，取最近结算月) = 销售收入 − 平台交易费 − 退款 − 广告费 − 仓储服务费 − 采购成本 − 头程物流 − 自定义费用；无结算数据显示 -',
-	grossMargin:'毛利率 = 毛利润 ÷ 销售收入 × 100%（结算真实财务口径，与毛利润同源同币种）；销售收入为 0 显示 --',
-	avgGrossProfit:'平均毛利润 = 结算毛利 ÷ 结算销量（单件口径）；无结算数据显示 -',
+	finalProfit:'最终利润 = 统一销售利润引擎的「运营贡献利润」(赛狐口径)：结算净收入(已含佣金/FBA/退款/促销/税) − 采购成本(FIFO优先) − 头程 − 广告(分摊优先) − 优惠券 − 仓储服务 − 清算/预留分摊 − 其他本地费 − VAT；所有能分摊到SKU的费用全部扣除，店铺级费用不分摊故不扣。缺采购成本显示缺口，不补零。',
+	finalMargin:'利润率 = 最终利润 ÷ 净销售收入 × 100%（与最终利润同源同币种）；净收入≤0 或无结算数据显示 --',
 	fbaAvailable:'FBA可用 = FBA可售(afn_fulfillable_quantity) + 预留转运 + 预留处理中',
 	fbaInbound:'FBA在途 = 入库处理中 + 入库已发货 + 入库正在接收',
 	daysOfSupplyFba:'FBA可售天数 = FBA可用库存 ÷ 加权日均销量；加权日均 = 30日销量×0.2/30 + 7日销量×0.5/7 + 15日销量×0.3/15（EU站点取同SKU EU均值）',
@@ -402,6 +473,12 @@ function openColumnSet() {
 	if (columnSetRef.value) columnSetRef.value.show(FIELD_QUERY);
 }
 
+// 旧利润列 → 新统一引擎列：保持用户已保存的自定义列顺序/显隐，无需改数据库配置表
+const FIELD_ALIAS = { grossProfit: 'finalProfit', grossMargin: 'finalMargin', avgGrossProfit: null };
+function makeCol(prop, def, width) {
+	return { prop, title: def.title, width: width || def.width, group: def.group,
+		fixedLeft: !!def.fixedLeft, sortable: !!def.sortable, fmt: fmtFor(def.fmt) };
+}
 // 加载后端字段配置：无勾选时显示全部(与 GlobalTable 一致的安全默认)
 function loadFields() {
 	queryFieldApi.getVersionFieldByUserQueryName({ queryname: FIELD_QUERY }).then(res => {
@@ -409,20 +486,25 @@ function loadFields() {
 		list.sort((a, b) => (a.findex || 0) - (b.findex || 0));
 		const anyShown = list.some(f => f.isShow);
 		const cols = [];
+		let hasFinalProfit = false;
 		list.forEach(f => {
-			const def = COL_DEF[f.ffield];
+			// 旧 prop 映射：grossProfit→finalProfit，grossMargin→finalMargin，avgGrossProfit 丢弃
+			let prop = f.ffield;
+			if (Object.prototype.hasOwnProperty.call(FIELD_ALIAS, prop)) {
+				prop = FIELD_ALIAS[prop];
+				if (prop === null) return; // 平均毛利润列下线
+			}
+			if (prop === 'finalProfit') hasFinalProfit = true;
+			const def = COL_DEF[prop];
 			if (!def) return;
 			if (anyShown && !f.isShow) return;
-			cols.push({
-				prop: f.ffield,
-				title: def.title,
-				width: f.width || def.width,
-				group: def.group,
-				fixedLeft: !!def.fixedLeft,
-				sortable: !!def.sortable,
-				fmt: fmtFor(def.fmt),
-			});
+			cols.push(makeCol(prop, def, f.width));
 		});
+		// 兼容兜底：若历史字段配置表完全没有利润列，补一个默认"最终利润+利润率"列组
+		if (!hasFinalProfit && !anyShown) {
+			cols.push(makeCol('finalProfit', COL_DEF.finalProfit));
+			cols.push(makeCol('finalMargin', COL_DEF.finalMargin));
+		}
 		state.fieldCols = cols;
 		// 动态列异步加载：default-sort 在表格首次渲染时列尚未就绪，需列就绪后手动同步默认降序箭头
 		nextTick(() => {
@@ -497,18 +579,17 @@ function handleQuery() {
 	}).finally(() => { loading.value = false; });
 }
 
-// ===== 毛利缺口诊断 =====
-// 后端宽表已返回 profitDiagnosis / localCost / fbaFeeReady，前端据实展示缺口原因，不臆造数据
+// ===== 最终利润缺口诊断 =====
+// 后端统一引擎已返回 profitMissingItems / profitEstimated / localCost，前端据实展示缺口原因，不臆造数据
 const DIAGNOSIS_TEXT = {
-	ok: '已算出结算真实财务毛利',
+	ok: '已按统一引擎赛狐口径算出最终利润',
 	missing_settlement: '该 SKU 暂无结算财务数据（结算报表仅覆盖部分站点，且存在结算延迟）；按规范不补零、不估算，故显示 -',
-	missing_cost: '缺本地采购成本：ERP 物料未填采购价，无法计算毛利',
-	missing_fba_fee: '缺亚马逊 FBA 费用报表：无法取得 FBA 费与佣金',
-	missing_sale: '近 30 天无销量：不进入毛利计算',
-	other: '该站点毛利计算所需费用项暂不完整（成本/FBA费已有，可能缺对应站点费率配置）'
+	missing_cost: '缺本地采购成本：ERP 物料未填采购价且无 FIFO 成本，无法计算最终利润',
+	other: '最终利润计算所需的采购/头程等成本项不完整，按规范标缺口不补零'
 };
 function diagnosisText(row) {
-	return DIAGNOSIS_TEXT[row.profitDiagnosis] || '毛利计算数据不足';
+	if (row.profitMissingItems) return '缺失/估算项：' + row.profitMissingItems + '；按规范不补零、不臆造。';
+	return DIAGNOSIS_TEXT[row.profitDiagnosis] || '最终利润计算数据不足';
 }
 function gotoMaterial(row) {
 	const sku = row.msku || row.sku || '';
@@ -517,6 +598,44 @@ function gotoMaterial(row) {
 	}
 	ElMessage.success('已复制本地SKU「' + sku + '」，请到「ERP 产品管理」按此SKU补录采购成本与尺寸');
 }
+
+// ===== SKU 利润详情溯源抽屉（任务书 P4/最终验收：可解释任意SKU、每笔费用可追溯）=====
+const profitDetailVisible = ref(false);
+const profitDetailRow = ref(null);
+function openProfitDetail(row) {
+	profitDetailRow.value = row;
+	profitDetailVisible.value = true;
+}
+// breakdown 名称 → 展示分类/符号方向：收入项(+), 成本/费用项(−扣减)
+const BREAKDOWN_INCOME = new Set(['净销售收入','销售额','买家运费收入','礼品包装费收入','税费收入','赔偿收入']);
+const BREAKDOWN_ORDER = [
+	'销售额','买家运费收入','礼品包装费收入','税费收入','赔偿收入','商品及运费折扣','净销售收入',
+	'商品采购成本','商品头程成本','平台交易费','退款及相关','秒杀优惠券Vine','广告推广费',
+	'仓储及服务费','测评费用','ASIN自定义费','其他运营费','店铺级费用'
+];
+function fmtPddMoney(v) {
+	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2);
+}
+// 详情逐项明细：从后端 breakdown JSON 还原，按固定顺序展示，标注收入/扣减方向
+const profitDetailRows = computed(() => {
+	const row = profitDetailRow.value;
+	if (!row || !row.profitBreakdown) return [];
+	let map = {};
+	try { map = JSON.parse(row.profitBreakdown) || {}; } catch (e) { return []; }
+	const keys = BREAKDOWN_ORDER.filter(k => map[k] !== undefined && map[k] !== null);
+	// 兼容新增项：未在固定顺序里的键追加在后
+	Object.keys(map).forEach(k => { if (!keys.includes(k) && map[k] != null) keys.push(k); });
+	return keys.map(k => {
+		const income = BREAKDOWN_INCOME.has(k);
+		return {
+			name: k,
+			amount: fmtPddMoney(map[k]),
+			isIncome: income,
+			isSubtotal: k === '净销售收入',
+			sign: income ? '+' : '−'
+		};
+	});
+});
 
 // ===== 格式化 =====
 function fmtMoney(row, col, val) {
@@ -541,7 +660,7 @@ function fmtRatio(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '-' : (Number(v) * 100).toFixed(2) + '%';
 }
-// 毛利率（结算口径）：无结算数据或销售收入为 0 时显示 '--'，符合唯一公式规范
+// 利润率（统一引擎口径）：无结算数据或净销售收入<=0 时显示 '--'，符合唯一公式规范
 function fmtMarginPct(row, col, val) {
 	const v = val ?? row[col.property];
 	return (v === null || v === undefined || v === '') ? '--' : Number(v).toFixed(2) + '%';
@@ -549,7 +668,7 @@ function fmtMarginPct(row, col, val) {
 
 // ===== 汇总行：数量列求和；率值列按"先汇总分子分母再相除"重算 =====
 const SUM_COLS = ['sales7','sales15','sales30','order7','order30','unitsOrdered','sessions','pv',
-	'adImpressions','adClicks','adSpend','adSales','grossProfit','avgGrossProfit',
+	'adImpressions','adClicks','adSpend','adSales','finalProfit',
 	'fbaFulfillable','fbaAvailable','fbaInbound','reservedTransfers','reservedProcessing',
 	'reservedCustomerOrders','inboundWorking','inboundShipped','inboundReceiving','fbaUnsellable',
 	'researching','suggestedReplenish','age0to90','age91to180','age181to270','age271to365','age365plus',
@@ -565,9 +684,9 @@ function getSummaries({ columns, data }) {
 		const p = col.property;
 		if (idx === 0) { sums[idx] = '合计'; return; }
 		if (SUM_COLS.includes(p)) { sums[idx] = fmtNumRaw(sum[p]); return; }
-		// 【P1-4】毛利率为结算月度口径，前端无 Σ毛利/Σ销售收入 分母，无法按"先汇总分子分母再相除"给出可信合计率。
+		// 利润率为统一引擎口径，前端无 Σ最终利润/Σ净收入 分母，无法按"先汇总分子分母再相除"给出可信合计率。
 		// 算术平均会让小销售额 SKU 与大销售额 SKU 等权、误导经营判断，故合计行统一显示 '--'（NEEDS_DATA）。
-		if (p === 'grossMargin') { sums[idx] = '--'; return; }
+		if (p === 'finalMargin') { sums[idx] = '--'; return; }
 		if (p === 'adAcos') { sums[idx] = sum.adSales ? (sum.adSpend / sum.adSales * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCtr') { sums[idx] = sum.adImpressions ? (sum.adClicks / sum.adImpressions * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCpc') { sums[idx] = sum.adClicks ? (sum.adSpend / sum.adClicks).toFixed(2) : '-'; return; }
@@ -618,4 +737,44 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 .profit-diagnosis .pd-detail { background: var(--el-fill-color-light); padding: 8px; border-radius: 4px; margin-bottom: 8px; }
 .profit-diagnosis .pd-hint { color: var(--el-text-color-secondary); font-size: 12px; margin-bottom: 8px; }
 .profit-diagnosis .pd-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* 最终利润可点击查看详情 */
+.profit-detail-link { cursor: pointer; color: var(--el-color-primary); display: inline-flex; align-items: center; gap: 2px; }
+.profit-detail-link:hover { text-decoration: underline; }
+.profit-detail-arrow { font-size: 11px; opacity: .6; }
+/* SKU 利润详情溯源抽屉 */
+.pdd-wrap { padding: 4px 8px 24px; }
+.pdd-head { position: relative; border-bottom: 1px solid var(--el-border-color-lighter); padding-bottom: 14px; margin-bottom: 16px; }
+.pdd-title { font-size: 18px; font-weight: 700; }
+.pdd-sub { font-size: 13px; color: var(--el-text-color-secondary); margin-top: 4px; }
+.pdd-close { position: absolute; right: 0; top: 0; }
+.pdd-hero { background: linear-gradient(135deg, var(--el-color-primary-light-9), var(--el-fill-color)); border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 16px 18px; margin-bottom: 18px; }
+.pdd-hero-label { font-size: 13px; color: var(--el-text-color-secondary); display: flex; align-items: center; gap: 4px; }
+.pdd-hero-value { font-size: 34px; font-weight: 800; line-height: 1.3; margin: 4px 0 8px; color: var(--el-color-primary); }
+.pdd-hero-value.neg { color: #d9001b; }
+.pdd-hero-meta { font-size: 13px; color: var(--el-text-color-regular); }
+.pdd-hero-meta b { color: var(--el-text-color-primary); }
+.pdd-sep { color: var(--el-border-color); margin: 0 8px; }
+.pdd-flags { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+.pdd-section { margin-bottom: 18px; }
+.pdd-section-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; padding-left: 8px; border-left: 3px solid var(--el-color-primary); }
+.pdd-hint-inline { font-size: 12px; font-weight: 400; color: var(--el-text-color-secondary); }
+.pdd-table { width: 100%; }
+.pdd-row { display: grid; grid-template-columns: 1fr 120px 60px; gap: 8px; padding: 7px 10px; font-size: 13px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.pdd-row-head { background: var(--el-fill-color-light); font-weight: 600; color: var(--el-text-color-secondary); border-radius: 4px 4px 0 0; }
+.pdd-row .pdd-amt { text-align: right; font-variant-numeric: tabular-nums; }
+.pdd-row .pdd-note { text-align: right; color: var(--el-text-color-placeholder); font-size: 12px; }
+.pdd-row.pdd-income .pdd-amt { color: #16a34a; }
+.pdd-row.pdd-cost .pdd-amt { color: var(--el-text-color-primary); }
+.pdd-row.pdd-subtotal { background: var(--el-color-primary-light-9); font-weight: 700; }
+.pdd-row.pdd-subtotal .pdd-amt { color: var(--el-color-primary); }
+.pdd-layers { display: flex; flex-direction: column; gap: 6px; }
+.pdd-layer { display: flex; justify-content: space-between; padding: 9px 12px; background: var(--el-fill-color-light); border-radius: 5px; font-size: 13px; }
+.pdd-layer.highlight { background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-5); font-weight: 700; }
+.pdd-layer b { font-variant-numeric: tabular-nums; }
+.pdd-trace { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 13px; }
+.pdd-trace > div { display: flex; flex-direction: column; gap: 2px; }
+.pdd-trace-full { grid-column: 1 / -1; }
+.pdd-trace span { color: var(--el-text-color-secondary); font-size: 12px; }
+.pdd-trace b { color: var(--el-text-color-primary); font-weight: 600; word-break: break-all; }
+.pdd-disclaimer { font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; background: var(--el-fill-color-light); padding: 10px 12px; border-radius: 5px; margin-top: 4px; }
 </style>

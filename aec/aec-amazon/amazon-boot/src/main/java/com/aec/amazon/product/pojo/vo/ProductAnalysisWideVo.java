@@ -113,6 +113,105 @@ public class ProductAnalysisWideVo {
     @ApiModelProperty("是否有亚马逊FBA费用报表数据")
     Boolean fbaFeeReady;
 
+    /* ===== P2 销售利润引擎：结算分项承载字段（供统一引擎重算"最终利润"）=====
+     * 结算表 t_amz_settlement_summary_sku_month 的最近结算月分项,仅用于 Java 侧调用
+     * SalesProfitEngine 重算,不直接展示。setincome=8项带符号求和,已含佣金/FBA/退款/促销/税,
+     * 作为引擎净收入基数,避免与分项重复扣费。 */
+    @ApiModelProperty("结算净收入setincome(8项带符号求和,引擎净收入基数)")
+    BigDecimal settleIncome;
+    @ApiModelProperty("结算销量")
+    BigDecimal settleSales;
+    @ApiModelProperty("分摊广告费(结算分摊口径优先)")
+    BigDecimal shareAdvSpendFee;
+    @ApiModelProperty("广告报表花费")
+    BigDecimal rptAdvSpendFee;
+    @ApiModelProperty("分摊优惠券兑换费")
+    BigDecimal shareCouponRedemptionFee;
+    @ApiModelProperty("分摊月仓储费")
+    BigDecimal shareStorageFee;
+    @ApiModelProperty("分摊长期仓储费")
+    BigDecimal shareLongStorageFee;
+    @ApiModelProperty("仓储报表费")
+    BigDecimal rptStorageFee;
+    @ApiModelProperty("长期仓储报表费")
+    BigDecimal rptLongStorageFee;
+    @ApiModelProperty("分摊清算/移除费")
+    BigDecimal shareDisposalFee;
+    @ApiModelProperty("清算报表费")
+    BigDecimal rptDisposalFee;
+    @ApiModelProperty("分摊预留金")
+    BigDecimal shareReserveFee;
+    @ApiModelProperty("分摊店铺其他费")
+    BigDecimal shareShopOtherFee;
+    @ApiModelProperty("分摊赔偿")
+    BigDecimal shareReimbursementFee;
+    @ApiModelProperty("赔偿报表")
+    BigDecimal rptReimbursementsFee;
+    @ApiModelProperty("本地其他成本")
+    BigDecimal localOtherCost;
+    @ApiModelProperty("VAT")
+    BigDecimal profitVat;
+    @ApiModelProperty("其他本地费用")
+    BigDecimal profitOtherfee;
+    @ApiModelProperty("商城/市场费")
+    BigDecimal profitMarketfee;
+    @ApiModelProperty("关税")
+    BigDecimal profitCustomstax;
+    @ApiModelProperty("公司税")
+    BigDecimal profitCompanytax;
+    @ApiModelProperty("汇损")
+    BigDecimal profitExchangelost;
+    @ApiModelProperty("结算表采购成本金额(物料参考价×销量)")
+    BigDecimal localPrice;
+    @ApiModelProperty("FIFO实际采购成本金额")
+    BigDecimal localFifoCost;
+    @ApiModelProperty("头程运费(profit_local_shipmentfee)")
+    BigDecimal profitLocalShipmentfee;
+    @ApiModelProperty("FIFO头程")
+    BigDecimal localFifoShipmentFee;
+    @ApiModelProperty("货件头程item费")
+    BigDecimal localShipmentItemFee;
+
+    /* ===== P2 引擎输出：页面唯一展示的"最终利润"（运营贡献利润口径）===== */
+    @ApiModelProperty("最终利润(统一引擎运营贡献利润=净收入−所有可分摊成本费用;缺失不补零)")
+    BigDecimal finalProfit;
+    @ApiModelProperty("最终利润率(最终利润/净销售收入×100,净收入<=0显示--)")
+    BigDecimal finalMargin;
+    @ApiModelProperty("引擎净销售收入(供父SKU聚合重算利润率)")
+    BigDecimal netRevenue;
+    @ApiModelProperty("最终利润是否含估算成本")
+    Boolean profitEstimated;
+    @ApiModelProperty("导致最终利润缺失的成本项(逗号分隔)")
+    String profitMissingItems;
+    @ApiModelProperty("数据完整率0-100")
+    BigDecimal profitDataCompleteness;
+    @ApiModelProperty("引擎计算版本(追溯)")
+    String profitCalcVersion;
+
+    /* ===== P4 明细溯源：逐项金额/费用构成/来源/版本，供 SKU 利润详情抽屉展示（任务书最终验收：可解释任意SKU、每笔费用可追溯）===== */
+    @ApiModelProperty("利润逐项明细JSON:{名称:金额}，含净收入构成与各项费用(正数为收入/负数为扣减)，可复算最终利润")
+    String profitBreakdown;
+    @ApiModelProperty("估算项清单(逗号分隔)")
+    String profitEstimatedItems;
+    @ApiModelProperty("采购成本来源(如 实际批次/FBA库存均价/物料参考价估算)")
+    String profitPurchaseSource;
+    @ApiModelProperty("头程成本来源")
+    String profitInboundSource;
+    @ApiModelProperty("公式版本")
+    String profitFormulaVersion;
+    @ApiModelProperty("规则版本")
+    String profitRuleVersion;
+    @ApiModelProperty("原始数据版本")
+    String profitRawDataVersion;
+    @ApiModelProperty("成本版本")
+    String profitCostVersion;
+    @ApiModelProperty("幂等键(SHA-256,同一输入+规则重复计算一致)")
+    String profitIdempotencyKey;
+    @ApiModelProperty("商品毛利(详情展示,主表不展示)")
+    BigDecimal profitProductGross;
+    @ApiModelProperty("店铺经营利润(详情展示,主表不展示)")
+    BigDecimal profitShopOperating;
+
     // ===== 库存（最新快照）=====
     @ApiModelProperty("FBA可售(afn_fulfillable_quantity)")
     Integer fbaFulfillable;
