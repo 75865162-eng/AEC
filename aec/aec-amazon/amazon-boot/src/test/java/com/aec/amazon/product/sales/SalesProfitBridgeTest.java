@@ -137,4 +137,40 @@ public class SalesProfitBridgeTest {
         assertEquals(a.getIdempotencyKey(), b.getIdempotencyKey());
         assertEquals(0, a.getOperatingContributionProfit().compareTo(b.getOperatingContributionProfit()));
     }
+
+    @Test
+    public void applyTo_fillsTraceabilityDetailFields() {
+        ProductAnalysisWideVo v = full();
+        bridge.applyTo(v, bridge.calculate(v));
+        // 明细溯源字段全部回填（任务书最终验收：可解释任意SKU、每笔费用可追溯）
+        assertNotNull(v.getProfitBreakdown(), "breakdown JSON 应回填");
+        assertTrue(v.getProfitBreakdown().contains("净销售收入"));
+        assertTrue(v.getProfitBreakdown().contains("广告推广费"));
+        assertNotNull(v.getProfitFormulaVersion());
+        assertNotNull(v.getProfitRuleVersion());
+        assertNotNull(v.getProfitRawDataVersion());
+        assertNotNull(v.getProfitIdempotencyKey());
+        assertTrue(v.getProfitIdempotencyKey().length() == 64, "幂等键为 SHA-256 十六进制64位");
+        assertEquals(0, bd("747").compareTo(v.getProfitProductGross()), "商品毛利回填");
+        assertEquals(0, bd("561").compareTo(v.getProfitShopOperating()), "店铺经营利润回填(本例无店铺级费用=运营贡献利润)");
+        assertTrue(v.getProfitPurchaseSource().contains("批次") || v.getProfitPurchaseSource().contains("实际"), "采购来源可追溯");
+    }
+
+    @Test
+    public void breakdown_reconcilesToFinalProfit() {
+        // 逐项明细可复算出最终利润：净收入 − 采购 − 头程 − 广告 − 券 − 仓储 − 其他 = 561
+        ProductAnalysisWideVo v = full();
+        SalesProfitResult r = bridge.calculate(v);
+        java.util.Map<String, BigDecimal> b = r.getBreakdown();
+        assertEquals(0, bd("997").compareTo(b.get("净销售收入")));
+        assertEquals(0, bd("100").compareTo(b.get("广告推广费")));
+        assertEquals(0, bd("63").compareTo(b.get("仓储及服务费")), "月仓储30+长仓储10+预留15+清算8");
+        // 三层瀑布复算
+        BigDecimal gross = b.get("净销售收入").subtract(bd("200")).subtract(bd("50"));
+        BigDecimal operating = gross.subtract(b.get("平台交易费")).subtract(b.get("退款及相关"))
+                .subtract(b.get("广告推广费")).subtract(b.get("秒杀优惠券Vine"))
+                .subtract(b.get("仓储及服务费")).subtract(b.get("测评费用"))
+                .subtract(b.get("ASIN自定义费")).subtract(b.get("其他运营费"));
+        assertEquals(0, bd("561").compareTo(operating), "逐项明细可复算最终利润");
+    }
 }

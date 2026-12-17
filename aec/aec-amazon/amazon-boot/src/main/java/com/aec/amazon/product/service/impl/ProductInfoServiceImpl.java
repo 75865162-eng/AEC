@@ -65,6 +65,8 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.*;
 import java.util.function.Function;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 
 /**
  * <p>
@@ -1365,6 +1367,20 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			boolean allMissing = gs.stream().allMatch(x -> x.getFinalProfit() == null);
 			o.setProfitMissingItems(allMissing ? "结算数据未拉取或采购成本缺失" : "");
 			o.setProfitCalcVersion(gs.isEmpty() ? null : gs.get(0).getProfitCalcVersion());
+			// 明细溯源：父SKU为聚合行，breakdown 按 key 逐项求和（金额可加），版本/来源取首行
+			o.setProfitBreakdown(mergeBreakdown(gs));
+			if (!gs.isEmpty()) {
+				o.setProfitEstimatedItems(first.getProfitEstimatedItems());
+				o.setProfitPurchaseSource(first.getProfitPurchaseSource());
+				o.setProfitInboundSource(first.getProfitInboundSource());
+				o.setProfitFormulaVersion(first.getProfitFormulaVersion());
+				o.setProfitRuleVersion(first.getProfitRuleVersion());
+				o.setProfitRawDataVersion(first.getProfitRawDataVersion());
+				o.setProfitCostVersion(first.getProfitCostVersion());
+				o.setProfitIdempotencyKey(first.getProfitIdempotencyKey());
+				o.setProfitProductGross(sumDec(gs, ProductAnalysisWideVo::getProfitProductGross));
+				o.setProfitShopOperating(sumDec(gs, ProductAnalysisWideVo::getProfitShopOperating));
+			}
 			o.setReturnCount(sumInt(gs, ProductAnalysisWideVo::getReturnCount));
 			o.setNegativeMentions(sumInt(gs, ProductAnalysisWideVo::getNegativeMentions));
 			o.setFbaFulfillable(sumInt(gs, ProductAnalysisWideVo::getFbaFulfillable));
@@ -1437,6 +1453,25 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			BigDecimal s = null;
 			for (ProductAnalysisWideVo g : gs) { BigDecimal v = f.apply(g); if (v != null) s = (s == null ? BigDecimal.ZERO : s).add(v); }
 			return s;
+		}
+		/** 父SKU聚合：把各子行 breakdown(JSON) 按 key 逐项求和，返回聚合 JSON；全缺返回 null（不臆造） */
+		private String mergeBreakdown(List<ProductAnalysisWideVo> gs) {
+			Map<String, BigDecimal> merged = new LinkedHashMap<>();
+			boolean any = false;
+			for (ProductAnalysisWideVo g : gs) {
+				String js = g.getProfitBreakdown();
+				if (js == null || js.isEmpty()) continue;
+				try {
+					JSONObject obj = JSON.parseObject(js);
+					for (String k : obj.keySet()) {
+						BigDecimal v = obj.getBigDecimal(k);
+						if (v == null) continue;
+						merged.merge(k, v, BigDecimal::add);
+						any = true;
+					}
+				} catch (Exception ignored) { /* 单行坏数据隔离，不影响聚合行 */ }
+			}
+			return any ? JSON.toJSONString(merged) : null;
 		}
 		private BigDecimal avgDec(List<ProductAnalysisWideVo> gs, Function<ProductAnalysisWideVo, BigDecimal> f) {
 			BigDecimal s = null; int n = 0;

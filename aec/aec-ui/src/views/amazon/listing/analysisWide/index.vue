@@ -134,8 +134,10 @@
 							</span>
 						</template>
 						<template #default="{ row }">
+							<!-- 有值：可点击查看该 SKU 利润详情溯源（任务书 P4/最终验收） -->
 							<span v-if="row[col.prop] !== null && row[col.prop] !== undefined && row[col.prop] !== ''"
-								class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</span>
+								class="cell-main profit-detail-link" :title="'查看『'+(row.sku||row.msku||'')+'』利润构成明细'"
+								@click="openProfitDetail(row)">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}<el-icon class="profit-detail-arrow"><Right /></el-icon></span>
 							<el-popover v-else placement="top" :width="280" trigger="click">
 								<template #reference>
 									<span class="profit-gap-tag" :title="diagnosisText(row)">- <el-icon><QuestionFilled /></el-icon></span>
@@ -178,6 +180,77 @@
 			</div>
 		</div>
 		<columnSet ref="columnSetRef" @change="loadFields" />
+
+		<!-- SKU 利润详情溯源抽屉：点最终利润/利润率打开，逐项复算+来源+版本+幂等键（任务书 P4/最终验收） -->
+		<el-drawer v-model="profitDetailVisible" size="720px" direction="rtl" :with-header="false"
+			class="profit-detail-drawer">
+			<div class="pdd-wrap" v-if="profitDetailRow">
+				<div class="pdd-head">
+					<div class="pdd-title">SKU 利润详情溯源</div>
+					<div class="pdd-sub">{{ profitDetailRow.sku || profitDetailRow.msku || '' }}
+						<span v-if="profitDetailRow.groupname"> · {{ profitDetailRow.groupname }}</span>
+						<span v-if="profitDetailRow.marketplacename"> · {{ profitDetailRow.marketplacename }}</span></div>
+					<el-button class="pdd-close" text circle @click="profitDetailVisible = false"><el-icon><EditPen /></el-icon></el-button>
+				</div>
+
+				<!-- 最终利润主卡（唯一展示口径） -->
+				<div class="pdd-hero">
+					<div class="pdd-hero-label">最终利润 <el-tooltip content="统一引擎运营贡献利润（赛狐口径）：净收入扣除全部可分摊成本费用；店铺级费用不分摊故不扣"><el-icon><QuestionFilled /></el-icon></el-tooltip></div>
+					<div class="pdd-hero-value" :class="Number(profitDetailRow.finalProfit) < 0 ? 'neg' : ''">{{ fmtMoney(profitDetailRow, { property: 'finalProfit' }, profitDetailRow.finalProfit) }}</div>
+					<div class="pdd-hero-meta">
+						利润率 <b>{{ fmtMarginPct(profitDetailRow, { property: 'finalMargin' }, profitDetailRow.finalMargin) }}</b>
+						<span class="pdd-sep">|</span> 净销售收入 <b>{{ fmtMoney(profitDetailRow, { property: 'netRevenue' }, profitDetailRow.netRevenue) }}</b>
+						<span class="pdd-sep">|</span> 数据完整率 <b>{{ profitDetailRow.profitDataCompleteness != null ? Number(profitDetailRow.profitDataCompleteness).toFixed(0) + '%' : '--' }}</b>
+					</div>
+					<div class="pdd-flags">
+						<el-tag v-if="profitDetailRow.profitEstimated" type="warning" size="small" effect="plain">含估算</el-tag>
+						<el-tag v-if="profitDetailRow.profitMissingItems" type="danger" size="small" effect="plain">缺口: {{ profitDetailRow.profitMissingItems }}</el-tag>
+						<el-tag v-if="!profitDetailRow.profitEstimated && !profitDetailRow.profitMissingItems" type="success" size="small" effect="plain">数据完整</el-tag>
+					</div>
+				</div>
+
+				<!-- 逐项瀑布：净收入构成 → 成本费用扣减 → 三层利润 -->
+				<div class="pdd-section">
+					<div class="pdd-section-title">逐项复算（瀑布）</div>
+					<div class="pdd-table">
+						<div class="pdd-row pdd-row-head"><span>项目</span><span>金额</span><span>方向</span></div>
+						<template v-for="item in profitDetailRows" :key="item.name">
+							<div class="pdd-row" :class="{ 'pdd-subtotal': item.isSubtotal, 'pdd-income': item.isIncome, 'pdd-cost': !item.isIncome && !item.isSubtotal }">
+								<span class="pdd-item">{{ item.name }}</span>
+								<span class="pdd-amt">{{ item.sign }}{{ item.amount }}</span>
+		                        <span class="pdd-note">{{ item.isSubtotal ? '小计' : (item.isIncome ? '收入' : '扣减') }}</span>
+							</div>
+						</template>
+					</div>
+				</div>
+
+				<!-- 三层利润内部口径（详情可见，主表不展示） -->
+				<div class="pdd-section" v-if="profitDetailRow.profitProductGross != null || profitDetailRow.finalProfit != null">
+					<div class="pdd-section-title">三层利润口径 <span class="pdd-hint-inline">（内部口径，主表仅展示最终利润）</span></div>
+					<div class="pdd-layers">
+						<div class="pdd-layer"><span>商品毛利</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.profitProductGross) }}</b></div>
+						<div class="pdd-layer highlight"><span>运营贡献利润 = 最终利润</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.finalProfit) }}</b></div>
+						<div class="pdd-layer"><span>店铺经营利润（含店铺级费用）</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.profitShopOperating) }}</b></div>
+					</div>
+				</div>
+
+				<!-- 成本来源与追溯 -->
+				<div class="pdd-section">
+					<div class="pdd-section-title">来源与追溯</div>
+					<div class="pdd-trace">
+						<div><span>采购成本来源</span><b>{{ profitDetailRow.profitPurchaseSource || '--' }}</b></div>
+						<div><span>头程成本来源</span><b>{{ profitDetailRow.profitInboundSource || '--' }}</b></div>
+						<div><span>估算项</span><b>{{ profitDetailRow.profitEstimatedItems || '无' }}</b></div>
+						<div><span>公式版本</span><b>{{ profitDetailRow.profitFormulaVersion || '--' }}</b></div>
+						<div><span>规则版本</span><b>{{ profitDetailRow.profitRuleVersion || '--' }}</b></div>
+						<div><span>原始数据</span><b>{{ profitDetailRow.profitRawDataVersion || '--' }}</b></div>
+						<div><span>成本版本</span><b>{{ profitDetailRow.profitCostVersion || '--' }}</b></div>
+						<div class="pdd-trace-full"><span>幂等键</span><b :title="profitDetailRow.profitIdempotencyKey">{{ profitDetailRow.profitIdempotencyKey ? profitDetailRow.profitIdempotencyKey.slice(0,16)+'…' : '--' }}</b></div>
+					</div>
+				</div>
+				<div class="pdd-disclaimer">口径：结算净收入已含佣金/FBA配送费/退款/促销/销售税，运营层不重复扣减；采购 FIFO 优先、缺失不补零。计算时间以引擎版本为准。</div>
+			</div>
+		</el-drawer>
 	</div>
 </template>
 
@@ -185,7 +258,7 @@
 export default { name: "销售利润" };
 </script>
 <script setup>
-import { Search, EditPen, QuestionFilled } from '@element-plus/icons-vue';
+import { Search, EditPen, QuestionFilled, Right } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { SettingTwo } from '@icon-park/vue-next';
 import Group from '@/components/header/group.vue';
@@ -526,6 +599,44 @@ function gotoMaterial(row) {
 	ElMessage.success('已复制本地SKU「' + sku + '」，请到「ERP 产品管理」按此SKU补录采购成本与尺寸');
 }
 
+// ===== SKU 利润详情溯源抽屉（任务书 P4/最终验收：可解释任意SKU、每笔费用可追溯）=====
+const profitDetailVisible = ref(false);
+const profitDetailRow = ref(null);
+function openProfitDetail(row) {
+	profitDetailRow.value = row;
+	profitDetailVisible.value = true;
+}
+// breakdown 名称 → 展示分类/符号方向：收入项(+), 成本/费用项(−扣减)
+const BREAKDOWN_INCOME = new Set(['净销售收入','销售额','买家运费收入','礼品包装费收入','税费收入','赔偿收入']);
+const BREAKDOWN_ORDER = [
+	'销售额','买家运费收入','礼品包装费收入','税费收入','赔偿收入','商品及运费折扣','净销售收入',
+	'商品采购成本','商品头程成本','平台交易费','退款及相关','秒杀优惠券Vine','广告推广费',
+	'仓储及服务费','测评费用','ASIN自定义费','其他运营费','店铺级费用'
+];
+function fmtPddMoney(v) {
+	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2);
+}
+// 详情逐项明细：从后端 breakdown JSON 还原，按固定顺序展示，标注收入/扣减方向
+const profitDetailRows = computed(() => {
+	const row = profitDetailRow.value;
+	if (!row || !row.profitBreakdown) return [];
+	let map = {};
+	try { map = JSON.parse(row.profitBreakdown) || {}; } catch (e) { return []; }
+	const keys = BREAKDOWN_ORDER.filter(k => map[k] !== undefined && map[k] !== null);
+	// 兼容新增项：未在固定顺序里的键追加在后
+	Object.keys(map).forEach(k => { if (!keys.includes(k) && map[k] != null) keys.push(k); });
+	return keys.map(k => {
+		const income = BREAKDOWN_INCOME.has(k);
+		return {
+			name: k,
+			amount: fmtPddMoney(map[k]),
+			isIncome: income,
+			isSubtotal: k === '净销售收入',
+			sign: income ? '+' : '−'
+		};
+	});
+});
+
 // ===== 格式化 =====
 function fmtMoney(row, col, val) {
 	const v = val ?? row[col.property];
@@ -626,4 +737,44 @@ function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' 
 .profit-diagnosis .pd-detail { background: var(--el-fill-color-light); padding: 8px; border-radius: 4px; margin-bottom: 8px; }
 .profit-diagnosis .pd-hint { color: var(--el-text-color-secondary); font-size: 12px; margin-bottom: 8px; }
 .profit-diagnosis .pd-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* 最终利润可点击查看详情 */
+.profit-detail-link { cursor: pointer; color: var(--el-color-primary); display: inline-flex; align-items: center; gap: 2px; }
+.profit-detail-link:hover { text-decoration: underline; }
+.profit-detail-arrow { font-size: 11px; opacity: .6; }
+/* SKU 利润详情溯源抽屉 */
+.pdd-wrap { padding: 4px 8px 24px; }
+.pdd-head { position: relative; border-bottom: 1px solid var(--el-border-color-lighter); padding-bottom: 14px; margin-bottom: 16px; }
+.pdd-title { font-size: 18px; font-weight: 700; }
+.pdd-sub { font-size: 13px; color: var(--el-text-color-secondary); margin-top: 4px; }
+.pdd-close { position: absolute; right: 0; top: 0; }
+.pdd-hero { background: linear-gradient(135deg, var(--el-color-primary-light-9), var(--el-fill-color)); border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 16px 18px; margin-bottom: 18px; }
+.pdd-hero-label { font-size: 13px; color: var(--el-text-color-secondary); display: flex; align-items: center; gap: 4px; }
+.pdd-hero-value { font-size: 34px; font-weight: 800; line-height: 1.3; margin: 4px 0 8px; color: var(--el-color-primary); }
+.pdd-hero-value.neg { color: #d9001b; }
+.pdd-hero-meta { font-size: 13px; color: var(--el-text-color-regular); }
+.pdd-hero-meta b { color: var(--el-text-color-primary); }
+.pdd-sep { color: var(--el-border-color); margin: 0 8px; }
+.pdd-flags { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+.pdd-section { margin-bottom: 18px; }
+.pdd-section-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; padding-left: 8px; border-left: 3px solid var(--el-color-primary); }
+.pdd-hint-inline { font-size: 12px; font-weight: 400; color: var(--el-text-color-secondary); }
+.pdd-table { width: 100%; }
+.pdd-row { display: grid; grid-template-columns: 1fr 120px 60px; gap: 8px; padding: 7px 10px; font-size: 13px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.pdd-row-head { background: var(--el-fill-color-light); font-weight: 600; color: var(--el-text-color-secondary); border-radius: 4px 4px 0 0; }
+.pdd-row .pdd-amt { text-align: right; font-variant-numeric: tabular-nums; }
+.pdd-row .pdd-note { text-align: right; color: var(--el-text-color-placeholder); font-size: 12px; }
+.pdd-row.pdd-income .pdd-amt { color: #16a34a; }
+.pdd-row.pdd-cost .pdd-amt { color: var(--el-text-color-primary); }
+.pdd-row.pdd-subtotal { background: var(--el-color-primary-light-9); font-weight: 700; }
+.pdd-row.pdd-subtotal .pdd-amt { color: var(--el-color-primary); }
+.pdd-layers { display: flex; flex-direction: column; gap: 6px; }
+.pdd-layer { display: flex; justify-content: space-between; padding: 9px 12px; background: var(--el-fill-color-light); border-radius: 5px; font-size: 13px; }
+.pdd-layer.highlight { background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-5); font-weight: 700; }
+.pdd-layer b { font-variant-numeric: tabular-nums; }
+.pdd-trace { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 13px; }
+.pdd-trace > div { display: flex; flex-direction: column; gap: 2px; }
+.pdd-trace-full { grid-column: 1 / -1; }
+.pdd-trace span { color: var(--el-text-color-secondary); font-size: 12px; }
+.pdd-trace b { color: var(--el-text-color-primary); font-weight: 600; word-break: break-all; }
+.pdd-disclaimer { font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; background: var(--el-fill-color-light); padding: 10px 12px; border-radius: 5px; margin-top: 4px; }
 </style>

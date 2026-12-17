@@ -188,6 +188,30 @@ public class ProductAnalysisWideVo {
     @ApiModelProperty("引擎计算版本(追溯)")
     String profitCalcVersion;
 
+    /* ===== P4 明细溯源：逐项金额/费用构成/来源/版本，供 SKU 利润详情抽屉展示（任务书最终验收：可解释任意SKU、每笔费用可追溯）===== */
+    @ApiModelProperty("利润逐项明细JSON:{名称:金额}，含净收入构成与各项费用(正数为收入/负数为扣减)，可复算最终利润")
+    String profitBreakdown;
+    @ApiModelProperty("估算项清单(逗号分隔)")
+    String profitEstimatedItems;
+    @ApiModelProperty("采购成本来源(如 实际批次/FBA库存均价/物料参考价估算)")
+    String profitPurchaseSource;
+    @ApiModelProperty("头程成本来源")
+    String profitInboundSource;
+    @ApiModelProperty("公式版本")
+    String profitFormulaVersion;
+    @ApiModelProperty("规则版本")
+    String profitRuleVersion;
+    @ApiModelProperty("原始数据版本")
+    String profitRawDataVersion;
+    @ApiModelProperty("成本版本")
+    String profitCostVersion;
+    @ApiModelProperty("幂等键(SHA-256,同一输入+规则重复计算一致)")
+    String profitIdempotencyKey;
+    @ApiModelProperty("商品毛利(详情展示,主表不展示)")
+    BigDecimal profitProductGross;
+    @ApiModelProperty("店铺经营利润(详情展示,主表不展示)")
+    BigDecimal profitShopOperating;
+
     // ===== 库存（最新快照）=====
     @ApiModelProperty("FBA可售(afn_fulfillable_quantity)")
     Integer fbaFulfillable;

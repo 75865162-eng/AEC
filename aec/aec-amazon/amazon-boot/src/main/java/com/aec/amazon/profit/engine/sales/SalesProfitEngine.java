@@ -104,6 +104,9 @@ public class SalesProfitEngine {
         putBreakdown(r, "ASIN自定义费", asinCustomFee);
         putBreakdown(r, "其他运营费", otherOperating);
         putBreakdown(r, "店铺级费用", shopLevelFees);
+        // 采购/头程成本也纳入明细，供 SKU 详情逐项复算三层利润（仅回显，不参与二次计算）
+        putBreakdown(r, SalesProfitResult.ITEM_PURCHASE_COST, SalesProfitInput.nz(in.getPurchaseCost()));
+        putBreakdown(r, SalesProfitResult.ITEM_INBOUND_COST, SalesProfitInput.nz(in.getInboundCost()));
 
         // ===== 核心成本缺失 / 估算判定 =====
         boolean purchaseMissing = isCostMissing(in.getPurchaseCost(), in.getPurchaseSource());

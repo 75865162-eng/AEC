@@ -6,6 +6,7 @@ import com.aec.amazon.profit.engine.sales.ProfitMode;
 import com.aec.amazon.profit.engine.sales.SalesProfitEngine;
 import com.aec.amazon.profit.engine.sales.SalesProfitInput;
 import com.aec.amazon.profit.engine.sales.SalesProfitResult;
+import com.alibaba.fastjson.JSON;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -110,6 +111,17 @@ public class SalesProfitBridge {
             v.setProfitMissingItems("结算数据未拉取");
             v.setProfitDataCompleteness(ZERO);
             v.setProfitCalcVersion(CALC_VERSION);
+            v.setProfitBreakdown(null);
+            v.setProfitEstimatedItems("");
+            v.setProfitPurchaseSource(null);
+            v.setProfitInboundSource(null);
+            v.setProfitFormulaVersion(null);
+            v.setProfitRuleVersion(null);
+            v.setProfitRawDataVersion(null);
+            v.setProfitCostVersion(null);
+            v.setProfitIdempotencyKey(null);
+            v.setProfitProductGross(null);
+            v.setProfitShopOperating(null);
             return;
         }
         v.setFinalProfit(r.getOperatingContributionProfit());
@@ -120,6 +132,19 @@ public class SalesProfitBridge {
                 String.join(",", r.getMissingItems()));
         v.setProfitDataCompleteness(r.getDataCompleteness());
         v.setProfitCalcVersion(r.getCalcVersion());
+        // ===== P4 明细溯源回填（任务书最终验收：可解释任意SKU利润、每笔费用可追溯）=====
+        v.setProfitBreakdown(r.getBreakdown() == null ? null : JSON.toJSONString(r.getBreakdown()));
+        v.setProfitEstimatedItems(r.getEstimatedItems() == null || r.getEstimatedItems().isEmpty()
+                ? "" : String.join(",", r.getEstimatedItems()));
+        v.setProfitPurchaseSource(r.getPurchaseSource());
+        v.setProfitInboundSource(r.getInboundSource());
+        v.setProfitFormulaVersion(r.getFormulaVersion());
+        v.setProfitRuleVersion(r.getRuleVersion());
+        v.setProfitRawDataVersion(r.getRawDataVersion());
+        v.setProfitCostVersion(r.getCostVersion());
+        v.setProfitIdempotencyKey(r.getIdempotencyKey());
+        v.setProfitProductGross(r.getProductGrossProfit());
+        v.setProfitShopOperating(r.getShopOperatingProfit());
     }
 
     /** 采购成本优先级：FIFO 实际成本(ACTUAL_BATCH) → 结算物料价(MATERIAL_REFERENCE,估算) → 缺失。
