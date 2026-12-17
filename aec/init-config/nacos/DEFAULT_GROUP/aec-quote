@@ -1,7 +1,7 @@
 spring:
   datasource: 
     type: com.alibaba.druid.pool.DruidDataSource
-    jdbc-url: jdbc:mysql://${mysql.host}:${mysql.port}/db_quote?allowMultiQueries=true&useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
+    jdbc-url: jdbc:mysql://${mysql.host}:${mysql.port}/db_quote?useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
     username: ${mysql.username}
     password: ${mysql.password}
     primary: 

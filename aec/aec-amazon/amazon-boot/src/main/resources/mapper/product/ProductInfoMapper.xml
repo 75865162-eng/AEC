@@ -350,7 +350,7 @@
 		left join t_product_in_review review2 on review2.asin=t.parentAsin and review2.marketplaceid=t.marketplaceid
 		left JOIN t_product_price_locked lo ON lo.pid=t.id AND lo.`disable`=1
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 		<if test="param.sku != null">
 			and (t.sku like #{param.sku,jdbcType=CHAR})
 		</if>
@@ -578,7 +578,7 @@
 		left join t_marketplace m on m.marketplaceId=t.marketplaceid
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 		<if test="param.sku != null">
 			and (t.sku like #{param.sku,jdbcType=CHAR})
 		</if>
@@ -778,7 +778,7 @@
 		left join t_product_in_opt o on o.pid=t.id
 		left join t_inventory_report r on r.sku=t.sku and r.amazonAuthId=t.amazonAuthId and  r.marketplaceid=case when mk.region='EU' then 'EU' else t.marketplaceid end
 		WHERE   t.amazonAuthId=#{param.authid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 		and t.marketplaceid=#{param.marketplaceid,jdbcType=CHAR} 
 		and t.invalid =false
 		and t.isparent=false
@@ -815,7 +815,7 @@
 		left join t_product_in_ses ses on t.id=ses.pid
 		left join t_product_in_profit profit on t.id=profit.pid
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 	    <if test="param.amazonAuthId != null">
 			and  t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
 		</if>
@@ -932,7 +932,7 @@
 	     =================================================================== -->
 	<sql id="analysisWideWhere">
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 		<if test="param.amazonAuthId != null and param.amazonAuthId != ''">
 			and t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
 		</if>
@@ -1039,6 +1039,7 @@
 			gro.id groupid,
 			gro.name groupname,
 			t.marketplaceid,
+			t.amazonAuthId amazonAuthId,
 			m.name marketplacename,
 			m.market country,
 			date_format(t.openDate,'%Y-%m-%d') opendate,
@@ -1081,6 +1082,9 @@
 			settle.sales settleSales,
 			settle.shareAdvSpendFee shareAdvSpendFee,
 			settle.rptAdvSpendFee rptAdvSpendFee,
+			/* [对账口径] 最终利润所依据的结算基准月 + 同月广告后台实时花费，仅供溯源对账展示，不参与利润计算 */
+			date_format(settle.settleDate,'%Y-%m') settlePeriod,
+			advlive.spend rptAdvSpendLive,
 			settle.shareCouponRedemptionFee shareCouponRedemptionFee,
 			settle.shareStorageFee shareStorageFee,
 			settle.shareLongStorageFee shareLongStorageFee,
@@ -1176,9 +1180,10 @@
 			       shareReimbursementFee, rptReimbursementsFee, localOtherCost, profitVat,
 			       profitOtherfee, profitMarketfee, profitCustomstax, profitCompanytax,
 			       profitExchangelost, localPrice, localFifoCost, profitLocalShipmentfee,
-			       localFifoShipmentFee, localShipmentItemFee
+			       localFifoShipmentFee, localShipmentItemFee, settleDate
 			from (
 				select s.amazonAuthId, s.marketplace_name, s.sku,
+				       max(s.posted_date) settleDate,
 				       sum(s.profit) profit, sum(s.principal) principal, sum(s.sales) sales,
 				       sum(s.principal)+sum(s.commission)+sum(s.fbafee)+sum(s.promotion)
 				         +sum(s.refund)+sum(s.shipping)+sum(s.tax)+sum(s.otherfee) settleIncome,
@@ -1211,9 +1216,18 @@
 				                          order by max(s.posted_date) desc) rn
 				from t_amz_settlement_summary_sku_month s
 				where s.sku not like '*'
+				  and s.sku not like 'amzn.%'  <!-- 【用户强规则】amzn.gr.* 广告虚拟SKU不进结算利润来源 -->
 				group by s.amazonAuthId, s.marketplace_name, s.sku, s.posted_date
 			) settle_ranked where rn = 1
 		) settle on settle.sku = t.sku and settle.marketplace_name = m.point_name and settle.amazonAuthId = t.amazonAuthId
+		/* [对账口径] 同店铺+站点+SKU+结算基准月的广告后台花费实时汇总：仅用于溯源抽屉展示快照与实时差异，
+		   不参与 SalesProfitEngine 计算(避免静默改动利润数字)。bydate 按月首存，取 settle 月首匹配。 */
+		left join (
+			select rs.sellerid, rs.marketplaceid, rs.sku, date_format(rs.bydate,'%Y-%m-01') ym, sum(rs.spend) spend
+			from db_amazon_adv.t_amz_advert_report_summary_month rs
+			group by rs.sellerid, rs.marketplaceid, rs.sku, date_format(rs.bydate,'%Y-%m-01')
+		) advlive on advlive.sellerid = a.sellerid and advlive.marketplaceid = t.marketplaceid
+		          and advlive.sku = t.sku and advlive.ym = date_format(settle.settleDate,'%Y-%m-01')
 		/* [毛利诊断] 本地采购成本(ERP物料 price) 与 亚马逊FBA费用报表，作为参考信息展示(不作诊断结论依据) */
 		left join db_erp.t_erp_material emat on emat.sku=op.msku and emat.shopid=a.shop_id and emat.isdelete=false
 		left join t_fba_estimated_fees ffe on ffe.sku=t.sku and ffe.asin=t.asin and ffe.amazonauthid=t.amazonAuthId and ffe.marketplaceid=t.marketplaceid

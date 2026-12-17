@@ -66,6 +66,7 @@
 				<span class="amt">头程运费 ¥{{ freightAmount }}</span>
 			</div>
 			<div class="freight-note">计费重取「带包装实重」与「体积重」的较大值；此金额与利润试算头程运费口径一致。</div>
+			<div class="freight-note" v-if="dataForms.estimatedFreight">已维护的预估头程运费（导入/存储值）：¥{{ Number(dataForms.estimatedFreight).toFixed(2) }} /个；留空时以上方实时试算为准。</div>
 		</el-descriptions-item>
 	</el-descriptions>
 </template>

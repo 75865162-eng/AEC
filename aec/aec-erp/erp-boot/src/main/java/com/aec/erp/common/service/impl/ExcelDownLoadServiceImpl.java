@@ -395,6 +395,23 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 			String v = info.getCell(41).getStringCellValue();
 			pairedTitle = StrUtil.isBlank(v) ? null : v.trim();
 		}
+		// 追加列：海运单价(索引42) / 预估头程运费(索引43)。导入用的是「下载模板」结构（无图片列），与模板表头 AQ/AR 对齐。空值不覆盖原值。
+		BigDecimal seaFreight = null;
+		if (info.getCell(42) != null) {
+			info.getCell(42).setCellType(CellType.STRING);
+			String v = info.getCell(42).getStringCellValue();
+			if (StrUtil.isNotBlank(v)) {
+				try { seaFreight = new BigDecimal(v.trim()); } catch (NumberFormatException ignore) { /* 非法值跳过，不覆盖 */ }
+			}
+		}
+		BigDecimal estimatedFreight = null;
+		if (info.getCell(43) != null) {
+			info.getCell(43).setCellType(CellType.STRING);
+			String v = info.getCell(43).getStringCellValue();
+			if (StrUtil.isNotBlank(v)) {
+				try { estimatedFreight = new BigDecimal(v.trim()); } catch (NumberFormatException ignore) { /* 非法值跳过，不覆盖 */ }
+			}
+		}
 		if (StrUtil.isEmpty(sku)) {
 			return;
 		}else {
@@ -546,6 +563,8 @@ public class ExcelDownLoadServiceImpl implements IExcelDownLoadService{
 		material.setSpecification(specification);
 		if (pairedAsin != null) material.setPairedAsin(pairedAsin);
 		if (pairedTitle != null) material.setPairedTitle(pairedTitle);
+		if (seaFreight != null) material.setSeaFreight(seaFreight);
+		if (estimatedFreight != null) material.setEstimatedFreight(estimatedFreight);
 		material.setDelete(false);
 		if(StrUtil.isNotEmpty(material.getId())) {
 			materialMapper.updateById(material);

@@ -65,7 +65,7 @@ JAVA_HOME_BIN=/usr/lib/jvm/java-17-openjdk-amd64/bin/java
 # 返回 400 "Could not read JSON: Invalid type definition for type LWAException"。
 # 证据：生产失败响应原文 + 本机 JDK17 最小复现（加此参数后异常消失）。
 # 该参数对所有 JVM 无害，统一注入覆盖全部 10 个服务（含 amazon/amazon-adv/finance/data）。
-COMMON_JVM_OPTS="--add-opens java.base/java.lang=ALL-UNNAMED"
+COMMON_JVM_OPTS="--add-opens java.base/java.lang=ALL-UNNAMED -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai"
 
 # 【生产整改 2026-12-03】目录属主为 aec（服务运行用户），部署由 sudo 执行后生成的
 # 文件会变成 root:root。此处在写 unit 前把关键目录属主统一归一到 aec，保证后续

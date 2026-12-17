@@ -43,11 +43,14 @@ public class BasePageQuery {
 			}
 		    List<Order> orderlist=new ArrayList<Order>();
 			for(int i=0;i<sortarray.length;i++) {
+				String msort=sortarray[i]==null?"":sortarray[i].trim();
+				// 【安全加固】排序字段会进入 ORDER BY，仅允许合法列名
+				if(!msort.matches("[A-Za-z_][A-Za-z0-9_.]*")) continue;
 				Direction orderdirect = Order.Direction.DESC;
 				if (orderarray!=null&&orderarray.length>i&&StringUtil.isNotEmpty(orderarray[i])&& "asc".contains(orderarray[i])) {
 					orderdirect = Order.Direction.ASC;
 				} 
-				Order orderObject = new Order(sortarray[i], orderdirect, "? ");
+				Order orderObject = new Order(msort, orderdirect, "? ");
 				orderlist.add(orderObject);
 			}
 			pageBounds = new PageBounds(page, pageSize, orderlist, true);

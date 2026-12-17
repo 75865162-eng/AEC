@@ -123,8 +123,12 @@ public class ProductAnalysisWideVo {
     BigDecimal settleSales;
     @ApiModelProperty("分摊广告费(结算分摊口径优先)")
     BigDecimal shareAdvSpendFee;
-    @ApiModelProperty("广告报表花费")
+    @ApiModelProperty("广告报表花费(结算跑批时点快照,可能落后于广告后台实时数据)")
     BigDecimal rptAdvSpendFee;
+    @ApiModelProperty("广告费对账基准月(最终利润所依据的结算月,如 2026-12)")
+    String settlePeriod;
+    @ApiModelProperty("广告报表按SKU拆分的同月真实花费:t_amz_advert_report_summary_month按店铺+站点+SKU+结算月汇总的spend;P0-02用户裁决后作为利润采用的广告费(优先于结算快照rptAdvSpendFee)")
+    BigDecimal rptAdvSpendLive;
     @ApiModelProperty("分摊优惠券兑换费")
     BigDecimal shareCouponRedemptionFee;
     @ApiModelProperty("分摊月仓储费")
@@ -211,6 +215,76 @@ public class ProductAnalysisWideVo {
     BigDecimal profitProductGross;
     @ApiModelProperty("店铺经营利润(详情展示,主表不展示)")
     BigDecimal profitShopOperating;
+
+    /* ===== 手册口径（2026-12-18）：下单日 stat_date 区间聚合，28 项公式 ===== */
+    @ApiModelProperty("亚马逊授权ID(与fact事实表关联键)")
+    String amazonAuthId;
+    @ApiModelProperty("区间销量(下单口径,含Pending数量)")
+    BigDecimal saleNum;
+    @ApiModelProperty("区间订单量(COUNT DISTINCT order_id)")
+    BigDecimal orderNum;
+    @ApiModelProperty("销售额 salePrice(订单行 item_price×quantity,排除取消/多渠道/Pending不计金额)")
+    BigDecimal salePrice;
+    @ApiModelProperty("退款 refundPrice(9类退款金额之和,按退款日)")
+    BigDecimal refundPrice;
+    @ApiModelProperty("原单退款 purchaseRefundPrice(按原下单日,与refundPrice互斥)")
+    BigDecimal purchaseRefundPrice;
+    @ApiModelProperty("退款量 refundNum(退货报表去重quantity)")
+    BigDecimal refundNum;
+    @ApiModelProperty("促销折扣 promotionPrice")
+    BigDecimal promotionPrice;
+    @ApiModelProperty("礼品包装费 giftWrapAmount")
+    BigDecimal giftWrapAmount;
+    @ApiModelProperty("买家运费 shippingChargeAmount")
+    BigDecimal shippingChargeAmount;
+    @ApiModelProperty("税费 taxPrice")
+    BigDecimal taxPrice;
+    @ApiModelProperty("商城代扣税 withheldTaxAmount")
+    BigDecimal withheldTaxAmount;
+    @ApiModelProperty("物流配送费 shippingPrice(FBA PickAndPackFee)")
+    BigDecimal shippingPrice;
+    @ApiModelProperty("销售佣金 amazonCommissionPrice")
+    BigDecimal amazonCommissionPrice;
+    @ApiModelProperty("买家运费扣除 shippingChargebackAmount")
+    BigDecimal shippingChargebackAmount;
+    @ApiModelProperty("礼品包装费扣除 giftwrapChargebackAmount")
+    BigDecimal giftwrapChargebackAmount;
+    @ApiModelProperty("订单其他费 orderOtherPriceAmount")
+    BigDecimal orderOtherPriceAmount;
+    @ApiModelProperty("赔偿 compensationAmount")
+    BigDecimal compensationAmount;
+    @ApiModelProperty("广告花费 adTotalCost(Ads API SKU级日表,按ad_date)")
+    BigDecimal adTotalCost;
+    @ApiModelProperty("推广费 promotionTotalAmount")
+    BigDecimal promotionTotalAmount;
+    @ApiModelProperty("仓储费 storageFeeAmount(月仓储按天摊)")
+    BigDecimal storageFeeAmount;
+    @ApiModelProperty("服务费 serviceFeeAmount")
+    BigDecimal serviceFeeAmount;
+    @ApiModelProperty("清算 revenueAmount")
+    BigDecimal revenueAmount;
+    @ApiModelProperty("其他费 otherPriceAmount")
+    BigDecimal otherPriceAmount;
+    @ApiModelProperty("采购成本 purchaseCost")
+    BigDecimal purchaseCost;
+    @ApiModelProperty("头程费用 headTripPrice")
+    BigDecimal headTripPrice;
+    @ApiModelProperty("测评费用 evaluationFee")
+    BigDecimal evaluationFee;
+    @ApiModelProperty("ASIN自定义费 customAsinFee")
+    BigDecimal customAsinFee;
+    @ApiModelProperty("店铺自定义费 customShopFee(仅店铺行)")
+    BigDecimal customShopFee;
+    @ApiModelProperty("毛利润 profit(手册28项公式求和,下单口径)")
+    BigDecimal profit;
+    @ApiModelProperty("毛利率 profitRate=profit/salePrice×100")
+    BigDecimal profitRate;
+    @ApiModelProperty("手册口径数据周期说明")
+    String profitPeriod;
+    @ApiModelProperty("手册公式版本")
+    String profitFormulaVer;
+    @ApiModelProperty("区间是否含结算费用数据(1是/0否)")
+    Integer settlementFlag;
 
     // ===== 库存（最新快照）=====
     @ApiModelProperty("FBA可售(afn_fulfillable_quantity)")

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# 凭据统一来自 /opt/aec/config/db.env（600, root:root）；禁止在脚本内提供默认口令
+[ -f /opt/aec/config/db.env ] || { echo "[FATAL] 缺少 /opt/aec/config/db.env，无法读取数据库/Redis 口令" >&2; exit 1; }
+set -a; . /opt/aec/config/db.env; set +a
+: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 未配置}"
+: "${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}"
 # =============================================================================
 # AEC ERP 生产只读基础设施健康检查（RO = Read-Only）
 # 与 check-all-services.sh（应用级 10 服务状态）互补：本脚本覆盖
@@ -30,8 +35,8 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 # 口令：仅通过环境变量读取，绝不写进命令行。默认值与仓库其他脚本一致（本地 dev 口令）。
-MYSQL_PWD="${MYSQL_PWD:-123456}"; export MYSQL_PWD
-REDISCLI_AUTH="${REDISCLI_AUTH:-123456}"; export REDISCLI_AUTH
+MYSQL_PWD="${MYSQL_PWD:-$MYSQL_ROOT_PASSWORD}"; export MYSQL_PWD
+REDISCLI_AUTH="${REDISCLI_AUTH:-$REDIS_PASSWORD}"; export REDISCLI_AUTH
 
 FAIL=0; WARN=0
 pass(){ printf '  [PASS] %s\n' "$*"; }

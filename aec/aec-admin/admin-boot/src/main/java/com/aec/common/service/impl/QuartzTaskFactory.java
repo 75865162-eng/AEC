@@ -8,6 +8,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import org.quartz.DisallowConcurrentExecution;
+import org.quartz.JobDataMap;
 import org.quartz.JobDetail;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
@@ -16,6 +17,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.scheduling.quartz.QuartzJobBean;
 
+import com.aec.common.mapper.QuartzTaskLogMapper;
+import com.aec.common.pojo.entity.QuartzTaskLog;
 import com.aec.common.result.Result;
 import com.aec.util.SpringUtil;
 
@@ -66,15 +69,22 @@ public class QuartzTaskFactory extends QuartzJobBean {
     @Override
     protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
         JobDetail detail = context.getJobDetail();
-        Object jobPathObj = detail.getJobDataMap().get("jobPath");
-        Object description = detail.getJobDataMap().get("description");
+        final JobDataMap data = detail.getJobDataMap();
+        final long started = System.currentTimeMillis();
+        final Date startDate = new Date(started);
+        Object jobPathObj = data.get("jobPath");
+        Object description = data.get("description");
         if (jobPathObj == null) {
             log.warn("[scheduler-lock] jobPath 为空，跳过: {}", description);
+            recordLog(detail, startDate, "SKIPPED", null, "jobPath is empty");
             return;
         }
         final String jobPath = jobPathObj.toString();
         final String lockKey = LOCK_PREFIX + jobPath;
         final String lockValue = UUID.randomUUID().toString();
+        String status = "UNKNOWN";
+        String resultCode = null;
+        String errorMsg = null;
 
         Environment env = SpringUtil.getBean(Environment.class);
         long ttl = env.getProperty("scheduler.lock.ttl-seconds", Long.class, 1800L);
@@ -94,6 +104,8 @@ public class QuartzTaskFactory extends QuartzJobBean {
                 log.error("[scheduler-lock] 无法获取 StringRedisTemplate，{}: {}",
                         (failOpen ? "fail-open 放行" : "安全降级跳过"), jobPath, e);
                 if (!failOpen) {
+                    status = "SKIPPED";
+                    errorMsg = "StringRedisTemplate unavailable";
                     return;
                 }
             }
@@ -104,6 +116,8 @@ public class QuartzTaskFactory extends QuartzJobBean {
                         .setIfAbsent(lockKey, lockValue, ttl, TimeUnit.SECONDS);
                 if (!Boolean.TRUE.equals(acquired)) {
                     log.warn("[scheduler-lock] 任务已在其他实例执行，跳过本次触发: {} (lock={})", jobPath, lockKey);
+                    status = "SKIPPED";
+                    errorMsg = "lock held by another instance";
                     return;
                 }
                 locked = true;
@@ -135,10 +149,21 @@ public class QuartzTaskFactory extends QuartzJobBean {
             SchedulerApiUtil api = SpringUtil.getBean(SchedulerApiUtil.class);
             Result<?> result = api.get(jobPath);
             if (result != null) {
+                resultCode = String.valueOf(result.getCode());
+                if (result.getCode() == 200) {
+                    status = "SUCCESS";
+                } else {
+                    status = "FAILED";
+                    errorMsg = result.getMsg();
+                }
                 log.info("{} result-code:{}", description, result.getCode());
+            } else {
+                status = "SUCCESS";
             }
             log.info("{}:enddate================={}", description, new Date());
         } catch (Exception e) {
+            status = "ERROR";
+            errorMsg = e.getMessage();
             log.error("[scheduler-lock] 任务执行异常: {} - {}", jobPath, e.getMessage(), e);
         } finally {
             if (renewer != null) {
@@ -152,6 +177,40 @@ public class QuartzTaskFactory extends QuartzJobBean {
                     log.warn("[scheduler-lock] 锁释放异常(将由 TTL 自动过期兜底): {} - {}", lockKey, e.getMessage());
                 }
             }
+            recordLog(detail, startDate, status, resultCode, errorMsg);
+        }
+    }
+
+    /**
+     * 任务执行记录落表（db_admin.t_sys_quartz_task_log）。
+     * 任何记录异常都被吞掉，绝不影响调度任务本身。
+     */
+    private void recordLog(JobDetail detail, Date startDate, String status, String resultCode, String errorMsg) {
+        try {
+            QuartzTaskLogMapper mapper = SpringUtil.getBean(QuartzTaskLogMapper.class);
+            if (mapper == null) {
+                return;
+            }
+            JobDataMap data = detail.getJobDataMap();
+            QuartzTaskLog row = new QuartzTaskLog();
+            row.setTaskId(data.get("id") == null ? null : String.valueOf(data.get("id")));
+            row.setTaskName(data.get("name") == null ? detail.getKey().getName() : String.valueOf(data.get("name")));
+            row.setFgroup(data.get("fgroup") == null ? detail.getKey().getGroup() : String.valueOf(data.get("fgroup")));
+            row.setJobPath(data.get("jobPath") == null ? null : String.valueOf(data.get("jobPath")));
+            row.setInstance(System.getProperty("aec.instance", "unknown"));
+            row.setStartTime(startDate);
+            Date end = new Date();
+            row.setEndTime(end);
+            row.setDurationMs(Math.max(0L, end.getTime() - startDate.getTime()));
+            row.setStatus(status);
+            row.setResultCode(resultCode);
+            if (errorMsg != null && errorMsg.length() > 900) {
+                errorMsg = errorMsg.substring(0, 900);
+            }
+            row.setErrorMsg(errorMsg);
+            mapper.insert(row);
+        } catch (Exception e) {
+            log.warn("[scheduler-log] 任务执行记录落库失败(忽略): {} - {}", detail.getKey(), e.getMessage());
         }
     }
 }

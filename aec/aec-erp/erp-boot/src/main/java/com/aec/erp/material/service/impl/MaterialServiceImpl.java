@@ -1875,6 +1875,18 @@ public Map<String, Object> getRealityPrice(String materialid){
 							c40.setCellValue(item.get("pairedAsin")!=null ? item.get("pairedAsin").toString() : "");
 							Cell c41 = row.createCell(41);
 							c41.setCellValue(item.get("pairedTitle")!=null ? item.get("pairedTitle").toString() : "");
+							// 海运单价(索引42) / 预估头程运费(索引43)：均为物料主表真实字段，随导出/导入双向流转。
+							// 注意：导出末尾 prependImageColumn 会整表右移一列，故结果表中这两列落在 43/44，与右移后的表头对齐。
+							Cell c42 = row.createCell(42);
+							if(item.get("seaFreight")!=null) {
+								try { c42.setCellValue(new BigDecimal(item.get("seaFreight").toString()).doubleValue()); }
+								catch (Exception ignore) { c42.setCellValue(item.get("seaFreight").toString()); }
+							}
+							Cell c43 = row.createCell(43);
+							if(item.get("estimatedFreight")!=null) {
+								try { c43.setCellValue(new BigDecimal(item.get("estimatedFreight").toString()).doubleValue()); }
+								catch (Exception ignore) { c43.setCellValue(item.get("estimatedFreight").toString()); }
+							}
 						}
 				}
 			}

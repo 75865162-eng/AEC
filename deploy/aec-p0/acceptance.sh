@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# 凭据统一来自 /opt/aec/config/db.env（600, root:root）；禁止在脚本内提供默认口令
+[ -f /opt/aec/config/db.env ] || { echo "[FATAL] 缺少 /opt/aec/config/db.env，无法读取数据库/Redis 口令" >&2; exit 1; }
+set -a; . /opt/aec/config/db.env; set +a
+: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 未配置}"
+: "${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}"
 # 部署后自动验收：9 项检查（Web/核心API/MySQL/Redis/Nacos/Worker/文件存储/权限隔离/业务回归）。
 # 用法: acceptance.sh [--full]   # 默认轻量；--full 追加 130 页业务回归（耗时较长）
 # 输出: 每项一行 RESULT|项|PASS|FAIL|SKIP|详情；退出码 0=关键项全通过，1=有关键项失败。
@@ -132,16 +137,16 @@ else
 fi
 
 # 3) MySQL（容器内存活 + 关键库表）
-if docker exec wm-p0-mysql mysql -uroot -p123456 -e "SELECT 1" >/dev/null 2>&1; then
-  dbai=$(docker exec wm-p0-mysql mysql -uroot -p123456 -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='db_ai'" 2>/dev/null)
+if docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT 1" >/dev/null 2>&1; then
+  dbai=$(docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='db_ai'" 2>/dev/null)
   result "mysql" PASS "存活，db_ai 表数=$dbai"
 else
   result "mysql" FAIL "容器 wm-p0-mysql 不可用"
 fi
 
 # 4) Redis（容器内 ping）
-# redis 容器设置了密码(123456)，ping 必须带 -a，否则 NOAUTH 导致误判 FAIL。
-RPONG=$(docker exec wm-p0-redis redis-cli -a 123456 ping 2>/dev/null | tr -d '\r' || true)
+# redis 容器已启用 requirepass，ping 使用 REDISCLI_AUTH 环境变量认证，否则 NOAUTH 导致误判 FAIL。
+RPONG=$(docker exec wm-p0-redis redis-cli -a "$REDIS_PASSWORD" ping 2>/dev/null | tr -d '\r' || true)
 [ "$RPONG" = "PONG" ] && result "redis" PASS "PONG" || result "redis" FAIL "无 PONG（容器名或状态异常）"
 
 # 5) Nacos（ready + 关键服务实例数）
@@ -238,6 +243,27 @@ if [ "$FULL" -eq 1 ]; then
   fi
 else
   result "business_regression" SKIP "轻量模式仅做 1-8 项；--full 启用 130 页回归"
+fi
+
+# 10) 可观测性（P1-05）：7 个启用服务的 Actuator health 全部 UP
+ACT_OK=0; ACT_FAIL=""
+for pair in gateway:8099 admin:8100 erp:8101 amazon:8102 amazon-adv:8103 data:8104 ai:8110; do
+  n=${pair%%:*}; p=${pair##*:}
+  if curl -s -m 3 "http://127.0.0.1:${p}/actuator/health" 2>/dev/null | grep -q '"UP"'; then
+    ACT_OK=$((ACT_OK+1))
+  else
+    ACT_FAIL="$ACT_FAIL $n"
+  fi
+done
+[ "$ACT_OK" -eq 7 ] && result "actuator" PASS "7/7 服务 health=UP" || result "actuator" FAIL "仅 ${ACT_OK}/7 UP；异常:${ACT_FAIL}"
+
+# 11) 调度治理（P1-03）：Quartz JDBC 持久化生效，触发器与启用任务对齐
+Q_EN=$(docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "SELECT COUNT(*) FROM db_admin.t_sys_quartz_task WHERE isdelete=0" 2>/dev/null | tr -d '\r')
+Q_TR=$(docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "SELECT COUNT(*) FROM db_quartz.qrtz_triggers" 2>/dev/null | tr -d '\r')
+if [ "${Q_TR:-0}" -gt 0 ] && [ "${Q_TR:-0}" -ge "${Q_EN:-1}" ] 2>/dev/null; then
+  result "quartz" PASS "JDBC JobStore 生效：启用任务=${Q_EN} 触发器=${Q_TR}"
+else
+  result "quartz" FAIL "Quartz 未持久化/未注册：启用任务=${Q_EN:-?} 触发器=${Q_TR:-0}"
 fi
 
 echo "SUMMARY|PASS=$PASS|FAIL=$FAIL|SKIP=$SKIP"

@@ -7,7 +7,7 @@
 -- 方案：新增 sales_today 列，采集任务按 purchase_date>=CURDATE() 聚合当日销量落库，
 --       补货引擎读取并写入 t_replenish_result.sales_today（该列已存在）。
 --       今日销量保留 NULL 语义：无当日数据不补零、不臆造（诊断口径）。
--- 执行：sudo docker exec -i wm-p0-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 < 本文件
+-- 执行：sudo docker exec -i wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 < 本文件
 --       执行前确认列不存在：SELECT COUNT(*) FROM information_schema.COLUMNS
 --       WHERE TABLE_SCHEMA='db_amazon' AND TABLE_NAME='t_product_in_order' AND COLUMN_NAME='sales_today'; 应为 0。
 -- 回滚：rollback-031-product-in-order-sales-today.sql

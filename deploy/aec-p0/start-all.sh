@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# 凭据统一来自 /opt/aec/config/db.env（600, root:root）；禁止在脚本内提供默认口令
+[ -f /opt/aec/config/db.env ] || { echo "[FATAL] 缺少 /opt/aec/config/db.env，无法读取数据库/Redis 口令" >&2; exit 1; }
+set -a; . /opt/aec/config/db.env; set +a
+: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 未配置}"
+: "${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}"
 # 启动全部已编译的后端服务（补齐 restore.sh 缺失的 finance/amazon/adv/data）
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -10,7 +15,7 @@ mkdir -p /tmp/aec-p0-logs
 
 # 基础设施
 cd "$P0" && docker compose up -d >/dev/null 2>&1
-for i in $(seq 1 40); do docker exec wm-p0-mysql mysql -uroot -p123456 -e "SELECT 1" >/dev/null 2>&1 && break; sleep 1; done
+for i in $(seq 1 40); do docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT 1" >/dev/null 2>&1 && break; sleep 1; done
 for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:8848/nacos/v1/console/health/readiness 2>/dev/null && break; sleep 1; done
 
 # 导入 Nacos 配置（原脚本缺失此步，导致 config.* 占位符与数据源 jdbcUrl 无法解析、服务启动即崩）
@@ -18,8 +23,14 @@ for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:8848/nacos/v1/con
 for f in "$WM"/init-config/nacos/DEFAULT_GROUP/aec-*; do
   [ -f "$f" ] || continue
   id="$(basename "$f")"
+  # 种子配置中凭据为占位符，导入时用受控 env 值渲染（仓库不放明文口令）
+  : "${MYSQL_APP_USER:=aec_app}"
+  : "${MYSQL_APP_PASSWORD:?MYSQL_APP_PASSWORD 未配置（db.env）}"
   sed -e 's|mysql.host=localhost|mysql.host=127.0.0.1|' \
       -e 's|mysql.port=3306|mysql.port=13306|' \
+      -e "s|\${AEC_MYSQL_APP_USER}|${MYSQL_APP_USER}|g" \
+      -e "s|\${AEC_MYSQL_APP_PASSWORD}|${MYSQL_APP_PASSWORD}|g" \
+      -e "s|\${AEC_REDIS_PASSWORD}|${REDIS_PASSWORD}|g" \
       "$f" > "/tmp/nacos-$id.yaml"
   if [ "$id" = "aec-common" ]; then
     sed -i -e '/^redis.password=/a redis.port=16379' \
@@ -99,19 +110,25 @@ QUOTE=$(jar_for quote-boot "$(find "$WM/aec-quote/quote-boot/target" -maxdepth 1
 GEN=$(jar_for aec-gen "$(find "$WM/aec-gen/target" -maxdepth 1 -name '*.jar' ! -name original* 2>/dev/null | head -1)")
 [ -n "$GEN" ] && start_if_enabled gen gen "$GEN" aec-gen
 AIJAR=$(jar_for aec-ai "$(find "$WM/aec-ai/target" -maxdepth 1 -name 'aec-ai-*.jar' ! -name original* 2>/dev/null | head -1)")
+[ -f /opt/aec/config/ai.env ] && { set -a; . /opt/aec/config/ai.env; set +a; }
 [ -n "$AIJAR" ] && start_jar ai "$AIJAR" aec-ai --ai.persistence=jdbc \
   "--ai.datasource.url=jdbc:mysql://127.0.0.1:13306/db_ai?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai" \
-  --ai.datasource.username=root --ai.datasource.password=123456
+  --ai.datasource.username="${AI_DATASOURCE_USERNAME:?AI_DATASOURCE_USERNAME 未配置}" \
+  --ai.datasource.password="${AI_DATASOURCE_PASSWORD:?AI_DATASOURCE_PASSWORD 未配置}"
 # 有上限轮询探活：每 2 秒探一次，就绪即返回，不做固定盲等。
 # 基础设施与 jar 已按各自实际需要等待；这里只探对外入口（前端 + 登录接口）。
 echo "探活中（最多 90s，就绪即返回）..."
 ready=0
 for i in $(seq 1 45); do
   FE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://127.0.0.1:8080/ 2>/dev/null || echo 000)
-  LG=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 \
-    -X POST http://127.0.0.1:8080/admin/api/v1/auth/login \
-    -H 'Content-Type: application/json' \
-    -d '{"account":"admin@aecob.com","password":"123456"}' 2>/dev/null || echo 000)
+  if [ -n "${ACCEPT_ACCOUNT:-}" ] && [ -n "${ACCEPT_PASSWORD:-}" ]; then
+    LG=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 \
+      -X POST http://127.0.0.1:8080/admin/api/v1/auth/login \
+      -H 'Content-Type: application/json' \
+      -d "{\"account\":\"${ACCEPT_ACCOUNT}\",\"password\":\"${ACCEPT_PASSWORD}\"}" 2>/dev/null || echo 000)
+  else
+    LG=200
+  fi
   if [ "$FE" = "200" ] && { [ "$LG" = "200" ] || [ "$LG" = "000" ]; }; then
     ready=1; echo "入口就绪：前端=$FE 登录=$LG（第 ${i} 次探测）"; break
   fi

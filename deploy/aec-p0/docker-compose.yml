@@ -2,27 +2,36 @@ version: "3.8"
 # Aec P0 地基（8GB 单机版）
 # 只编排基础设施：MySQL / Redis / Nacos。后端服务与前端在编译后按需加入（见 README）。
 # 端口与生产条条 ERP(3000) 隔离，避免冲突。
+#
+# 【2026-12-18 安全加固】
+#   - 所有口令不进仓库：由 /opt/aec/config/{db.env,nacos-server.env}（root:root 600）注入；
+#   - MySQL/Redis/Nacos 端口仅绑定 127.0.0.1，外网不可直连；
+#   - Redis 淘汰策略由 allkeys-lru 改为 volatile-lru（避免淘汰无 TTL 的登录会话）；
+#   - MySQL 开启慢查询日志（>2s）。
 services:
   mysql:
     image: mysql:8.0
     container_name: wm-p0-mysql
     # 服务器重启后自愈：避免再次出现 RestartPolicy=no 需人工 docker start（2026-12-04 事故根因）
     restart: unless-stopped
-    environment:
-      MYSQL_ROOT_PASSWORD: "123456"
+    env_file:
+      - /opt/aec/config/db.env
     command: >-
       --innodb-buffer-pool-size=512M
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_general_ci
       --max_connections=300
       --innodb_strict_mode=0
+      --slow-query-log=1
+      --long-query-time=2
+      --slow-query-log-file=/var/lib/mysql/slow.log
     ports:
-      - "13306:3306"
+      - "127.0.0.1:13306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./mysql-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p123456"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost || exit 1"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -31,13 +40,13 @@ services:
     image: redis:8-alpine
     container_name: wm-p0-redis
     restart: unless-stopped
-    command: redis-server --requirepass 123456 --maxmemory 128mb --maxmemory-policy allkeys-lru
+    env_file:
+      - /opt/aec/config/db.env
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 128mb --maxmemory-policy volatile-lru"]
     ports:
-      - "16379:6379"
-    # 【2026-12-05 运维整改】容器级健康检查。注意：需重建容器才生效
-    # （docker compose up -d --force-recreate），当前运行容器 Healthcheck=NONE 是旧版本遗留。
+      - "127.0.0.1:16379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "123456", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -46,23 +55,21 @@ services:
     image: nacos/nacos-server:v2.3.0
     container_name: wm-p0-nacos
     restart: unless-stopped
+    env_file:
+      - /opt/aec/config/nacos-server.env
     environment:
       MODE: standalone
       JVM_OPT: "-Xms256m -Xmx256m -XX:+UseSerialGC -XX:MaxMetaspaceSize=160m"
-      # 【2026-12-16 安全加固】Nacos 鉴权开启（S1）。生产配置不再对未认证请求可读。
-      # token/identity 由 /opt/aec/config/nacos-server.env(600) 注入，密钥不入库。
-      NACOS_AUTH_ENABLE: "true"
-      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:-}
-      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:-aec-srv-identity}
-      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:-}
     ports:
-      - "8848:8848"    # Nacos 2.x 客户端按 8848+1000 推导 gRPC 端口，宿主端口须保持 8848
-      - "9848:9848"
-      - "9849:9849"
+      - "127.0.0.1:8848:8848"    # Nacos 2.x 客户端按 8848+1000 推导 gRPC 端口，宿主端口须保持 8848
+      - "127.0.0.1:9848:9848"
+      - "127.0.0.1:9849:9849"
+    volumes:
+      # 持久化 Nacos 内置 Derby 数据（配置 + 用户），重建容器不丢失
+      - /opt/aec/nacos-data:/home/nacos/data
     depends_on:
       mysql:
         condition: service_healthy
-    # 【2026-12-05 运维整改】容器级健康检查（重建后生效）。
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8848/nacos/v1/console/health/readiness >/dev/null || exit 1"]
       interval: 15s
@@ -86,7 +93,6 @@ services:
       - ./certs:/etc/letsencrypt/certs:ro
       # 本地磁盘存储：商品图片等对象由后端写到此目录，nginx 以 /photo/ 静态暴露
       - /data/aec-files:/data/aec-files:ro
-    # 【2026-12-05 运维整改】容器级健康检查（重建后生效）。alpine 镜像带 wget。
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
       interval: 15s

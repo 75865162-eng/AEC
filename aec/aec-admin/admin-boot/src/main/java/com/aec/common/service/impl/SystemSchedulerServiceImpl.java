@@ -31,11 +31,12 @@ import com.aec.common.service.SystemSchedulerService;
 import cn.hutool.core.util.StrUtil;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.quartz.SchedulerFactoryBean;
 
 @Service
 public class SystemSchedulerServiceImpl implements SystemSchedulerService {
     @Autowired
-    SchedulerFactoryBeanWithShutdownDelay schedulerFactory;
+    SchedulerFactoryBean schedulerFactory;
     @Autowired
     QuartzTaskMapper quartzTaskMapper;
     @Value("${service.name}")
@@ -74,6 +75,8 @@ public class SystemSchedulerServiceImpl implements SystemSchedulerService {
     	JobKey jobKey = JobKey.jobKey(quartzTask.getName(), quartzTask.getFgroup());
         JobDataMap jobDataMap = new JobDataMap();
         jobDataMap.put("id", quartzTask.getId());
+        jobDataMap.put("name", quartzTask.getName());
+        jobDataMap.put("fgroup", quartzTask.getFgroup());
         jobDataMap.put("jobPath", quartzTask.getPath());
         jobDataMap.put("parameter", quartzTask.getParameter());
         jobDataMap.put("description", quartzTask.getDescription());
@@ -89,29 +92,90 @@ public class SystemSchedulerServiceImpl implements SystemSchedulerService {
                 .build();
     }
   
+   /**
+    * 启动/手动刷新时对账调度器任务。
+    *
+    * <p>历史实现为 deleteAllTask()+insertTask()：先清空调度器再全量注册。
+    * 该模式有两个致命缺陷：
+    * <ol>
+    *   <li>insertTask 用 target=service.name 过滤，而同步类任务 target='#'，
+    *       导致清空后一条都注册不回来（调度器最终 0 任务）；</li>
+    *   <li>多个 admin 实例并发启动时，A 清空→注册与 B 清空→注册互相踩踏，
+    *       后启动者会把前者刚注册的任务删掉。</li>
+    * </ol>
+    * 现改为幂等对账：先补齐缺失/更新 cron，再清理调度器中已不属于启用清单的陈旧任务。
+    * 全程不整表清空，重复调用安全，可安全用于部署后自愈与多实例场景。
+    */
    public void refreshTask() {
-	   deleteAllTask();
 	   insertTask();
+	   removeStaleTasks();
    }
+
+   /** 兼容旧调用方：语义改为“按当前启用清单对账移除陈旧任务”，不再整表清空。 */
    public void deleteAllTask() {
-	   List<QuartzJobsVO> slist = this.listScheduler();
-	   for(QuartzJobsVO item:slist) {
-		   this.deleteScheduler(item.getJobDetailName(), item.getGroupName());
+	   removeStaleTasks();
+   }
+
+   /**
+    * 清理调度器中已不在启用任务清单里的陈旧任务。
+    * 只删“调度器有、但 DB 启用清单里没有”的任务；保留清单内的任务，避免误删。
+    */
+   private void removeStaleTasks() {
+	   try {
+		   Set<String> activeKeys = new java.util.HashSet<>();
+		   QueryWrapper<QuartzTask> activeQ = new QueryWrapper<QuartzTask>();
+		   activeQ.eq("isdelete", 0);
+		   quartzTaskMapper.selectList(activeQ).forEach(t ->
+				   activeKeys.add(t.getName() + "|" + t.getFgroup()));
+		   List<QuartzJobsVO> scheduled = this.listScheduler();
+		   for (QuartzJobsVO item : scheduled) {
+			   String key = item.getJobDetailName() + "|" + item.getGroupName();
+			   if (!activeKeys.contains(key)) {
+				   this.deleteScheduler(item.getJobDetailName(), item.getGroupName());
+			   }
+		   }
+	   } catch (Exception e) {
+		   // 对账清理失败不应阻断任务注册（可用性优先）
+		   System.err.println("[refreshTask] removeStaleTasks failed: " + e.getMessage());
 	   }
    }
+
+   /**
+    * 判断一个任务是否应由当前服务实例注册。
+    *
+    * <p>规则（修复调度器被清空的核心逻辑）：
+    * <ul>
+    *   <li>serviceName 为空或 '*'：注册全部任务（历史行为，单机全量模式）；</li>
+    *   <li>target 为 '#' / '*' / NULL / 空白：全局任务，任何实例都注册；
+    *       AEC-SYNC-* 编排任务均为 '#'，必须命中这条；</li>
+    *   <li>target 等于 serviceName：专属本服务的任务；</li>
+    *   <li>其它：不匹配，跳过。</li>
+    * </ul>
+    * 抽成静态方法便于单测覆盖，无需 Spring 容器。
+    */
+   public static boolean isTaskTargetMatch(String target, String serviceName) {
+       if (StrUtil.isBlank(serviceName) || "*".equals(serviceName.trim())) {
+           return true;
+       }
+       if (StrUtil.isBlank(target) || "#".equals(target) || "*".equals(target)) {
+           return true;
+       }
+       return target.trim().equals(serviceName.trim());
+   }
+
    public void insertTask(){
 		   QueryWrapper<QuartzTask> queryWrapper=new QueryWrapper<QuartzTask>();
 		   queryWrapper.eq("isdelete", 0);
-           if(StrUtil.isNotBlank(name)&&!name.equals("*")){
-                  queryWrapper.eq("target", name.trim());
-           }
 		   List<QuartzTask> list = quartzTaskMapper.selectList(queryWrapper);
-		   list.forEach(item->{
-			   if(this.findScheduler(item.getName(), item.getFgroup())==false) {
-				   this.addScheduler(item);
-			   }
+		   final String svc = name;
+		   list.stream()
+		       .filter(t -> isTaskTargetMatch(t.getTarget(), svc))
+		       .forEach(item->{
+			       // 幂等：只对调度器中缺失的任务补注册；已存在的保持现状（不重置其调度）
+			       if(this.findScheduler(item.getName(), item.getFgroup())==false) {
+				       this.addScheduler(item);
+			       }
 		  });
-	  
 
     }
 

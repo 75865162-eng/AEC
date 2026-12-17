@@ -131,7 +131,7 @@ import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 				baseforms:{sku:'',name:'',englishName:'',imgfile:{},pkgimgfile:{},
 				taglist:"",effectivedate:new Date(),issfg:"0",isDelete:false},
 				supplierforms:[],
-				specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0,seaFreight:12},
+				specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0,seaFreight:12,estimatedFreight:null},
 				consforms:[],
         custom:{},
 				logisforms:[{cname:'',ename:'',price:0}],
@@ -159,10 +159,10 @@ import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 										baseforms:{sku:'',name:'',englishName:'',imgfile:{},pkgimgfile:{},
 												   taglist:"",effectivedate:new Date(),issfg:"0",isDelete:false},
 					  										supplierforms:[],
-					  										specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0,seaFreight:12},
-					  										consforms:[],
+												specsforms:{pkgdim:{},itemdim:{},boxdim:{},boxnum:0,seaFreight:12,estimatedFreight:null},
+												consforms:[],
                                 custom:{},
-					  										logisforms:[],
+												logisforms:[],
 					  										assemblyforms:{list:[],assemblyTime:0,issemi:0},
 					  										logislist:[],
 					  										parentList:[],
@@ -210,6 +210,8 @@ import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 					 }
 					 specsformsData.boxnum=res.data.material.boxnum;
 					 specsformsData.seaFreight=(res.data.material.seaFreight!=null && res.data.material.seaFreight!="")?res.data.material.seaFreight:12;
+					 // 预估头程运费：读取导入写入并落库的存储值；为 null 时规格信息里显示「未维护」，详情/试算按实时口径
+					 specsformsData.estimatedFreight=(res.data.material.estimatedFreight!=null && res.data.material.estimatedFreight!="")?res.data.material.estimatedFreight:null;
 					 state.forms.specsforms=specsformsData;
 					 state.forms.consforms=res.data.consumableList;
 					 state.forms.baseforms.taglist=res.data.taglist;

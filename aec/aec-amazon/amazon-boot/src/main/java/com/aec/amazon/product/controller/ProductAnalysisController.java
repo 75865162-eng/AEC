@@ -100,6 +100,9 @@ public class ProductAnalysisController {
 		String searchtype = query.getFtype();
 		Map<String, Object> parameter = new HashMap<String, Object>();
 		parameter.put("searchtype", searchtype);
+		// 手册口径区间（下单日 stat_date）：用于挂载 28 项利润字段（缺失默认近30天）
+		parameter.put("beginDate", query.getBeginDate());
+		parameter.put("endDate", query.getEndDate());
 		parameter.put("search", search != null && !search.isEmpty() ? "%" + search.trim() + "%" : null);
 		String marketplaceid = query.getMarketplaceid();
 		String groupid = query.getGroupid();

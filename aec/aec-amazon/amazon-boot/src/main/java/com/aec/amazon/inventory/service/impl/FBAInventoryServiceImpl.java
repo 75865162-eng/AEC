@@ -194,7 +194,15 @@ public class FBAInventoryServiceImpl extends ServiceImpl<InventoryReportMapper,I
 			    } 
 	}
 	
+	/** 【安全加固】param.field 会被 ${} 拼进 SQL，仅允许合法列标识符。 */
+	private static void sanitizeField(InventoryPlanningDTO dto) {
+		if (dto != null && dto.getField() != null && !dto.getField().matches("[A-Za-z_][A-Za-z0-9_]*")) {
+			dto.setField(null);
+		}
+	}
+
 	public IPage<AmzInventoryPlanningVo> selectPlanPageList(InventoryPlanningDTO dto){
+		sanitizeField(dto);
 		IPage<AmzInventoryPlanningVo> pagelist = amzInventoryPlanningMapper.selectPageList(dto.getPage(), dto);
 		if(pagelist!=null && pagelist.getRecords()!=null && pagelist.getRecords().size()>0) {
 			List<AmzInventoryPlanningVo> list = pagelist.getRecords();
@@ -228,6 +236,7 @@ public class FBAInventoryServiceImpl extends ServiceImpl<InventoryReportMapper,I
 	}
 	@Override
 	public void downloadPlanList(SXSSFWorkbook workbook, InventoryPlanningDTO dto) {
+		 sanitizeField(dto);
 		 List<AmzInventoryPlanningVo> list = amzInventoryPlanningMapper.selectPageList(dto);
 		 if(list!=null && list.size()>0) {
 			 List<String> skulist=new LinkedList<String>();
@@ -325,6 +334,7 @@ public class FBAInventoryServiceImpl extends ServiceImpl<InventoryReportMapper,I
 
 	@Override
 	public AmzInventoryPlanningVo summaryPlanning(InventoryPlanningDTO dto) {
+		   sanitizeField(dto);
 		   AmzInventoryPlanningVo summary = amzInventoryPlanningMapper.selectPageListSummary(dto);
 		   return summary;
 	}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run AEC production monitor every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+AccuracySec=10s
+Unit=aec-monitor.service
+
+[Install]
+WantedBy=timers.target

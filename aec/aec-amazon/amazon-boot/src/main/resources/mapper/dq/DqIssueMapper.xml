@@ -50,14 +50,13 @@
         CASE WHEN (i.current_value IS NULL OR i.current_value = '') AND i.rule_code = 'PROFIT_COST_MISSING'
              THEN pc.purchase_cost ELSE i.current_value END AS current_value,
         i.expected_value,i.affected_count,i.affected_amount,i.currency,
-        i.first_detected_at,i.last_detected_at,i.last_verified_at,i.recurrence_count,i.assigned_user_id,i.repair_route,
+        i.first_detected_at,i.last_detected_at,i.last_seen_run_id,i.last_verified_at,
+        i.resolved_at,i.resolved_by,i.close_reason,i.recurrence_count,i.assigned_user_id,i.repair_route,
         i.created_at,i.updated_at
     </sql>
 
-    <select id="queryIssues" resultType="com.aec.amazon.dq.pojo.entity.DqIssue">
-        SELECT <include refid="colsJoined"/> FROM db_amazon.t_dq_issue i
-        <include refid="asinJoin"/>
-        <include refid="costJoin"/>
+    <!-- 列表与计数共用 where 条件（服务端分页要求 total 与列表同口径） -->
+    <sql id="issueWhere">
         <where>
             <if test="q.sellerAccountId != null and q.sellerAccountId != ''">AND i.seller_account_id = #{q.sellerAccountId}</if>
             <if test="q.marketplace != null and q.marketplace != ''">AND i.marketplace = #{q.marketplace}</if>
@@ -66,6 +65,7 @@
             <if test="q.severity != null and q.severity != ''">AND i.severity = #{q.severity}</if>
             <if test="q.issueStatus != null and q.issueStatus != ''">AND i.issue_status = #{q.issueStatus}</if>
             <if test="q.assignedUserId != null and q.assignedUserId != ''">AND i.assigned_user_id = #{q.assignedUserId}</if>
+            <if test="q.ruleCode != null and q.ruleCode != ''">AND i.rule_code = #{q.ruleCode}</if>
             <if test="q.asin != null and q.asin != ''">AND COALESCE(NULLIF(i.asin,''),pi.asin,CASE WHEN i.object_id LIKE 'B0%' THEN i.object_id END) = #{q.asin}</if>
             <if test="q.keyword != null and q.keyword != ''">
                 AND (i.object_id LIKE CONCAT('%',#{q.keyword},'%') OR COALESCE(NULLIF(i.asin,''),pi.asin,CASE WHEN i.object_id LIKE 'B0%' THEN i.object_id END) LIKE CONCAT('%',#{q.keyword},'%') OR i.issue_title LIKE CONCAT('%',#{q.keyword},'%'))
@@ -73,13 +73,28 @@
             <if test="q.timeFrom != null and q.timeFrom != ''">AND i.last_detected_at &gt;= #{q.timeFrom}</if>
             <if test="q.timeTo != null and q.timeTo != ''">AND i.last_detected_at &lt;= #{q.timeTo}</if>
         </where>
+    </sql>
+
+    <select id="queryIssues" resultType="com.aec.amazon.dq.pojo.entity.DqIssue">
+        SELECT <include refid="colsJoined"/> FROM db_amazon.t_dq_issue i
+        <include refid="asinJoin"/>
+        <include refid="costJoin"/>
+        <include refid="issueWhere"/>
         ORDER BY
             CASE i.severity WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
             i.last_detected_at DESC
-        LIMIT <choose>
+        LIMIT
+        <if test="q.offset != null">#{q.offset},</if>
+        <choose>
             <when test="q.limit != null">#{q.limit}</when>
             <otherwise>500</otherwise>
         </choose>
+    </select>
+
+    <select id="countIssues" resultType="long">
+        SELECT COUNT(*) FROM db_amazon.t_dq_issue i
+        <include refid="asinJoin"/>
+        <include refid="issueWhere"/>
     </select>
 
     <select id="overviewBySeverity" resultType="java.util.Map">
@@ -104,21 +119,50 @@
           (issue_key,rule_code,rule_version,tenant_id,seller_account_id,marketplace,domain_code,
            object_type,object_id,asin,field_code,issue_type,severity,issue_status,issue_title,issue_description,
            current_value,expected_value,affected_count,affected_amount,currency,repair_route,
-           first_detected_at,last_detected_at,recurrence_count,created_at,updated_at)
+           first_detected_at,last_detected_at,last_seen_run_id,recurrence_count,created_at,updated_at)
         VALUES
           (#{i.issueKey},#{i.ruleCode},#{i.ruleVersion},#{i.tenantId},#{i.sellerAccountId},#{i.marketplace},#{i.domainCode},
            #{i.objectType},#{i.objectId},#{i.asin},#{i.fieldCode},#{i.issueType},#{i.severity},#{i.issueStatus},#{i.issueTitle},#{i.issueDescription},
            #{i.currentValue},#{i.expectedValue},#{i.affectedCount},#{i.affectedAmount},#{i.currency},#{i.repairRoute},
-           #{i.firstDetectedAt},#{i.lastDetectedAt},0,NOW(),NOW())
+           #{i.firstDetectedAt},#{i.lastDetectedAt},#{i.lastSeenRunId},0,NOW(),NOW())
         ON DUPLICATE KEY UPDATE
            last_detected_at = VALUES(last_detected_at),
-           issue_status = CASE WHEN issue_status='RESOLVED' THEN 'OPEN' ELSE issue_status END,
+           last_seen_run_id = VALUES(last_seen_run_id),
+           <!-- 顺序重要：MySQL 按左到右求值，复发判定/闭环字段重置必须写在 issue_status 变更之前 -->
            recurrence_count = CASE WHEN issue_status='RESOLVED' THEN recurrence_count+1 ELSE recurrence_count END,
+           resolved_at = CASE WHEN issue_status='RESOLVED' THEN NULL ELSE resolved_at END,
+           resolved_by = CASE WHEN issue_status='RESOLVED' THEN NULL ELSE resolved_by END,
+           close_reason = CASE WHEN issue_status='RESOLVED' THEN NULL ELSE close_reason END,
+           issue_status = CASE WHEN issue_status='RESOLVED' THEN 'OPEN' ELSE issue_status END,
            current_value = VALUES(current_value),
+           expected_value = COALESCE(VALUES(expected_value), expected_value),
            affected_count = VALUES(affected_count),
            repair_route = VALUES(repair_route),
            updated_at = NOW()
     </insert>
+
+    <!-- 自动闭环：仅本轮成功规则 + 本轮未再命中（last_seen_run_id 为空或小于本轮） -->
+    <update id="settleIssues">
+        UPDATE db_amazon.t_dq_issue
+           SET issue_status='RESOLVED', resolved_at=NOW(), resolved_by=#{resolvedBy},
+               close_reason=#{closeReason}, last_verified_at=NOW(), updated_at=NOW()
+         WHERE issue_status IN ('OPEN','IN_PROGRESS')
+           AND rule_code IN
+           <foreach collection="ruleCodes" item="rc" open="(" separator="," close=")">#{rc}</foreach>
+           AND (last_seen_run_id IS NULL OR last_seen_run_id &lt; #{runId})
+    </update>
+
+    <update id="resolveRuleIssues">
+        UPDATE db_amazon.t_dq_issue
+           SET issue_status='RESOLVED', resolved_at=NOW(), resolved_by=#{resolvedBy},
+               close_reason=#{closeReason}, last_verified_at=NOW(), updated_at=NOW()
+         WHERE rule_code=#{ruleCode} AND issue_status IN ('OPEN','IN_PROGRESS')
+    </update>
+
+    <select id="countOpenedByRun" resultType="long">
+        SELECT COUNT(*) FROM db_amazon.t_dq_issue
+         WHERE last_seen_run_id=#{runId} AND first_detected_at &gt;= #{startedAt}
+    </select>
 
     <insert id="insertEvidence">
         INSERT INTO db_amazon.t_dq_issue_evidence
@@ -136,7 +180,17 @@
         UPDATE db_amazon.t_dq_issue
         SET issue_status=#{status}, assigned_user_id=#{assignedUserId},
             last_verified_at=CASE WHEN #{status}='RESOLVED' THEN NOW() ELSE last_verified_at END,
+            resolved_at=CASE WHEN #{status}='RESOLVED' THEN NOW() ELSE resolved_at END,
+            resolved_by=CASE WHEN #{status}='RESOLVED' THEN #{assignedUserId} ELSE resolved_by END,
+            close_reason=CASE WHEN #{status}='RESOLVED' THEN 'MANUAL' ELSE close_reason END,
             updated_at=NOW()
+        WHERE issue_key=#{issueKey}
+    </update>
+
+    <update id="resolveIssueWithReason">
+        UPDATE db_amazon.t_dq_issue
+        SET issue_status='RESOLVED', resolved_at=NOW(), resolved_by=#{resolvedBy},
+            close_reason=#{closeReason}, last_verified_at=NOW(), updated_at=NOW()
         WHERE issue_key=#{issueKey}
     </update>
 

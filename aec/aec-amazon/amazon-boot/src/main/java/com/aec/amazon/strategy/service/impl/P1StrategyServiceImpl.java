@@ -349,7 +349,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             profileMap.put(tagKey(str(p.get("sku")), str(p.get("marketplaceid"))), p);
         }
         Map<String, Integer> statusCount = new LinkedHashMap<>();
-        int scanned = 0, written = 0, needsData = 0, overstock = 0;
+        int scanned = 0, written = 0, needsData = 0, overstock = 0, skipped = 0;
 
         for (Map<String, Object> row : src) {
             String sku = str(row.get("sku"));
@@ -371,6 +371,17 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             h.setStockoutDate(toSqlDate(row.get("stockoutDate")));
             h.setArriveDate(toSqlDate(row.get("arriveDate")));
             h.setCalcTime(new Date());
+
+            // ---- 无数据跳过：既无销售数据、也无库存数据（FBA可售 + 确认在途）----
+            // 这类行不做库存健康分档、不刷新库存健康表、不写/不覆盖任何经营标签，
+            // 完全保留其原有标签状态（含此前历史重算写入的标签），只有任一数据的行才参与打标。
+            int salesQty = h.getSalesMonth() == null ? 0 : h.getSalesMonth();
+            int fbaQty = h.getFbaAvailable() == null ? 0 : h.getFbaAvailable();
+            int inboundQty = h.getInboundConfirmed() == null ? 0 : h.getInboundConfirmed();
+            if (salesQty <= 0 && fbaQty <= 0 && inboundQty <= 0) {
+                skipped++;
+                continue;
+            }
 
             // 唯一分档引擎
             engine.evaluate(h);
@@ -413,6 +424,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         stat.put("dryRun", dryRun);
         stat.put("calcVersion", InventoryHealthEngine.CALC_VERSION);
         stat.put("scanned", scanned);
+        stat.put("skipped", skipped);
         stat.put("written", written);
         stat.put("needsData", needsData);
         stat.put("overstock", overstock);

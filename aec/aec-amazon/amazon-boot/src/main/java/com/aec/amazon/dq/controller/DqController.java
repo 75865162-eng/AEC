@@ -67,6 +67,41 @@ public class DqController {
         return Result.success(dqService.queryIssues(q));
     }
 
+    @ApiOperation("问题工作台-服务端分页（返回 total + rows，与 total 同筛选口径）")
+    @GetMapping("/issues/page")
+    public Result<Map<String, Object>> issuesPage(
+            @RequestParam(required = false) String sellerAccountId,
+            @RequestParam(required = false) String marketplace,
+            @RequestParam(required = false) String domainCode,
+            @RequestParam(required = false) String issueType,
+            @RequestParam(required = false) String severity,
+            @RequestParam(required = false) String issueStatus,
+            @RequestParam(required = false) String assignedUserId,
+            @RequestParam(required = false) String ruleCode,
+            @RequestParam(required = false) String asin,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String timeFrom,
+            @RequestParam(required = false) String timeTo,
+            @RequestParam(required = false, defaultValue = "1") Integer page,
+            @RequestParam(required = false, defaultValue = "100") Integer pageSize) {
+        Map<String, Object> q = new HashMap<>();
+        q.put("sellerAccountId", sellerAccountId);
+        q.put("marketplace", marketplace);
+        q.put("domainCode", domainCode);
+        q.put("issueType", issueType);
+        q.put("severity", severity);
+        q.put("issueStatus", issueStatus);
+        q.put("assignedUserId", assignedUserId);
+        q.put("ruleCode", ruleCode);
+        q.put("asin", asin);
+        q.put("keyword", keyword);
+        q.put("timeFrom", timeFrom);
+        q.put("timeTo", timeTo);
+        q.put("page", page);
+        q.put("pageSize", pageSize);
+        return Result.success(dqService.queryIssuesPage(q));
+    }
+
     @ApiOperation("问题证据明细（可追溯到源头）")
     @GetMapping("/issues/{issueKey}/evidence")
     public Result<List<Map<String, Object>>> evidence(@PathVariable String issueKey) {
@@ -117,11 +152,31 @@ public class DqController {
     @PostMapping("/sync-chain/refresh")
     public Result<Map<String, Object>> refreshSyncChain(
             @RequestParam(required = false, defaultValue = "500") Integer limit) {
+        return doRefreshSyncChain(limit);
+    }
+
+    /**
+     * Phase0：定时任务专用 GET 端点。调度器 SchedulerApiUtil 只发 GET，
+     * 原任务指向 POST /sync-chain/refresh 每日必然 405（链路快照停更 12-13）。
+     */
+    @ApiOperation("定时链路快照派生-调度专用只读端点(GET)")
+    @GetMapping("/sync-chain/refresh-scheduled")
+    public Result<Map<String, Object>> refreshSyncChainScheduled() {
+        return doRefreshSyncChain(500);
+    }
+
+    private Result<Map<String, Object>> doRefreshSyncChain(Integer limit) {
         int n = dqService.refreshSyncChain(limit);
         Map<String, Object> out = new java.util.LinkedHashMap<>();
         out.put("refreshed", n);
         out.put("note", "来自 t_report_requestrecord 真实字段；无分段计数则保持NULL，不反推、不补0");
         return Result.success(out);
+    }
+
+    @ApiOperation("Phase0 看门狗：扫描停更>26h 生成SCAN_STALE P0问题，恢复自动闭环")
+    @GetMapping("/watchdog")
+    public Result<Map<String, Object>> watchdog() {
+        return Result.success(dqService.runWatchdog());
     }
 
     @ApiOperation("问题状态流转（修复任务；仅改问题状态，不改业务数据）")
@@ -155,7 +210,28 @@ public class DqController {
             @RequestParam String issueKey,
             @RequestBody(required = false) Map<String, Object> values,
             @RequestParam(required = false) String operator) {
-        return Result.success(dqRepairService.repair(issueKey, values, operator));
+        // 操作人优先取网关签名校验后的登录态（X-USERINFO → UserInfoContext），前端参数仅在无登录态时兜底，
+        // 防止前端伪造审计留痕人。
+        String loginOp = currentOperator();
+        String op = (loginOp != null && !loginOp.isEmpty()) ? loginOp : operator;
+        return Result.success(dqRepairService.repair(issueKey, values, op));
+    }
+
+    private String currentOperator() {
+        try {
+            com.aec.common.user.UserInfo u = com.aec.common.user.UserInfoContext.get();
+            if (u != null) {
+                if (u.getUserinfo() != null) {
+                    Object n = u.getUserinfo().get("name");
+                    if (n != null && !String.valueOf(n).trim().isEmpty()) return String.valueOf(n).trim();
+                }
+                if (u.getAccount() != null && !u.getAccount().trim().isEmpty()) return u.getAccount().trim();
+                if (u.getId() != null && !u.getId().trim().isEmpty()) return u.getId().trim();
+            }
+        } catch (Exception ignore) {
+            // 取不到登录态不阻断补录
+        }
+        return null;
     }
 
     @ApiOperation("补录审计留痕（按问题）")

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# 凭据统一来自 /opt/aec/config/db.env（600, root:root）；禁止在脚本内提供默认口令
+[ -f /opt/aec/config/db.env ] || { echo "[FATAL] 缺少 /opt/aec/config/db.env，无法读取数据库/Redis 口令" >&2; exit 1; }
+set -a; . /opt/aec/config/db.env; set +a
+: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 未配置}"
+: "${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}"
 # 幂等数据库迁移执行器
 # 用法: migrate.sh <mysql容器名> <库名> <迁移目录>
 #   migrate.sh wm-p0-mysql db_admin deploy/aec-p0/mysql-init
@@ -14,7 +19,7 @@ set -euo pipefail
 MYSQL_C="${1:-wm-p0-mysql}"
 DB="${2:-db_admin}"
 DIR="${3:-$(cd "$(dirname "$0")" && pwd)/mysql-init}"
-MYSQL_PWD_ARG="-p123456"
+MYSQL_PWD_ARG="-p${MYSQL_ROOT_PASSWORD}"
 
 echo "[migrate] 目标容器=$MYSQL_C 库=$DB 目录=$DIR"
 

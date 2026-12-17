@@ -466,6 +466,7 @@
 		select m.id, m.sku sku,m.color color, m.name name,m.shopid shopid,ifnull(m.boxnum,0) boxnum,
 			g.color catecolor,m.upc upc,g.name category,IFNULL(p.location,p.url) image,b.name brand,
 			m.price price, ifnull(i.fulfillable,0) fulfillable,m.isDelete isDelete,
+			m.sea_freight seaFreight, m.estimated_freight estimatedFreight,
 			c.name supplier, m.issfg issfg, m.remark remark, u.name operator,m.supplier supplierid,
 			m.opttime opttime,m.MOQ,m.delivery_cycle,m.effectivedate createdate,m.other_cost,
 			m.purchaseUrl, d.length,d.width,d.height ,d.weight,oinfo.name ownername,mc.unit,

@@ -125,9 +125,23 @@ public class SalesProfitBridgeTest {
 
     @Test
     public void adSpend_shareBeforeRpt() {
-        // 广告分摊100 优先于报表90：已由 full() 的 561 结果证明（若用90则利润为571）
+        // 无广告报表真实花费时：广告分摊100 优先于结算快照90：已由 full() 的 561 结果证明（若用90则利润为571）
         SalesProfitResult r = bridge.calculate(full());
         assertEquals(0, bd("561").compareTo(r.getOperatingContributionProfit()));
+    }
+
+    /** P0-02 用户裁决：广告费改用广告报表按SKU拆分的同月真实花费 rptAdvSpendLive，
+     *  优先于结算分摊与结算快照（快照跑批后低估，实测 959.19 vs 真实 1595.91）。 */
+    @Test
+    public void adSpend_liveReportBeforeShareAndSnapshot() {
+        ProductAnalysisWideVo v = full();
+        v.setRptAdvSpendLive(bd("120"));   // 广告报表真实花费（按SKU拆分）
+        // full(): 分摊100、快照90；采用真实120后，广告费=120（原100），最终利润=561-20=541
+        SalesProfitResult r = bridge.calculate(v);
+        assertEquals(0, bd("120").compareTo(r.getBreakdown().get("广告推广费")),
+                "广告费应采用广告报表真实花费120，而非分摊100/快照90");
+        assertEquals(0, bd("541").compareTo(r.getOperatingContributionProfit()),
+                "采用真实广告费后最终利润=原561−(120−100)=541");
     }
 
     @Test

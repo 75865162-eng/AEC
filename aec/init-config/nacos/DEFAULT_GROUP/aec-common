@@ -1,12 +1,12 @@
 redis.host=127.0.0.1
-redis.password=123456
+redis.password=${AEC_REDIS_PASSWORD}
 mysql.host=localhost
 mysql.port=3306
-mysql.username=root
-mysql.password=123456
+mysql.username=${AEC_MYSQL_APP_USER}
+mysql.password=${AEC_MYSQL_APP_PASSWORD}
 
 spring.datasource.type=com.alibaba.druid.pool.DruidDataSource
-spring.datasource.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_admin?allowMultiQueries=true&useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
+spring.datasource.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_admin?useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
 spring.datasource.username=${mysql.username}
 spring.datasource.password=${mysql.password}
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
@@ -14,3 +14,9 @@ spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 spring.redis.database= 0
 spring.redis.host= ${redis.host}
 spring.redis.password= ${redis.password}
+
+# P1-05 可观测性：只读健康/指标端点（端口仅内网可达，nginx 不转发）
+management.endpoints.web.exposure.include=health,info,prometheus
+management.endpoint.health.show-details=never
+management.endpoint.health.probes.enabled=true
+management.metrics.tags.application=${spring.application.name}

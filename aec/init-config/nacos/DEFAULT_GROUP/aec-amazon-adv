@@ -1,5 +1,5 @@
 spring.datasource.type=com.alibaba.druid.pool.DruidDataSource
-spring.datasource.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_amazon_adv?allowMultiQueries=true&useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
+spring.datasource.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_amazon_adv?useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai
 spring.datasource.username=${mysql.username}
 spring.datasource.password=${mysql.password}
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver

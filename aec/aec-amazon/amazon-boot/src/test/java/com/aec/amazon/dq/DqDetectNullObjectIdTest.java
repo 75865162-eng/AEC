@@ -5,6 +5,7 @@ import com.aec.amazon.dq.mapper.DqIssueMapper;
 import com.aec.amazon.dq.pojo.entity.DqIssue;
 import com.aec.amazon.dq.pojo.entity.DqRule;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.lang.reflect.Proxy;
@@ -22,9 +23,10 @@ public class DqDetectNullObjectIdTest {
     @Test
     public void nullObjectIdDoesNotThrowAndStillUpserts() {
         // 假 JdbcTemplate：返回一行 object_id=NULL、marketplace=NULL 的检测结果
+        // （引擎调用单参 queryForList(String)，故覆盖单参重载；若 check_sql 真失败会向上抛标记规则失败）
         JdbcTemplate jdbc = new JdbcTemplate() {
             @Override
-            public List<Map<String, Object>> queryForList(String sql, Object... args) {
+            public List<Map<String, Object>> queryForList(String sql) throws DataAccessException {
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("object_id", null);
                 row.put("marketplace", null);

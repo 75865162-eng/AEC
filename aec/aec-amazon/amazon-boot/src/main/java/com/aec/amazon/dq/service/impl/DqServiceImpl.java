@@ -6,11 +6,15 @@ import com.aec.amazon.dq.pojo.entity.DqIssue;
 import com.aec.amazon.dq.pojo.entity.DqRule;
 import com.aec.amazon.dq.service.IDqService;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import jakarta.annotation.Resource;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.util.*;
 
 /** 数据质量监测服务实现（只读为主，状态流转需权限由 Controller 层保证）。 */
@@ -48,12 +52,33 @@ public class DqServiceImpl implements IDqService {
         // 健康评分：满分100，按未闭环问题扣分（P0权重大）；数值为展示参考，不作为门禁依据
         int score = 100 - (int) Math.min(100, p0 * 5 + Math.max(0, open - p0) * 1);
         out.put("healthScore", Math.max(0, score));
+        // Phase0：最近一次扫描状态（首页顶部状态条/停更红条依据）
+        out.put("lastScan", lastScanInfo());
         return out;
     }
 
     @Override
     public List<DqIssue> queryIssues(Map<String, Object> query) {
         return issueMapper.queryIssues(query);
+    }
+
+    @Override
+    public Map<String, Object> queryIssuesPage(Map<String, Object> query) {
+        int page = toInt(query.get("page"), 1);
+        int pageSize = toInt(query.get("pageSize"), 100);
+        if (page < 1) page = 1;
+        if (pageSize < 1) pageSize = 100;
+        if (pageSize > 500) pageSize = 500;
+        query.put("offset", (page - 1) * pageSize);
+        query.put("limit", pageSize);
+        long total = issueMapper.countIssues(query);
+        List<DqIssue> rows = issueMapper.queryIssues(query);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", total);
+        out.put("page", page);
+        out.put("pageSize", pageSize);
+        out.put("rows", rows);
+        return out;
     }
 
     @Override
@@ -74,32 +99,207 @@ public class DqServiceImpl implements IDqService {
     @Override
     public Map<String, Object> runScan(String scanType, String ruleCode) {
         long start = System.currentTimeMillis();
+        // 与 DATETIME 秒精度对齐，保证「本轮新建问题」统计不因毫秒截断漏计
+        Date startedAt = new Date((start / 1000) * 1000);
+        String type = scanType == null || scanType.trim().isEmpty() ? "MANUAL" : scanType.trim().toUpperCase(Locale.ROOT);
+        String runType = ("TIMER".equals(type) || "DAILY".equals(type)) ? "DAILY" : type;
+        Long runId = createScanRun(runType, type, startedAt);
+
         StringBuilder sql = new StringBuilder("SELECT * FROM db_amazon.t_dq_rule WHERE enabled=1");
         List<Object> args = new ArrayList<>();
         if (ruleCode != null && !ruleCode.isEmpty()) { sql.append(" AND rule_code=?"); args.add(ruleCode); }
         List<DqRule> rules = jdbcTemplate.query(sql.toString(), (rs, n) -> mapRule(rs), args.toArray());
+
         int totalFound = 0, ruleRun = 0, ruleFailed = 0;
         List<String> failedRules = new ArrayList<>();
+        List<String> successRules = new ArrayList<>();
         for (DqRule r : rules) {
+            long rStart = System.currentTimeMillis();
             try {
-                totalFound += detectEngine.runRule(r);
+                int found = detectEngine.runRule(r, runId);
+                totalFound += found;
                 ruleRun++;
+                successRules.add(r.getRuleCode());
+                logRuleRun(runId, r.getRuleCode(), "SUCCESS", found, (int) (System.currentTimeMillis() - rStart), null);
             } catch (Exception e) {
                 ruleFailed++;
                 // 可观测性：规则失败必须留痕，禁止静默吞异常导致"启用却扫不出"的黑洞。
                 log.error("[DHC] 规则扫描失败 ruleCode={} ruleName={} err={}", r.getRuleCode(), r.getRuleName(), e.toString(), e);
                 failedRules.add(r.getRuleCode());
+                logRuleRun(runId, r.getRuleCode(), "FAILED", 0, (int) (System.currentTimeMillis() - rStart), truncate(e.toString(), 1000));
             }
         }
+        // Phase0 自动闭环：仅对本轮执行成功的规则结算——本轮未再命中的未闭环问题自动 RESOLVED(AUTO_FIXED)；
+        // 失败规则绝不结算，避免"规则报错把问题误关为已解决"。
+        int closed = 0;
+        if (runId != null && !successRules.isEmpty()) {
+            try {
+                closed = issueMapper.settleIssues(successRules, runId, "AUTO", "AUTO_FIXED");
+            } catch (Exception e) {
+                log.error("[DHC] 自动闭环结算失败 runId={} err={}", runId, e.toString(), e);
+            }
+        }
+        long opened = 0;
+        if (runId != null) {
+            try {
+                opened = issueMapper.countOpenedByRun(runId, startedAt);
+            } catch (Exception e) {
+                log.warn("[DHC] 统计本轮新增问题失败 runId={} err={}", runId, e.toString());
+            }
+        }
+        long elapsed = System.currentTimeMillis() - start;
+        String status = ruleFailed == 0 ? "SUCCESS" : (ruleRun > 0 ? "PARTIAL" : "FAILED");
+        finishScanRun(runId, status, elapsed, rules.size(), ruleRun, ruleFailed, totalFound, (int) opened, closed,
+                failedRules.isEmpty() ? null : ("failedRules=" + String.join(",", failedRules)));
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("scanType", scanType == null ? "MANUAL" : scanType);
+        out.put("runId", runId);
+        out.put("status", status);
         out.put("rulesEnabled", rules.size());
         out.put("rulesRan", ruleRun);
         out.put("rulesFailed", ruleFailed);
         out.put("failedRules", failedRules);
         out.put("issuesFound", totalFound);
-        out.put("elapsedMs", System.currentTimeMillis() - start);
+        out.put("issuesOpened", opened);
+        out.put("issuesClosed", closed);
+        out.put("elapsedMs", elapsed);
         return out;
+    }
+
+    @Override
+    public Map<String, Object> runWatchdog() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, Object> scan = lastScanInfo();
+        boolean present = Boolean.TRUE.equals(scan.get("present"));
+        boolean stale = Boolean.TRUE.equals(scan.get("stale"));
+        out.put("present", present);
+        out.put("stale", stale);
+        out.put("lastSuccessAt", scan.get("lastSuccessAt"));
+        if (!present) {
+            // 扫描记录表未初始化：不生成问题，避免误报
+            out.put("action", "SKIPPED_NO_SCAN_TABLE");
+            return out;
+        }
+        Date now = new Date();
+        if (stale) {
+            // 停更：生成/更新 P0 问题（按 issue_key 幂等，重复看门狗不重复生成）
+            DqIssue issue = new DqIssue();
+            issue.setRuleCode("SCAN_STALE");
+            issue.setRuleVersion("v1.0.0");
+            issue.setDomainCode("SYSTEM");
+            issue.setObjectType("SYSTEM");
+            issue.setObjectId("DQ_DAILY_SCAN");
+            issue.setFieldCode("last_success_at");
+            issue.setIssueType("STALE");
+            issue.setSeverity("P0");
+            issue.setIssueStatus("OPEN");
+            issue.setIssueTitle("每日数据质量扫描停更（超过26小时无成功扫描）");
+            issue.setIssueDescription("最近一次成功扫描：" + (scan.get("lastSuccessAt") == null ? "从未成功" : scan.get("lastSuccessAt"))
+                    + "；请检查定时任务 AEC-DQ-SCAN-DAILY 与扫描运行记录（t_dq_scan_run）。");
+            issue.setCurrentValue(scan.get("lastSuccessAt") == null ? "NEVER" : String.valueOf(scan.get("lastSuccessAt")));
+            issue.setExpectedValue("每 24 小时至少成功扫描一次（看门狗阈值 26h）");
+            issue.setAffectedCount(1);
+            issue.setRepairRoute("/home");
+            issue.setIssueKey(md5("|SCAN_STALE|SYSTEM|DQ_DAILY_SCAN|last_success_at"));
+            issue.setFirstDetectedAt(now);
+            issue.setLastDetectedAt(now);
+            issueMapper.upsertIssue(issue);
+            out.put("action", "OPENED_SCAN_STALE");
+        } else {
+            // 已恢复：自动闭环 SCAN_STALE 问题
+            int resolved = issueMapper.resolveRuleIssues("SCAN_STALE", "AUTO", "AUTO_FIXED");
+            out.put("action", resolved > 0 ? "RESOLVED_SCAN_STALE" : "OK");
+            out.put("resolved", resolved);
+        }
+        return out;
+    }
+
+    /** 最近一次扫描状态 + 是否停更（>26h 无 SUCCESS/PARTIAL 扫描）。迁移未执行时优雅降级。 */
+    private Map<String, Object> lastScanInfo() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("present", false);
+        out.put("stale", false);
+        try {
+            List<Map<String, Object>> runs = jdbcTemplate.queryForList(
+                    "SELECT * FROM db_amazon.t_dq_scan_run ORDER BY id DESC LIMIT 1");
+            if (!runs.isEmpty()) {
+                Map<String, Object> r = runs.get(0);
+                out.put("present", true);
+                out.put("runId", toLong(r.get("id")));
+                out.put("runType", r.get("run_type"));
+                out.put("status", r.get("status"));
+                out.put("startedAt", str(r.get("started_at")));
+                out.put("finishedAt", str(r.get("finished_at")));
+                out.put("durationMs", r.get("duration_ms"));
+                out.put("rulesTotal", r.get("rules_total"));
+                out.put("rulesSuccess", r.get("rules_success"));
+                out.put("rulesFailed", r.get("rules_failed"));
+                out.put("issuesFound", r.get("issues_found"));
+                out.put("issuesOpened", r.get("issues_opened"));
+                out.put("issuesClosed", r.get("issues_closed"));
+                out.put("errorMessage", r.get("error_message"));
+            }
+            List<Map<String, Object>> ok = jdbcTemplate.queryForList(
+                    "SELECT id,started_at,finished_at FROM db_amazon.t_dq_scan_run WHERE status IN ('SUCCESS','PARTIAL') ORDER BY id DESC LIMIT 1");
+            Date lastSuccess = null;
+            if (!ok.isEmpty()) {
+                lastSuccess = toDate(ok.get(0).get("finished_at"));
+                if (lastSuccess == null) lastSuccess = toDate(ok.get(0).get("started_at"));
+            }
+            out.put("lastSuccessAt", lastSuccess == null ? null : str(lastSuccess));
+            boolean stale = lastSuccess == null
+                    || (System.currentTimeMillis() - lastSuccess.getTime() > 26L * 3600L * 1000L);
+            out.put("stale", stale);
+        } catch (Exception e) {
+            // 表未初始化（迁移尚未执行）时不影响首页其它数据
+            log.debug("[DHC] 读取扫描记录失败（忽略）: {}", e.toString());
+        }
+        return out;
+    }
+
+    private Long createScanRun(String runType, String triggerSource, Date startedAt) {
+        try {
+            KeyHolder kh = new GeneratedKeyHolder();
+            jdbcTemplate.update(con -> {
+                PreparedStatement ps = con.prepareStatement(
+                        "INSERT INTO db_amazon.t_dq_scan_run(run_type,trigger_source,status,started_at,created_at) VALUES(?,?,?,?,NOW())",
+                        Statement.RETURN_GENERATED_KEYS);
+                ps.setString(1, runType);
+                ps.setString(2, triggerSource);
+                ps.setString(3, "RUNNING");
+                ps.setTimestamp(4, new java.sql.Timestamp(startedAt.getTime()));
+                return ps;
+            }, kh);
+            Number key = kh.getKey();
+            return key == null ? null : key.longValue();
+        } catch (Exception e) {
+            log.warn("[DHC] 写入扫描运行记录失败（继续扫描，不做自动结算）: {}", e.toString());
+            return null;
+        }
+    }
+
+    private void logRuleRun(Long runId, String ruleCode, String status, int found, int elapsedMs, String error) {
+        if (runId == null) return;
+        try {
+            jdbcTemplate.update(
+                    "INSERT INTO db_amazon.t_dq_scan_rule_log(run_id,rule_code,status,found_count,elapsed_ms,error_message,created_at) VALUES(?,?,?,?,?,?,NOW())",
+                    runId, ruleCode, status, found, elapsedMs, error);
+        } catch (Exception e) {
+            log.warn("[DHC] 写入规则扫描日志失败 runId={} rule={} err={}", runId, ruleCode, e.toString());
+        }
+    }
+
+    private void finishScanRun(Long runId, String status, long elapsed, int total, int success, int failed,
+                               int found, int opened, int closed, String error) {
+        if (runId == null) return;
+        try {
+            jdbcTemplate.update(
+                    "UPDATE db_amazon.t_dq_scan_run SET status=?,finished_at=NOW(),duration_ms=?,rules_total=?,rules_success=?,rules_failed=?,issues_found=?,issues_opened=?,issues_closed=?,error_message=? WHERE id=?",
+                    status, (int) elapsed, total, success, failed, found, opened, closed, error, runId);
+        } catch (Exception e) {
+            log.warn("[DHC] 更新扫描运行记录失败 runId={} err={}", runId, e.toString());
+        }
     }
 
     @Override
@@ -185,6 +385,12 @@ public class DqServiceImpl implements IDqService {
         if (o == null) return 0;
         if (o instanceof Number) return ((Number) o).longValue();
         try { return Long.parseLong(String.valueOf(o)); } catch (Exception e) { return 0; }
+    }
+
+    private static int toInt(Object o, int def) {
+        if (o == null) return def;
+        if (o instanceof Number) return ((Number) o).intValue();
+        try { return Integer.parseInt(String.valueOf(o)); } catch (Exception e) { return def; }
     }
 
     // ===== P0-7b 链路派生工具 =====

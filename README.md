@@ -13,7 +13,7 @@
 | 基础设施 | MySQL 8 / Redis / Nacos（Docker Compose，容器名 `wm-p0-*`） |
 | 数据 | MySQL 9 库 / 787 表：`db_admin`/`db_erp`/`db_amazon`/`db_amazon_adv`/`db_finance`/`db_quartz`/`db_quote`/`db_ai` 等 |
 
-- 验收账号：`account=1` / `password=1`（`POST /admin/api/v1/auth/login`，实测 200 返回真实用户与 session）
+- 验收账号：登录接口 `POST /admin/api/v1/auth/login`；账号口令按受控凭据管理，不写入文档
 - MyBatis-Plus 固定 **3.5.7**（稳定版，勿回退 3.5.9）
 - 菜单口径：12 一级 / 39 二级 / 160 三级；超级管理员 `aec.admin-scope=all` 可见全部
 
@@ -48,8 +48,9 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 bash scripts/build-release.sh            # 产出 artifacts/release-<commit>.tar.gz + .sha256
 ```
 
-**10 个服务**（systemd `aec-<svc>.service`，jar 在 `/opt/aec/current/app-classes` + `app-libs`）：
-`gateway` `admin` `erp` `amazon` `amazon-adv` `finance` `data` `gen` `quote` `ai`
+**10 个服务产物**（jar 在 `/opt/aec/current/app-classes` + `app-libs`）：`gateway` `admin` `erp` `amazon` `amazon-adv` `finance` `data` `gen` `quote` `ai`。
+
+**生产实际启用 7 个**（systemd `aec-<svc>.service`）：`gateway` `admin` `erp` `amazon` `amazon-adv` `data` `ai`；`finance`/`gen`/`quote` 由 `deploy/aec-p0/svc-enabled.conf` 的 `DISABLED_SVCS` 长期默认关闭（不生成 unit、不启动）。服务清单与验收基线以此为准（自动验收 11 PASS / 0 FAIL）。
 
 **传包 + 服务器接收**（服务器零编译）：
 

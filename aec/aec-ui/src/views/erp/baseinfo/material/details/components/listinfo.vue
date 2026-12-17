@@ -277,7 +277,7 @@
 		<el-descriptions-item label="预估头程运费" :span="2" v-if="type=='product'">
 			<span v-if="estimatedFreight">{{estimatedFreight}} 元/个</span>
 			<span v-else>--</span>
-			<div class="font-extraSmall" style="line-height:1.5;">计费重 = max(实重, 长×宽×高/5000)，取带包装尺寸；单价缺失默认 12 元/kg</div>
+			<div class="font-extraSmall" style="line-height:1.5;">可随「导入产品」批量维护并存储；未维护时按 计费重 = max(实重, 长×宽×高/5000) × 海运单价 实时估算（单价缺失默认 12 元/kg）</div>
 		</el-descriptions-item>
 	  </el-descriptions>
 	  <el-divider  v-if="consPList&&consPList.length>0&&type=='consumable'" />
@@ -533,10 +533,15 @@ import ProductTagPanel from "../../components/ProductTagPanel.vue";
 			v = Number(v);
 			return isNaN(v)||v<=0 ? 12 : v;
 		});
-		// 预估头程运费 = 计费重(max 实重kg, 体积重=长×宽×高cm/5000) ×海运单价，
-		// 尺寸重量取包装尺寸(pkgDim)，与后端权威口径(ProfitV2ServiceImpl.loadLocalInboundCost)一致。
-		// 任一必需值缺失则不臆造，返回 null（模板显示 --）。
+		// 预估头程运费：优先读「导入写入并落库」的存储字段 baseInfo.estimatedFreight（详情页存储值）；
+		// 历史数据未维护该字段（NULL）时，回退为按 计费重(max 实重kg, 体积重=长×宽×高cm/5000) ×海运单价 实时计算，
+		// 与后端权威口径(ProfitV2ServiceImpl.loadLocalInboundCost)一致；任一必需值缺失则不臆造，返回 null（显示 --）。
 		const estimatedFreight = computed(()=>{
+			let stored = baseInfo.value && baseInfo.value.estimatedFreight;
+			if(stored!==null&&stored!==undefined&&stored!==''){
+				let v = Number(stored);
+				if(!isNaN(v)&&v>0) return v.toFixed(2);
+			}
 			let d = pkgDim.value;
 			if(!d) return null;
 			let l=Number(d.length), w=Number(d.width), h=Number(d.height), wt=Number(d.weight);

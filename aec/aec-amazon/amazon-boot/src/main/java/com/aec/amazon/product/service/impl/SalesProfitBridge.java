@@ -24,9 +24,14 @@ import java.math.BigDecimal;
  * 尚未进入 setincome 的全部可分摊费用：采购、头程、广告、优惠券、仓储、清算/预留、其他本地费、VAT。</p>
  *
  * <p><b>缺失纪律：</b>结算表内费用项为 null 表示结算报告无此项（按 0）；采购成本为 ERP 本地
- * 硬成本，FIFO→物料价皆无则 NEEDS_DATA（引擎置最终利润 null，页面显示缺口标签，不补零）；
+ * 硬成本，FIFO 缺失时用<b>本地产品价格(local_price=物料参考价×销量)</b>兜底（P0-05 用户裁决 2026-12-17），
+ * 两者皆无才 NEEDS_DATA（引擎置最终利润 null，页面显示缺口标签，不补零）；
  * 头程优先取真实货件/批次（FIXED），其次为亚马逊官方尺寸重量×配置海运单价算出的计算实值
  * （CALCULATED_REAL，接近真实、非估算），全缺才按 0 标 ESTIMATED。赔偿作为收入加回净收入。</p>
+ *
+ * <p><b>广告费口径（P0-02 用户裁决 2026-12-17）：</b>广告费采用广告报表按 SKU 拆分后的同月真实花费
+ * rptAdvSpendLive（sellerid+marketplaceid+sku+结算月 聚合），不再采用结算跑批时点快照 rptAdvSpendFee
+ * ——后者在跑批后广告继续增长时被系统性低估（实测快照 959.19 / 真实 1595.91）。</p>
  *
  * <p>无状态、可安全单例；单测可直接 {@code new SalesProfitBridge(new SalesProfitEngine())}。</p>
  */
@@ -84,7 +89,10 @@ public class SalesProfitBridge {
                 .inboundCost(inbound)
                 .inboundSource(inboundSource)
                 // ===== 运营层可分摊费用（setincome 未含部分）=====
-                .adSpend(firstNonZeroAbs(v.getShareAdvSpendFee(), v.getRptAdvSpendFee()))
+                // P0-02 用户裁决(2026-12-17)：广告费改用广告报表按SKU拆分后的真实花费 rptAdvSpendLive，
+                // 不再用结算跑批时点的旧快照 rptAdvSpendFee（快照系统性低估跑批后新增花费，实测 959.19 vs 真实 1595.91）。
+                // 优先级：广告后台同月真实花费(按店铺+站点+SKU+月拆分) → 结算分摊 → 结算快照兜底。
+                .adSpend(firstNonZeroAbs(v.getRptAdvSpendLive(), v.getShareAdvSpendFee(), v.getRptAdvSpendFee()))
                 .couponFee(abs(v.getShareCouponRedemptionFee()))
                 .monthlyStorageFee(firstNonZeroAbs(v.getShareStorageFee(), v.getRptStorageFee()))
                 .longTermStorageFee(firstNonZeroAbs(v.getShareLongStorageFee(), v.getRptLongStorageFee()))
