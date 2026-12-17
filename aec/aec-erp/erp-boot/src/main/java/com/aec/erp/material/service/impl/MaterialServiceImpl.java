@@ -38,8 +38,14 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.DataValidation;
+import org.apache.poi.ss.usermodel.DataValidationConstraint;
+import org.apache.poi.ss.usermodel.DataValidationHelper;
 import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.CellRangeAddressList;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.openxmlformats.schemas.spreadsheetml.x2006.main.CTWorksheet;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -2043,6 +2049,11 @@ public Map<String, Object> getRealityPrice(String materialid){
 						cr.getFirstRow(), cr.getLastRow(),
 						cr.getFirstColumn() + 1, cr.getLastColumn() + 1));
 			}
+			// 3.5) 重建四个经营标签下拉验证：POI 的 shiftColumns 不会迁移数据验证区域，
+			//      原模板验证留在旧列（生命周期Y/库存健康Z/经营策略AA/经营目标AB），
+			//      右移一列后表头已变为 Z/AA/AB/AC，若不重建，下拉框会整体左偏一列（显示成相邻标签的选项）。
+			//      这里先删除全部旧验证，再按右移后的正确列位置重建，保证下拉选项与表头一一对应。
+			rebuildTagValidations(sheet);
 			// 4) 首列表头
 			Row header = sheet.getRow(0);
 			if (header == null) header = sheet.createRow(0);
@@ -2071,6 +2082,43 @@ public Map<String, Object> getRealityPrice(String materialid){
 			e.printStackTrace();
 			System.err.println("[导出图片] 最左图片列处理失败，导出原始数据: " + e.getMessage());
 		}
+	}
+
+	/**
+	 * 重建导出表四个经营标签列的下拉验证（图片列右移一列后的正确位置）。
+	 * 右移后列位：Z=生命周期、AA=库存健康、AB=经营策略、AC=经营目标（原模板为 Y/Z/AA/AB）。
+	 * 选项与前端 strategyTagCols.js / ProductTagPanel.vue 的四维定义保持一致；季节 D 维已下线，不设下拉。
+	 */
+	private void rebuildTagValidations(Sheet sheet) {
+		try {
+			// 先删除模板遗留的全部旧验证（含已下线的季节列验证），避免与重建项叠加。
+			// POI 4.1.2 的 XSSFSheet 无 removeDataValidation，走底层 CTWorksheet 清除。
+			if (sheet instanceof XSSFSheet) {
+				CTWorksheet cw = ((XSSFSheet) sheet).getCTWorksheet();
+				if (cw.getDataValidations() != null) {
+					while (cw.getDataValidations().sizeOfDataValidationArray() > 0) {
+						cw.getDataValidations().removeDataValidation(0);
+					}
+				}
+			}
+			DataValidationHelper helper = sheet.getDataValidationHelper();
+			addListValidation(helper, sheet, 25, new String[]{"新品期", "成长期", "成熟期", "衰退期", "待补数据"});   // Z 生命周期
+			addListValidation(helper, sheet, 26, new String[]{"马上断货", "库存不足", "库存合适", "库存冗余", "待补数据"}); // AA 库存健康
+			addListValidation(helper, sheet, 27, new String[]{"新品保护", "新品加速", "新品测试", "衰退复盘", "控量", "防守", "清仓", "平衡", "待补数据"}); // AB 经营策略
+			addListValidation(helper, sheet, 28, new String[]{"增长", "利润", "清库存", "维持", "待补数据"});         // AC 经营目标
+		} catch (Exception e) {
+			System.err.println("[导出图片] 重建标签下拉验证失败: " + e.getMessage());
+		}
+	}
+
+	private void addListValidation(DataValidationHelper helper, Sheet sheet, int col, String[] options) {
+		DataValidationConstraint constraint = helper.createExplicitListConstraint(options);
+		CellRangeAddressList region = new CellRangeAddressList(2, 4999, col, col); // 数据从第3行(索引2)起
+		DataValidation dv = helper.createValidation(constraint, region);
+		dv.setShowErrorBox(true);
+		dv.setErrorStyle(DataValidation.ErrorStyle.STOP);
+		dv.createErrorBox("无效输入", "请选择下拉列表中的有效值");
+		sheet.addValidationData(dv);
 	}
 
 	@Override
