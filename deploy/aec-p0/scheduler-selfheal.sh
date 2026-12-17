@@ -9,6 +9,8 @@
 # 本脚本作为部署层兜底：无论服务是否已自注册，都主动触发一次 refresh 并校验结果。
 #
 # 幂等：refresh 接口内部“只补缺失 + 清理陈旧”，重复调用安全。
+# 校验口径：生产 Quartz 为 RAMJobStore，任务不落库，必须通过 listScheduler 接口
+#           读取应用内存中的任务快照；查 db_quartz.qrtz_triggers 恒为 0 是误判。
 # 失败不阻断部署（已部署的代码本身正确），但输出 FAIL 让验收报告可见、可告警。
 # =============================================================================
 set -u
@@ -43,14 +45,26 @@ RCODE=$(curl -s -o /tmp/quartz-refresh-resp.json -w '%{http_code}' --max-time 60
 log "refresh HTTP=$RCODE resp=$(head -c 200 /tmp/quartz-refresh-resp.json 2>/dev/null)"
 rm -f /tmp/quartz-refresh-resp.json
 
-# 3) 校验调度器：任务数>0 且 3 条关键编排任务在列
+# 3) 校验调度器：通过 listScheduler 接口读取“内存调度器”的实时任务快照。
+#    【2026-12-17 重要修正】生产 Quartz 使用 RAMJobStore（见 admin 启动日志
+#    “Using job-store 'org.quartz.simpl.RAMJobStore'”），任务只存在于 admin 进程内存，
+#    不落 db_quartz 表——qrtz_triggers 恒为 0 属正常，绝不能据此判失败。
+#    必须以应用接口 listScheduler 看到的内存任务为准。
+SCHED_JSON=$(curl -s --max-time 30 "$HOST/admin/api/v1/task/listScheduler" -H "jsessionid: $SESSION" 2>/dev/null)
 read -r TRIG ORDER_OK REPL_OK FCST_OK <<< "$(
-  docker exec wm-p0-mysql mysql -uroot -p123456 db_quartz -N -e \
-    "SELECT COUNT(*), \
-       SUM(TRIGGER_NAME='AEC-SYNC-ORDER'), \
-       SUM(TRIGGER_NAME='AEC-SYNC-REPLENISH-CALC'), \
-       SUM(TRIGGER_NAME='AEC-SYNC-FORECAST-RECALC') \
-     FROM qrtz_triggers" 2>/dev/null | tr '\t' ' '
+  echo "$SCHED_JSON" | python3.11 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+    items = d.get("data") or []
+    names = [str(i.get("jobDetailName") or "") for i in items]
+    print(len(items),
+          1 if "AEC-SYNC-ORDER" in names else 0,
+          1 if "AEC-SYNC-REPLENISH-CALC" in names else 0,
+          1 if "AEC-SYNC-FORECAST-RECALC" in names else 0)
+except Exception:
+    print(0, 0, 0, 0)
+' 2>/dev/null
 )"
 TRIG="${TRIG:-0}"; ORDER_OK="${ORDER_OK:-0}"; REPL_OK="${REPL_OK:-0}"; FCST_OK="${FCST_OK:-0}"
 
@@ -58,7 +72,7 @@ if [ "${TRIG:-0}" -gt 0 ] 2>/dev/null \
    && [ "${ORDER_OK:-0}" -ge 1 ] 2>/dev/null \
    && [ "${REPL_OK:-0}" -ge 1 ] 2>/dev/null \
    && [ "${FCST_OK:-0}" -ge 1 ] 2>/dev/null; then
-  result "quartz_selfheal" PASS "调度器任务=$TRIG, 订单/补货/预测重算三条编排任务均在列"
+  result "quartz_selfheal" PASS "内存调度器任务=$TRIG(RAMJobStore), 订单/补货/预测重算三条编排任务均在列"
 else
-  result "quartz_selfheal" FAIL "调度器任务=$TRIG, 订单=$ORDER_OK 补货=$REPL_OK 预测=$FCST_OK (refresh HTTP=$RCODE)"
+  result "quartz_selfheal" FAIL "内存调度器任务=$TRIG, 订单=$ORDER_OK 补货=$REPL_OK 预测=$FCST_OK (refresh HTTP=$RCODE)"
 fi
