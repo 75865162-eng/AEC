@@ -275,11 +275,10 @@ const TipHead = {
 				'popper-class': 'field-tip-popper',
 				'show-after': 80
 			}, {
-				default: () => h('i', {
-					class: 'el-icon-question th-tip-icon',
-					title: '',
+				default: () => h('span', {
+					class: 'th-tip-icon',
 					onClick: (e) => { if (e && e.stopPropagation) e.stopPropagation(); }
-				})
+				}, '?')
 			})
 		]);
 	}
@@ -577,10 +576,15 @@ export default {
 .conf-q { color: #909399; font-size: 12px; }
 .conf-cell:hover .conf-q { color: #409eff; }
 /* 表头问号说明 */
-.th-tip-wrap { display: inline-flex; align-items: center; gap: 3px; }
+.th-tip-wrap { display: inline-flex; align-items: center; gap: 4px; }
 .th-tip-label { vertical-align: middle; }
-.th-tip-icon { color: #909399; font-size: 13px; cursor: help; font-style: normal; }
-.th-tip-icon:hover { color: #409eff; }
+.th-tip-icon {
+	display: inline-flex; align-items: center; justify-content: center;
+	width: 14px; height: 14px; border-radius: 50%;
+	background: #e4e7ed; color: #fff; font-size: 11px; line-height: 14px;
+	font-style: normal; cursor: help; vertical-align: middle; flex: 0 0 14px;
+}
+.th-tip-icon:hover { background: #409eff; }
 .diag-wrap { min-height: 120px; }
 .diag-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .diag-reason { margin-bottom: 12px; }
