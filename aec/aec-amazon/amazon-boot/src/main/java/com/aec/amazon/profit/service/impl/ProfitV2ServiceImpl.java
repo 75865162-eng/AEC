@@ -315,7 +315,7 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
      *
      * <p>计费重 = max(实重 kg, 体积重 kg)，体积重 = 长×宽×高(cm) / 5000（电商货代通用弃重口径，
      * 与 InputDimensions.DIM_BASE=5000 一致）。海运运费单价取 t_erp_material.sea_freight（元/kg，默认 12）。
-     * 尺寸重量取物料 itemdimensions → db_erp.t_dimensions。任一必需值缺失（无尺寸/无重量/无单价）则不放入映射，
+     * 尺寸重量取物料 pkgdimensions（包装尺寸，货代按外箱计费口径）→ db_erp.t_dimensions。任一必需值缺失（无尺寸/无重量/无单价）则不放入映射，
      * 交由利润引擎判 NEEDS_DATA，工作台按"本地数据缺失"提示，绝不臆造按 0 计。</p>
      */
     private Map<String, BigDecimal> loadLocalInboundCost() {
@@ -323,7 +323,9 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
         // 计费重 = GREATEST(实重, 体积重)；体积重 = L*W*H/5000；运费 = 计费重 * sea_freight
         // 三条 key 链路与 loadLocalProductCost 一致：seller-sku→asin、ASIN型sku、FNSKU→asin。
         String chargeExpr = "GREATEST(d.weight, ROUND(d.length * d.width * d.height / 5000, 4)) * m.sea_freight";
-        String dimJoin = " JOIN db_erp.t_dimensions d ON d.id = m.itemdimensions ";
+        // 用包装尺寸 pkgdimensions（带包装体积，符合货代按外箱计费口径）；
+        // 同步链路 copyDimsForProduct 亦写入 pkgdimensions，生产该字段有真实数据，itemdimensions 多为 NULL。
+        String dimJoin = " JOIN db_erp.t_dimensions d ON d.id = m.pkgdimensions ";
         String dimWhere = " AND d.weight IS NOT NULL AND d.weight > 0 "
                 + "AND d.length IS NOT NULL AND d.length > 0 "
                 + "AND d.width IS NOT NULL AND d.width > 0 "
