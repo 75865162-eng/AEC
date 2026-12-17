@@ -23,6 +23,10 @@
 6. Listings 发现链路与图片补充链路独立，图片需检查 refreshItemBySKU，不得混为一谈。
 7. 不允许只凭 API 返回 200 就判定同步成功。必须确认真实数据完整入库、前端可查、聚合自动更新。
 8. **【用户强规则 · 2026-12-17 明确裁决，永久遵守】`amzn.gr.` 开头的 SKU 一律视为无效广告虚拟 SKU：直接删除/过滤，不得拉回、不得展示、不得参与任何聚合或对账。** 用户原话："amzn.gr 的 sku 删除，讲了 n 次了。不要拉回 amzn.gr 的数据来烦我。" 销售利润宽表、广告对账、父 SKU 聚合等所有链路都必须过滤 `sku LIKE 'amzn.gr.%'`。这是用户重复强调多次的硬性规则，任何情况下不得把 amzn.gr 数据混入用户可见结果。
+9. **【广告花费取数方法论 · 2026-12-18 用户指导，永久遵守】若从 ADS API 取 SKU 级花费用于利润，必须遵循：**
+   - **数据源头**：用 `spAdvertisedProduct` / `sdAdvertisedProduct` 每日报表拿到每条推广 SKU 的 spend/cost。生产落表：`db_amazon_adv.t_amz_adv_rpt2_sp_productads`（SP，主键 adId+bydate，cost 每日覆盖式写入）、`t_amz_adv_rpt2_sd_productads`（SD）；SKU 通过 `adId` JOIN `t_amz_adv_productads.sku/asin` 获得。`t_amz_advert_report_summary_month` 是这些明细的月汇总（口径一致，实测 SKU 7C-9OM5-J5DD 2026-12 明细聚合 1595.91 == 月汇总 1595.91）。
+   - **归属规则由用户拍板**：是直接用该 SKU 的 spend/cost 作为该 SKU 广告成本，还是做店铺汇总分摊——这是业务规则，不擅自决定。当前销售利润采用"按 SKU 直接取"（`rptAdvSpendLive`），分摊值 `shareAdvSpendFee` 作兜底。
+   - **延迟与回溯重写必须处理**：广告数据会回改，报表值不是永久静态（主键 adId+bydate 覆盖式更新，最新 opttime 为准；明细报表最新日期相对当天有 1 天延迟）。禁止把广告花费一次性固化为静态快照后永不重算；必须设计**重跑机制**（按结算月/日重新拉报表覆盖）与**对账机制**（结算快照 vs 报表实时的差异可查可对平），页面须披露口径与差异，不得静默改数。
 
 ## 三、授权与执行边界
 
