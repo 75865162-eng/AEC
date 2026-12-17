@@ -245,11 +245,11 @@ else
   result "business_regression" SKIP "轻量模式仅做 1-8 项；--full 启用 130 页回归"
 fi
 
-# 10) 可观测性（P1-05）：7 个启用服务的 Actuator health 全部 UP
+# 10) 可观测性（P1-05）：7 个启用服务的 Actuator health 全部 UP（注意各服务 context-path）
 ACT_OK=0; ACT_FAIL=""
-for pair in gateway:8099 admin:8100 erp:8101 amazon:8102 amazon-adv:8103 data:8104 ai:8110; do
-  n=${pair%%:*}; p=${pair##*:}
-  if curl -s -m 3 "http://127.0.0.1:${p}/actuator/health" 2>/dev/null | grep -q '"UP"'; then
+for pair in gateway:8099: admin:8100:/admin erp:8101:/erp amazon:8102:/amazon amazon-adv:8103:/amazonadv data:8104:/mdata ai:8110:; do
+  n=${pair%%:*}; rest=${pair#*:}; p=${rest%%:*}; ctx=${rest#*:}
+  if curl -s -m 3 "http://127.0.0.1:${p}${ctx}/actuator/health" 2>/dev/null | grep -q '"UP"'; then
     ACT_OK=$((ACT_OK+1))
   else
     ACT_FAIL="$ACT_FAIL $n"
