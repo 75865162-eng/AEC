@@ -664,7 +664,7 @@ public class ProfitFactService {
                     + "AND f.stat_date BETWEEN ? AND ? AND f.order_stat_date IS NOT NULL", BigDecimal.class, b, e);
             BigDecimal diff = prp.subtract(rpByOrderDate).abs();
             BigDecimal base = rp.abs().max(new BigDecimal("1"));
-            BigDecimal coverage = rpMatched.divide(base, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
+            BigDecimal coverage = rpMatched.abs().divide(base, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
             String st = diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL";
             return chk("07", "退款双口径(退款日 vs 原下单日)", st, rp, prp,
                     "退款日口径=" + rp + "；原下单日口径(可回挂部分)=" + prp + "；回挂差=" + diff
