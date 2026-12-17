@@ -56,10 +56,20 @@
 					<el-table-column label="场景" width="110">
 						<template #default="{ row }"><el-tag size="small" :type="scenarioTag(row.scenario)">{{ scenarioName(row.scenario) }}</el-tag></template>
 					</el-table-column>
-					<el-table-column label="30天总需求" width="110" align="right"><template #default="{ row }">{{ num(row.forecast30) }}</template></el-table-column>
-					<el-table-column label="自然" width="90" align="right"><template #default="{ row }">{{ num(row.naturalForecast30) }}</template></el-table-column>
-					<el-table-column label="广告增量" width="90" align="right"><template #default="{ row }">{{ num(row.adIncremental30) }}</template></el-table-column>
-					<el-table-column label="置信度" width="110">
+					<el-table-column width="110" align="right">
+						<template #header><tip-head label="30天总需求" :tip="tips.forecast30" /></template>
+						<template #default="{ row }">{{ num(row.forecast30) }}</template>
+					</el-table-column>
+					<el-table-column width="90" align="right">
+						<template #header><tip-head label="自然" :tip="tips.natural30" /></template>
+						<template #default="{ row }">{{ num(row.naturalForecast30) }}</template>
+					</el-table-column>
+					<el-table-column width="90" align="right">
+						<template #header><tip-head label="广告增量" :tip="tips.adIncremental30" /></template>
+						<template #default="{ row }">{{ num(row.adIncremental30) }}</template>
+					</el-table-column>
+					<el-table-column width="110">
+						<template #header><tip-head label="置信度" :tip="tips.confidence" /></template>
 						<template #default="{ row }">
 							<span class="conf-cell" @click.stop="openConfidenceDiagnosis(row)">
 								<el-tag size="small" :type="confType(row.confidence)">{{ row.confidence }}</el-tag>
@@ -67,12 +77,30 @@
 							</span>
 						</template>
 					</el-table-column>
-					<el-table-column label="首次断货" width="110"><template #default="{ row }">{{ row.firstStockoutDay == null ? '模拟期内不断' : ('第' + row.firstStockoutDay + '天') }}</template></el-table-column>
-					<el-table-column label="缺口量" width="90" align="right"><template #default="{ row }">{{ num(row.gapQty) }}</template></el-table-column>
-					<el-table-column label="建议补货" width="100" align="right"><template #default="{ row }">{{ row.suggestQty == null ? '--' : row.suggestQty }}</template></el-table-column>
-					<el-table-column label="最晚发货日" width="120"><template #default="{ row }">{{ row.latestShipDate || '--' }}</template></el-table-column>
-					<el-table-column label="旺季阶段" width="120"><template #default="{ row }">{{ phaseName(row.seasonPhase) }}</template></el-table-column>
-					<el-table-column label="预警" width="120"><template #default="{ row }"><el-tag size="small" :type="alertTagType(row.alertType)">{{ alertLabel(row.alertType) }}</el-tag></template></el-table-column>
+					<el-table-column width="110">
+						<template #header><tip-head label="首次断货" :tip="tips.firstStockoutDay" /></template>
+						<template #default="{ row }">{{ row.firstStockoutDay == null ? '模拟期内不断' : ('第' + row.firstStockoutDay + '天') }}</template>
+					</el-table-column>
+					<el-table-column width="90" align="right">
+						<template #header><tip-head label="缺口量" :tip="tips.gapQty" /></template>
+						<template #default="{ row }">{{ num(row.gapQty) }}</template>
+					</el-table-column>
+					<el-table-column width="100" align="right">
+						<template #header><tip-head label="建议补货" :tip="tips.suggestQty" /></template>
+						<template #default="{ row }">{{ row.suggestQty == null ? '--' : row.suggestQty }}</template>
+					</el-table-column>
+					<el-table-column width="120">
+						<template #header><tip-head label="最晚发货日" :tip="tips.latestShipDate" /></template>
+						<template #default="{ row }">{{ row.latestShipDate || '--' }}</template>
+					</el-table-column>
+					<el-table-column width="120">
+						<template #header><tip-head label="旺季阶段" :tip="tips.seasonPhase" /></template>
+						<template #default="{ row }">{{ phaseName(row.seasonPhase) }}</template>
+					</el-table-column>
+					<el-table-column width="120">
+						<template #header><tip-head label="预警" :tip="tips.alertType" /></template>
+						<template #default="{ row }"><el-tag size="small" :type="alertTagType(row.alertType)">{{ alertLabel(row.alertType) }}</el-tag></template>
+					</el-table-column>
 					<el-table-column prop="reason" label="说明" min-width="200" show-overflow-tooltip />
 				</el-table>
 
@@ -147,19 +175,24 @@
 					<el-table-column label="近30天" width="90" align="right" prop="salesMonth" sortable>
 						<template #default="{ row }">{{ row.salesMonth ?? '--' }}</template>
 					</el-table-column>
-					<el-table-column label="30天预测" width="110" align="right" prop="forecast30" sortable>
+					<el-table-column width="110" align="right" prop="forecast30" sortable>
+						<template #header><tip-head label="30天预测" :tip="tips.forecast30" /></template>
 						<template #default="{ row }">{{ num(row.forecast30) }}</template>
 					</el-table-column>
-					<el-table-column label="90天预测" width="110" align="right" prop="forecast90" sortable>
+					<el-table-column width="110" align="right" prop="forecast90" sortable>
+						<template #header><tip-head label="90天预测" :tip="tips.forecast90" /></template>
 						<template #default="{ row }">{{ num(row.forecast90) }}</template>
 					</el-table-column>
-					<el-table-column label="自然需求" width="110" align="right" prop="naturalForecast" sortable>
+					<el-table-column width="110" align="right" prop="naturalForecast" sortable>
+						<template #header><tip-head label="自然需求" :tip="tips.natural30" /></template>
 						<template #default="{ row }">{{ num(row.naturalForecast) }}</template>
 					</el-table-column>
-					<el-table-column label="广告增量" width="110" align="right" prop="adIncremental" sortable>
+					<el-table-column width="110" align="right" prop="adIncremental" sortable>
+						<template #header><tip-head label="广告增量" :tip="tips.adIncremental30" /></template>
 						<template #default="{ row }">{{ num(row.adIncremental) }}</template>
 					</el-table-column>
-					<el-table-column label="置信度" width="130" prop="confidence" sortable>
+					<el-table-column width="130" prop="confidence" sortable>
+						<template #header><tip-head label="置信度" :tip="tips.confidence" /></template>
 						<template #default="{ row }">
 							<span class="conf-cell" @click.stop="openConfidenceDiagnosis(row)">
 								<el-tag :type="confType(row.confidence)" size="small">{{ row.confidence }}</el-tag>
@@ -167,10 +200,12 @@
 							</span>
 						</template>
 					</el-table-column>
-					<el-table-column label="趋势" width="80" prop="trend" sortable>
+					<el-table-column width="80" prop="trend" sortable>
+						<template #header><tip-head label="趋势" :tip="tips.trend" /></template>
 						<template #default="{ row }">{{ trendIcon(row.trend) }}</template>
 					</el-table-column>
-					<el-table-column label="低基数风险" width="100" prop="lowBaseRisk" sortable>
+					<el-table-column width="100" prop="lowBaseRisk" sortable>
+						<template #header><tip-head label="低基数风险" :tip="tips.lowBaseRisk" /></template>
 						<template #default="{ row }">
 							<el-tag v-if="row.lowBaseRisk" type="danger" size="small">禁止放大</el-tag>
 							<span v-else>--</span>
@@ -219,16 +254,58 @@
 </template>
 
 <script>
+import { h, resolveComponent } from 'vue';
 import api from '@/api/amazon/sales/replenish3Api';
 import fcApi from '@/api/amazon/profit/p1ForecastApi';
 import Market from '@/components/header/market.vue';
 import * as echarts from 'echarts';
 
+// 表头字段说明组件：字段名右侧问号，悬停展示该字段的计算公式与业务含义。
+// 用渲染函数实现，避免在每个 el-table-column 里重复写 tooltip 模板。
+const TipHead = {
+	name: 'TipHead',
+	props: { label: { type: String, default: '' }, tip: { type: String, default: '' } },
+	setup(props) {
+		return () => h('span', { class: 'th-tip-wrap' }, [
+			h('span', { class: 'th-tip-label' }, props.label),
+			h(resolveComponent('el-tooltip'), {
+				content: props.tip,
+				placement: 'top',
+				effect: 'light',
+				'popper-class': 'field-tip-popper',
+				'show-after': 80
+			}, {
+				default: () => h('i', {
+					class: 'el-icon-question th-tip-icon',
+					title: '',
+					onClick: (e) => { if (e && e.stopPropagation) e.stopPropagation(); }
+				})
+			})
+		]);
+	}
+};
+
 export default {
 	name: 'Replenish3Center',
-	components: { Market },
+	components: { Market, TipHead },
 	data() {
 		return {
+			// 表头问号说明：字段来源 + 计算公式 + 业务含义（与后端引擎口径一致）
+			tips: {
+				forecast30: '【30天总需求】公式=场景微调后自然需求 + 场景调整后广告增量。基准场景=自然+广告增量；自然按场景系数微调（保守×0.85、基准×1、增长×1.15，上限×1.30）；低基数/低置信度时系数恒为1不放大。含义：未来30天预计总销量，作为补货与逐日模拟的需求基准。来源：场景引擎 v1.1.0。',
+				natural30: '【自然需求】公式=基准需求 × 季节权重系数。基准需求=近7日日均×0.3 + 近15日日均×0.3 + 近30日日均×0.4（多窗口加权降噪）；季节系数=目标月权重 ÷ 基准月权重（基准月模式，放大封顶2.0倍）。不含广告归因。含义：商品自身的自然销量预测，是总需求的基础盘。来源：需求预测引擎 v1.2.0。',
+				adIncremental30: '【广告增量】公式=相对当前广告策略带来的新增销量预测，不是历史广告归因销售额，不与历史总销量重复相加；可为空按0处理，负数按0。场景调整：保守=0、基准=原值、增长=原值×1.15（低基数/低置信度不提升）。含义：广告投放额外拉动的销量，与自然需求相加得总需求。来源：需求预测引擎 v1.2.0 + 场景引擎 v1.1.0。',
+				confidence: '【置信度】三级判定：HIGH=近7/15日窗口齐备 且 去年同窗口3个月销量齐全；MEDIUM=窗口有波动或缺去年同窗口销量；LOW=低基数（月销<30/新品/断货）或无目标月权重。含义：数据可信度，LOW 或低基数时禁止按权重放大、增长场景退化为基准，须人工确认。点击单元格内问号可查看诊断与补录方向。来源：需求预测引擎 v1.2.0。',
+				firstStockoutDay: '【首次断货】公式=逐日库存模拟中预计库存首次转负的天数。日均销量=30天总需求÷30，每天扣减销量、按到货日加入在途（晚于需求日的在途不提前抵扣）。含义：预计第几天开始断货；显示"模拟期内不断"表示整个模拟周期(90~180天)库存始终≥0。来源：模拟引擎 v1.0.0。',
+				gapQty: '【缺口量】公式=max(0, 目标覆盖量 − 模拟期内最低预计库存)。目标覆盖量=日均销量 × 30 × 目标覆盖月数（默认3个月）。含义：为达到目标覆盖所缺的件数，衡量断货缺口大小。来源：模拟引擎 v1.0.0。',
+				suggestQty: '【建议补货】公式=max(0, 目标库存 − FBA可售 − 有效在途)。目标库存=日均销量 ×(30×目标月数 + 安全天数7)。含义：建议补货件数；只生成建议草稿，不自动下采购单。来源：补货建议引擎 v1.0.0。',
+				latestShipDate: '【最晚发货日】公式=预计断货日 − 总补货周期。总周期=生产+国内+头程+清关+FBA入仓（分段相加，各段不重复扣减）。含义：为不断货，最晚必须发货的日期。来源：补货建议引擎 v1.0.0。',
+				seasonPhase: '【旺季阶段】按目标月及前后月的季节权重（10~100）判定：下月转旺=旺季前(提前约60天备货)、当月旺=旺季中、上月旺本月回落=旺季后、否则常态；无权重=NEEDS_DATA。含义：指导备货节奏与广告联动。来源：补货建议引擎 v1.0.0。',
+				alertType: '【预警】双向预警，断货优先于冗余：STOCKOUT=模拟期内库存转负；OVERSTOCK=期末库存远超目标覆盖(>3.5倍)；NEEDS_DATA=数据不足，不臆造补货量；NONE=健康。来源：模拟引擎 v1.0.0。',
+				forecast90: '【90天预测】按冻结口径 D6/3.6（2026-12-12），90天预测沿用30天值，不再×3线性放大；真正的90~180天跨度由补货页逐日模拟(simulationDays)独立驱动。含义：需求预测口径诚实对齐，避免短窗口外推误导补货。来源：需求预测引擎 v1.2.0。',
+				trend: '【趋势】近7日日均销量 与 近30日日均销量比较：上升UP / 下降DOWN / 平稳FLAT。含义：反映近期需求走向，供补货决策参考。来源：需求预测引擎 v1.2.0。',
+				lowBaseRisk: '【低基数风险】触发条件：月销<30 或 新品/无历史 或 因断货导致的低基数。命中则"禁止放大"——季节系数恒为1、增长场景退化为基准，须人工确认真实需求。含义：防止 166×10=1660 式的权重误放大备货。来源：需求预测引擎 v1.2.0。'
+			},
 			activeTab: 'replenish',
 			loading: false,
 			form: { scenario: '', alertType: '', sku: '', simulationDays: 90 },
@@ -499,6 +576,11 @@ export default {
 .conf-cell:hover .el-tag { box-shadow: 0 0 0 2px rgba(64,158,255,.35); }
 .conf-q { color: #909399; font-size: 12px; }
 .conf-cell:hover .conf-q { color: #409eff; }
+/* 表头问号说明 */
+.th-tip-wrap { display: inline-flex; align-items: center; gap: 3px; }
+.th-tip-label { vertical-align: middle; }
+.th-tip-icon { color: #909399; font-size: 13px; cursor: help; font-style: normal; }
+.th-tip-icon:hover { color: #409eff; }
 .diag-wrap { min-height: 120px; }
 .diag-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .diag-reason { margin-bottom: 12px; }
@@ -507,4 +589,16 @@ export default {
 .diag-missing { color: #f56c6c; font-weight: 600; }
 .diag-conclusion { margin: 0; padding-left: 20px; font-size: 13px; line-height: 22px; color: #606266; }
 .diag-conclusion li { margin-bottom: 4px; }
+</style>
+
+<!-- 表头问号 tooltip 弹层挂在 body 下，需全局样式控制宽度与换行 -->
+<style>
+.field-tip-popper.el-popper { max-width: 440px; }
+.field-tip-popper .el-popper__inner {
+	white-space: normal;
+	line-height: 1.7;
+	font-size: 12px;
+	padding: 10px 12px;
+	color: #303133;
+}
 </style>
