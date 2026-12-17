@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
+MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
+REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
 # =============================================================================
 # AEC ERP 生产只读基础设施健康检查（RO = Read-Only）
 # 与 check-all-services.sh（应用级 10 服务状态）互补：本脚本覆盖
@@ -30,8 +33,8 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 # 口令：仅通过环境变量读取，绝不写进命令行。默认值与仓库其他脚本一致（本地 dev 口令）。
-MYSQL_PWD="${MYSQL_PWD:-123456}"; export MYSQL_PWD
-REDISCLI_AUTH="${REDISCLI_AUTH:-123456}"; export REDISCLI_AUTH
+MYSQL_PWD="${MYSQL_PWD:-$MYSQL_ROOT_PASSWORD}"; export MYSQL_PWD
+REDISCLI_AUTH="${REDISCLI_AUTH:-$REDIS_PASSWORD}"; export REDISCLI_AUTH
 
 FAIL=0; WARN=0
 pass(){ printf '  [PASS] %s\n' "$*"; }

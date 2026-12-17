@@ -2,6 +2,9 @@
 # Aec P0 地基一键部署（8GB 单机）。端口与生产条条 ERP 隔离。
 # 用法：bash deploy/aec-p0/deploy.sh [install|start|verify|all]
 set -euo pipefail
+[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
+MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
+REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"          # .../woker
 P0="$ROOT/deploy/aec-p0"
 UI="$ROOT/aec/aec-ui"
@@ -55,7 +58,7 @@ step_start() {
   if [ -n "$AI_JAR" ]; then
     AI_DS_URL="${AI_DATASOURCE_URL:-jdbc:mysql://127.0.0.1:13306/db_ai?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}"
     AI_DS_USER="${AI_DATASOURCE_USER:-root}"
-    AI_DS_PASS="${AI_DATASOURCE_PASSWORD:-123456}"
+    AI_DS_PASS="${AI_DATASOURCE_PASSWORD:-}"
     nohup "$JAVA_HOME/bin/java" -Xmx384m -XX:+UseSerialGC -jar "$AI_JAR" \
       --ai.persistence=jdbc \
       --ai.datasource.url="$AI_DS_URL" \
@@ -83,7 +86,7 @@ step_verify() {
   printf 'AI health         -> '; curl -s http://127.0.0.1:8080/ai/api/v1/health 2>/dev/null; echo ''
   printf 'AI skills         -> '; curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/ai/api/v1/skills
   printf 'AI 真实落库(db_ai) -> '
-  docker exec wm-p0-mysql mysql -uroot -p123456 -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='db_ai'" 2>/dev/null | tr -d '\n'; echo ' 张表'
+  docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='db_ai'" 2>/dev/null | tr -d '\n'; echo ' 张表'
 }
 
 case "$ACTION" in

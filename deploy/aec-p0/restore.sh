@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
+MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
+REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
 # 一键恢复生产栈 + 公网隧道（沙箱休眠后刷新用）
 # 用法: bash deploy/aec-p0/restore.sh
 set -uo pipefail
@@ -11,7 +14,7 @@ export JAVA_HOME
 echo "== 1/3 拉起基础设施 =="
 cd "$P0" && docker compose up -d >/dev/null 2>&1
 for i in $(seq 1 30); do
-  docker exec wm-p0-mysql mysql -uroot -p123456 -e "SELECT 1" >/dev/null 2>&1 && break
+  docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT 1" >/dev/null 2>&1 && break
   sleep 1
 done
 for i in $(seq 1 30); do

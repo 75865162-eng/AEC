@@ -10,11 +10,14 @@
 #   5) 已执行但 checksum 变化 -> 拒绝自动执行（防止不兼容变更），报错退出转人工
 # 注意: 迁移失败不会自动回滚数据库（红线），保留备份与日志交人工处置。
 set -euo pipefail
+[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
+MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
+REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
 
 MYSQL_C="${1:-wm-p0-mysql}"
 DB="${2:-db_admin}"
 DIR="${3:-$(cd "$(dirname "$0")" && pwd)/mysql-init}"
-MYSQL_PWD_ARG="-p123456"
+MYSQL_PWD_ARG="-p${MYSQL_ROOT_PASSWORD}"
 
 echo "[migrate] 目标容器=$MYSQL_C 库=$DB 目录=$DIR"
 

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
+MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
+REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
 # 部署后自动验收：9 项检查（Web/核心API/MySQL/Redis/Nacos/Worker/文件存储/权限隔离/业务回归）。
 # 用法: acceptance.sh [--full]   # 默认轻量；--full 追加 130 页业务回归（耗时较长）
 # 输出: 每项一行 RESULT|项|PASS|FAIL|SKIP|详情；退出码 0=关键项全通过，1=有关键项失败。
@@ -132,8 +135,8 @@ else
 fi
 
 # 3) MySQL（容器内存活 + 关键库表）
-if docker exec wm-p0-mysql mysql -uroot -p123456 -e "SELECT 1" >/dev/null 2>&1; then
-  dbai=$(docker exec wm-p0-mysql mysql -uroot -p123456 -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='db_ai'" 2>/dev/null)
+if docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT 1" >/dev/null 2>&1; then
+  dbai=$(docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='db_ai'" 2>/dev/null)
   result "mysql" PASS "存活，db_ai 表数=$dbai"
 else
   result "mysql" FAIL "容器 wm-p0-mysql 不可用"
@@ -141,7 +144,7 @@ fi
 
 # 4) Redis（容器内 ping）
 # redis 容器设置了密码(123456)，ping 必须带 -a，否则 NOAUTH 导致误判 FAIL。
-RPONG=$(docker exec wm-p0-redis redis-cli -a 123456 ping 2>/dev/null | tr -d '\r' || true)
+RPONG=$(docker exec wm-p0-redis redis-cli -a "$REDIS_PASSWORD" ping 2>/dev/null | tr -d '\r' || true)
 [ "$RPONG" = "PONG" ] && result "redis" PASS "PONG" || result "redis" FAIL "无 PONG（容器名或状态异常）"
 
 # 5) Nacos（ready + 关键服务实例数）

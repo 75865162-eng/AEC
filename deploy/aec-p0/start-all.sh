@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+[ -f /opt/aec/config/db.env ] && . /opt/aec/config/db.env
+MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-123456}"
+REDIS_PASSWORD="${REDIS_PASSWORD:-123456}"
 # 启动全部已编译的后端服务（补齐 restore.sh 缺失的 finance/amazon/adv/data）
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -10,7 +13,7 @@ mkdir -p /tmp/aec-p0-logs
 
 # 基础设施
 cd "$P0" && docker compose up -d >/dev/null 2>&1
-for i in $(seq 1 40); do docker exec wm-p0-mysql mysql -uroot -p123456 -e "SELECT 1" >/dev/null 2>&1 && break; sleep 1; done
+for i in $(seq 1 40); do docker exec wm-p0-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "SELECT 1" >/dev/null 2>&1 && break; sleep 1; done
 for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:8848/nacos/v1/console/health/readiness 2>/dev/null && break; sleep 1; done
 
 # 导入 Nacos 配置（原脚本缺失此步，导致 config.* 占位符与数据源 jdbcUrl 无法解析、服务启动即崩）
