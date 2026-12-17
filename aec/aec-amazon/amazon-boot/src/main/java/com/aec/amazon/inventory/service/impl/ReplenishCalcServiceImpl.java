@@ -252,6 +252,8 @@ public class ReplenishCalcServiceImpl {
         r.setDataCutoff(src.getDataCutoff());
 
         // ---- 原始销量与库存分布（全部落库，可追溯）----
+        // 当日销量保留 NULL 语义（诊断“缺失不补零、不臆造”）；仅当源有值才写入
+        r.setSalesToday(src.getSalesToday());
         int s7 = nz(src.getSalesSeven());
         int s15 = nz(src.getSalesFifteen());
         int s30 = nz(src.getSalesMonth());

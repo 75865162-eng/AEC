@@ -27,6 +27,7 @@
             u.name owner,
             s.name productStatus,
             i.openDate openDate,
+            sys.sales_today salesToday,
             ifnull(sys.sales_seven,0) salesSeven,
             ifnull(sys.sales_fifteen,0) salesFifteen,
             ifnull(sys.sales_month,0) salesMonth,

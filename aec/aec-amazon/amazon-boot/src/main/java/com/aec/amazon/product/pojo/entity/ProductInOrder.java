@@ -65,6 +65,9 @@ public class ProductInOrder implements Serializable {
     @ApiModelProperty(value = "更新时间")
     private LocalDateTime lastupdate;
 
+    @ApiModelProperty(value = "sales_today,当日销量")
+    private Integer salesToday;
+
     @ApiModelProperty(value = "sales_seven,7日销量")
     private Integer salesSeven;
 

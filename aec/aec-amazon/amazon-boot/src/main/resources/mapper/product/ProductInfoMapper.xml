@@ -100,6 +100,7 @@
 					td.length,td.width,td.height,td.weight,td.height_units,td.weight_units,
 					mark.market,mark.region ,v.* from (
 		 SELECT amazonAuthId,marketplaceid,sku,SUM(quantity) sales30,SUM(ordersum) order30,
+						SUM(case when purchase_date &gt;= CURDATE() then quantity ELSE 0 END ) salesToday,
 						SUM(case when (purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 15 DAY),'%Y-%m-%d')
 						and purchase_date &lt; now()) then quantity ELSE 0 END ) sales15,
 						SUM(case when (purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 7 DAY),'%Y-%m-%d')

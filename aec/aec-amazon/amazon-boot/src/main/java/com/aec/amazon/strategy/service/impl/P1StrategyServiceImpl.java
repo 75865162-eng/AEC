@@ -478,12 +478,21 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         for (Map<String, Object> s : baseMapper.selectStockoutSignals()) {
             signalMap.put(tagKey(str(s.get("sku")), str(s.get("marketplaceid"))), s);
         }
-        // 权重索引
-        Map<String, ProductSeasonalityWeights> weightMap = new HashMap<>();
+        // 权重索引（按 ASIN 关联）：权重表的 sku 实为 ASIN（B0...），
+        // 而补货结果 sku 是卖家 SKU（7W-... / FNSKU），用 sku 关联永远落空。
+        // 策略：asin+market 精确优先 → asin 任意一条回灌(同 asin 多站点共享权重) → 父级继承。
+        Map<String, ProductSeasonalityWeights> weightByAsinMarket = new HashMap<>();
+        Map<String, ProductSeasonalityWeights> weightByAsin = new HashMap<>();
         Map<String, ProductSeasonalityWeights> parentMap = new HashMap<>();
         for (ProductSeasonalityWeights w : baseMapper.selectAllWeights()) {
-            weightMap.put(tagKey(str(w.getSku()), str(w.getMarketplaceid())), w);
-            if (Boolean.TRUE.equals(w.getIsParent())) parentMap.put(str(w.getSku()), w);
+            String asin = str(w.getAsin());
+            String wSku = str(w.getSku());
+            String keyAsin = asin.isEmpty() ? wSku : asin;  // 兼容无 asin 的旧行用 sku
+            // 精确站点优先：不覆盖已存在的精确匹配（保留首条有效）
+            weightByAsinMarket.putIfAbsent(tagKey(keyAsin, str(w.getMarketplaceid())), w);
+            // asin 回灌兜底：任取一条有 12 月权重的行
+            weightByAsin.putIfAbsent(keyAsin, w);
+            if (Boolean.TRUE.equals(w.getIsParent())) parentMap.put(keyAsin, w);
         }
 
         int scanned = 0, written = 0, lowBase = 0, needsData = 0, histCompleteCount = 0;
@@ -513,9 +522,12 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             f.setHistDataStatus(hist.status);
             f.setHistComplete(hist.complete);
 
-            // 季节权重（子级优先，父级继承）
-            ProductSeasonalityWeights sw = weightMap.get(tagKey(sku, str(row.get("marketplaceid"))));
-            if (sw == null) sw = parentMap.get(str(row.get("asin")));
+            // 季节权重：asin+站点精确 → asin 回灌(同 asin 其它站点权重) → 父级继承
+            String asin = str(row.get("asin"));
+            String keyAsin = asin.isEmpty() ? sku : asin;
+            ProductSeasonalityWeights sw = weightByAsinMarket.get(tagKey(keyAsin, str(row.get("marketplaceid"))));
+            if (sw == null) sw = weightByAsin.get(keyAsin);
+            if (sw == null) sw = parentMap.get(keyAsin);
             // 基准月权重 = 目标月权重模式一默认相同(中性基准)；这里以当前月权重为基准
             int currentMonth = java.time.LocalDate.now().getMonthValue();
             Integer curW = seasonEngine.weightOf(sw, currentMonth);

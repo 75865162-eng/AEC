@@ -65,13 +65,19 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
         for (Map<String, Object> f : mapper.selectForecastSource()) {
             forecastMap.put(key(str(f.get("sku")), str(f.get("marketplaceid"))), f);
         }
-        // 季节权重索引（子级优先，父级 ASIN 继承）
-        Map<String, Map<String, Object>> weightMap = new HashMap<>();
+        // 季节权重索引（按 ASIN 关联）：权重表 sku 实为 ASIN，补货结果 sku 是卖家 SKU，
+        // 用 sku 关联永远落空。策略：asin+站点精确 → asin 回灌(同 asin 其它站点) → 父级。
+        Map<String, Map<String, Object>> weightByAsinMarket = new HashMap<>();
+        Map<String, Map<String, Object>> weightByAsin = new HashMap<>();
         Map<String, Map<String, Object>> parentWeightMap = new HashMap<>();
         for (Map<String, Object> w : mapper.selectWeights()) {
-            weightMap.put(key(str(w.get("sku")), str(w.get("marketplaceid"))), w);
+            String asin = str(w.get("asin"));
+            String wSku = str(w.get("sku"));
+            String keyAsin = asin.isEmpty() ? wSku : asin;
+            weightByAsinMarket.putIfAbsent(key(keyAsin, str(w.get("marketplaceid"))), w);
+            weightByAsin.putIfAbsent(keyAsin, w);
             if (isTrue(w.get("isParent"))) {
-                parentWeightMap.put(str(w.get("asin")), w);
+                parentWeightMap.put(keyAsin, w);
             }
         }
         // 到货批次索引：sku+market -> [ (到货日, 数量) ]
@@ -100,9 +106,12 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             String confidence = fc == null ? "LOW" : str(fc.get("confidence"));
             boolean lowBase = fc != null && isTrue(fc.get("lowBaseRisk"));
 
-            // 季节权重（子级优先，父级继承）→ 阶段判定 lambda
-            Map<String, Object> w = weightMap.get(key(sku, market));
-            if (w == null) w = parentWeightMap.get(str(r.get("asin")));
+            // 季节权重：asin+站点精确 → asin 回灌 → 父级继承 → 阶段判定 lambda
+            String asin = str(r.get("asin"));
+            String keyAsin = asin.isEmpty() ? sku : asin;
+            Map<String, Object> w = weightByAsinMarket.get(key(keyAsin, market));
+            if (w == null) w = weightByAsin.get(keyAsin);
+            if (w == null) w = parentWeightMap.get(keyAsin);
             final Map<String, Object> fw = w;
             java.util.function.IntFunction<Integer> weightOf = m -> fw == null ? null : toInt(fw.get("w" + m));
             String phase = adviceEngine.seasonPhase(targetMonth, weightOf);

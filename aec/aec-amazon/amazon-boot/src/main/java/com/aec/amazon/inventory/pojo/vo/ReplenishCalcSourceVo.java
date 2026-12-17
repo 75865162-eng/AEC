@@ -38,6 +38,8 @@ public class ReplenishCalcSourceVo {
     @ApiModelProperty("上架日期(新品判定)")
     private Date openDate;
 
+    @ApiModelProperty("当日销量(订单口径)")
+    private Integer salesToday;
     @ApiModelProperty("近7日销量(订单口径)")
     private Integer salesSeven;
     @ApiModelProperty("近15日销量(订单口径)")

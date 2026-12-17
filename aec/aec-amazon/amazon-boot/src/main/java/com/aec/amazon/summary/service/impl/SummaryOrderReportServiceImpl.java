@@ -921,6 +921,7 @@ public class SummaryOrderReportServiceImpl implements ISummaryOrderReportService
 	}
 	
 	public BigDecimal calculate_Units(Map<String, Object> map,Map<String,Map<String, Object>> returnorderMap, ProductInOrder productInOrder) {
+		int sumtoday = map.get("salesToday") == null ? 0 : Integer.parseInt(map.get("salesToday").toString());// 当日销量
 		int sumseven = map.get("sales7") == null ? 0 : Integer.parseInt(map.get("sales7").toString());// 七日销量
 		int sumweek = map.get("salesWeek") == null ? 0 : Integer.parseInt(map.get("salesWeek").toString());// 往前推2天之后的7日销量
 		int summonth = map.get("sales30") == null ? 0 : Integer.parseInt(map.get("sales30").toString());
@@ -980,6 +981,7 @@ public class SummaryOrderReportServiceImpl implements ISummaryOrderReportService
 		changeRate = new BigDecimal(rate);
 		changeRate=changeRate.setScale(2, RoundingMode.FLOOR);
 		productInOrder.setChangeRate(changeRate);
+		productInOrder.setSalesToday(sumtoday);
 		productInOrder.setSalesSeven(sumseven);
 		productInOrder.setSalesWeek(sumweek);
 		productInOrder.setSalesFifteen(sum15);

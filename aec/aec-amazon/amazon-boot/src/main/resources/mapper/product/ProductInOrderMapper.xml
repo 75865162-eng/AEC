@@ -23,7 +23,7 @@
 	<insert id="insertBatch" parameterType="java.util.List">
 		replace into t_product_in_order(
 			pid, avgsales, oldavgsales, daynum, sales_week, price_week, sales_month, order_week,
-			order_month, changeRate, lastupdate, sales_seven, sales_fifteen, `rank`,`sales_return_month`,`order_return_month`)
+			order_month, changeRate, lastupdate, sales_today, sales_seven, sales_fifteen, `rank`,`sales_return_month`,`order_return_month`)
 		values
 		<foreach collection="list" item="adv" index="index" separator=",">
 			(
@@ -38,6 +38,7 @@
 			#{adv.orderMonth,jdbcType=INTEGER},
 			#{adv.changeRate,jdbcType=DECIMAL},
 			#{adv.lastupdate,jdbcType=TIMESTAMP},
+			#{adv.salesToday,jdbcType=INTEGER},
 			#{adv.salesSeven,jdbcType=INTEGER},
 			#{adv.salesFifteen,jdbcType=INTEGER},
             #{adv.rank,jdbcType=INTEGER},
