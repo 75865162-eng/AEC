@@ -8,12 +8,9 @@ spring.quartz.jdbc.initialize-schema=NEVER
 spring.quartz.job-store-type=jdbc
 spring.quartz.properties.org.quartz.jobStore.dataSource=quartzDataSource
 spring.quartz.properties.org.quartz.jobStore.misfireThreshold=60000
-# P1-03：JDBC JobStore（集群模式），与 db_quartz 表前缀/大小写一致
-spring.quartz.properties.org.quartz.jobStore.tablePrefix=qrtz_
-spring.quartz.properties.org.quartz.jobStore.isClustered=true
-spring.quartz.properties.org.quartz.jobStore.clusterCheckinInterval=20000
-spring.quartz.properties.org.quartz.jobStore.acquireTriggersWithinLock=true
-spring.quartz.wait-for-jobs-to-complete-on-shutdown=true
+# P1-03 说明：调度器由自定义 SchedulerFactoryBeanWithShutdownDelay 驱动（RAMJobStore），
+# 生产为单实例，暂不启用 JDBC JobStore（db_quartz 表名为小写 qrtz_*，与 Quartz 默认
+# 大写后缀在 lower_case_table_names=0 下不匹配）。执行记录落库见 t_sys_quartz_task_log。
 
 spring.datasource.quartz.type=com.alibaba.druid.pool.DruidDataSource
 spring.datasource.quartz.jdbc-url=jdbc:mysql://${mysql.host}:${mysql.port}/db_quartz?useUnicode=true&characterEncoding=utf8&autoReconnect=true&failOverReadOnly=false&serverTimezone=Asia/Shanghai

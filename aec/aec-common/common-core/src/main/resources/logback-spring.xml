@@ -48,10 +48,11 @@
             <!--日志文档保留天数-->
             <maxHistory>15</maxHistory>
         </rollingPolicy>
-        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+        <!-- P1-08 修复：原 LevelFilter 只放行 INFO 级别，导致 WARN/ERROR 日志（含
+             Spring Boot 启动失败报告、异常堆栈）在生产被完全丢弃，故障不可观测。
+             改为 ThresholdFilter：INFO 及以上（INFO/WARN/ERROR）全部落盘。 -->
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
             <level>INFO</level>
-            <onMatch>ACCEPT</onMatch>
-            <onMismatch>DENY</onMismatch>
         </filter>
     </appender>
 

@@ -6,7 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.quartz.Scheduler;
-import org.springframework.scheduling.quartz.SchedulerFactoryBean;
+
 
 import java.util.Arrays;
 import java.util.List;
@@ -53,7 +53,7 @@ class SchedulerInsertTaskTest {
 
         Scheduler scheduler = mock(Scheduler.class);
         when(scheduler.checkExists(any(org.quartz.JobKey.class))).thenReturn(false); // 全部视为未注册
-        SchedulerFactoryBean factory = mock(SchedulerFactoryBean.class);
+        SchedulerFactoryBeanWithShutdownDelay factory = mock(SchedulerFactoryBeanWithShutdownDelay.class);
         when(factory.getScheduler()).thenReturn(scheduler);
         svc.schedulerFactory = factory;
 
@@ -76,7 +76,7 @@ class SchedulerInsertTaskTest {
 
         Scheduler scheduler = mock(Scheduler.class);
         when(scheduler.checkExists(any(org.quartz.JobKey.class))).thenReturn(false);
-        SchedulerFactoryBean factory = mock(SchedulerFactoryBean.class);
+        SchedulerFactoryBeanWithShutdownDelay factory = mock(SchedulerFactoryBeanWithShutdownDelay.class);
         when(factory.getScheduler()).thenReturn(scheduler);
         svc.schedulerFactory = factory;
 
