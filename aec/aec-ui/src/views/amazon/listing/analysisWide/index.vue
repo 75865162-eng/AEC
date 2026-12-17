@@ -248,20 +248,20 @@
 						<div class="pdd-trace-full"><span>幂等键</span><b :title="profitDetailRow.profitIdempotencyKey">{{ profitDetailRow.profitIdempotencyKey ? profitDetailRow.profitIdempotencyKey.slice(0,16)+'…' : '--' }}</b></div>
 					</div>
 				</div>
-				<!-- 对账口径（P0-01/P0-02）：利润取结算月快照，与所选区间销售额不同时间基准；广告费快照 vs 广告后台实时值 -->
+				<!-- 对账口径（P0-01/P0-02）：利润取结算月快照；广告费利润采用广告报表按SKU拆分的同月真实花费，结算快照仅作对照 -->
 				<div class="pdd-section">
-					<div class="pdd-section-title">口径与对账 <span class="pdd-hint-inline">（财务快照 vs 实时，仅供核对）</span></div>
+					<div class="pdd-section-title">口径与对账 <span class="pdd-hint-inline">（利润采用广告报表真实花费，结算快照仅对照）</span></div>
 					<div class="pdd-recon">
 						<div class="pdd-recon-note">最终利润基于该 SKU <b>最近结算月</b> 的财务快照；左侧销量/销售额列按 <b>所选日期区间</b> 统计，两者时间基准不同，请勿直接用销售额除以利润。</div>
 						<div><span>结算基准月</span><b>{{ profitDetailRow.settlePeriod || '--' }}</b></div>
-						<div><span>广告费(利润采用·结算快照)</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.rptAdvSpendFee) }}</b></div>
-						<div><span>广告费(广告后台·同月实时)</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.rptAdvSpendLive) }}</b></div>
+						<div><span>广告费(利润采用·广告报表真实花费)</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.rptAdvSpendLive) }}</b></div>
+						<div><span>广告费(结算快照·仅对照)</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.rptAdvSpendFee) }}</b></div>
 						<div v-if="profitDetailRow.rptAdvSpendLive != null && profitDetailRow.rptAdvSpendFee != null"
 							 :class="adSpendDiffClass(profitDetailRow)">
-							<span>差异(实时 − 快照)</span>
+							<span>差异(真实 − 快照)</span>
 							<b>{{ fmtMoney(profitDetailRow, {}, Number(profitDetailRow.rptAdvSpendLive) - Number(profitDetailRow.rptAdvSpendFee)) }}</b>
 						</div>
-						<div v-else class="pdd-recon-note">广告后台同月花费暂无数据，差异无法计算（不补零、不臆造）。</div>
+						<div v-else class="pdd-recon-note">广告报表同月花费暂无数据，差异无法计算；利润回退结算快照（不补零、不臆造）。</div>
 					</div>
 				</div>
 				<div class="pdd-disclaimer">口径：结算净收入已含佣金/FBA配送费/退款/促销/销售税，运营层不重复扣减；采购 FIFO 优先、缺失不补零。计算时间以引擎版本为准。</div>
@@ -434,7 +434,7 @@ const FORMULA = {
 	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
 	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
 	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	finalProfit:'最终利润 = 统一销售利润引擎的「运营贡献利润」(赛狐口径)：结算净收入(已含佣金/FBA/退款/促销/税) − 采购成本(FIFO优先) − 头程 − 广告(分摊优先) − 优惠券 − 仓储服务 − 清算/预留分摊 − 其他本地费 − VAT；所有能分摊到SKU的费用全部扣除，店铺级费用不分摊故不扣。缺采购成本显示缺口，不补零。【重要口径】最终利润取该SKU最近一个结算月的财务快照，与左列「销量/销售额」所选日期区间不是同一时间基准，两者不可直接相除或相减；点击数字可查看结算基准月及广告费快照与广告后台实时值的对账差异。',
+	finalProfit:'最终利润 = 统一销售利润引擎的「运营贡献利润」(赛狐口径)：结算净收入(已含佣金/FBA/退款/促销/税) − 采购成本(FIFO优先，缺失用本地产品价格兜底) − 头程 − 广告(取广告报表按SKU拆分的同月真实花费，不再用结算快照) − 优惠券 − 仓储服务 − 清算/预留分摊 − 其他本地费 − VAT；所有能分摊到SKU的费用全部扣除，店铺级费用不分摊故不扣。【重要口径】最终利润取该SKU最近一个结算月的财务快照，与左列「销量/销售额」所选日期区间不是同一时间基准，两者不可直接相除或相减；点击数字可查看结算基准月及广告费(利润采用真实值 vs 结算快照)的对账差异。',
 	finalMargin:'利润率 = 最终利润 ÷ 净销售收入 × 100%（与最终利润同源同币种）；净收入≤0 或无结算数据显示 --',
 	fbaAvailable:'FBA可用 = FBA可售(afn_fulfillable_quantity) + 预留转运 + 预留处理中',
 	fbaInbound:'FBA在途 = 入库处理中 + 入库已发货 + 入库正在接收',

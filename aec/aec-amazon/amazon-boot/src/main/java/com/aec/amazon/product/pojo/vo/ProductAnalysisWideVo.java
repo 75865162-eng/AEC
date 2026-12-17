@@ -127,7 +127,7 @@ public class ProductAnalysisWideVo {
     BigDecimal rptAdvSpendFee;
     @ApiModelProperty("广告费对账基准月(最终利润所依据的结算月,如 2026-12)")
     String settlePeriod;
-    @ApiModelProperty("广告费实时对账值:同一结算月t_amz_advert_report_summary_month按店铺+站点+SKU汇总的spend;仅供对账展示,不参与利润计算")
+    @ApiModelProperty("广告报表按SKU拆分的同月真实花费:t_amz_advert_report_summary_month按店铺+站点+SKU+结算月汇总的spend;P0-02用户裁决后作为利润采用的广告费(优先于结算快照rptAdvSpendFee)")
     BigDecimal rptAdvSpendLive;
     @ApiModelProperty("分摊优惠券兑换费")
     BigDecimal shareCouponRedemptionFee;

@@ -350,7 +350,7 @@
 		left join t_product_in_review review2 on review2.asin=t.parentAsin and review2.marketplaceid=t.marketplaceid
 		left JOIN t_product_price_locked lo ON lo.pid=t.id AND lo.`disable`=1
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 		<if test="param.sku != null">
 			and (t.sku like #{param.sku,jdbcType=CHAR})
 		</if>
@@ -578,7 +578,7 @@
 		left join t_marketplace m on m.marketplaceId=t.marketplaceid
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 		<if test="param.sku != null">
 			and (t.sku like #{param.sku,jdbcType=CHAR})
 		</if>
@@ -778,7 +778,7 @@
 		left join t_product_in_opt o on o.pid=t.id
 		left join t_inventory_report r on r.sku=t.sku and r.amazonAuthId=t.amazonAuthId and  r.marketplaceid=case when mk.region='EU' then 'EU' else t.marketplaceid end
 		WHERE   t.amazonAuthId=#{param.authid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 		and t.marketplaceid=#{param.marketplaceid,jdbcType=CHAR} 
 		and t.invalid =false
 		and t.isparent=false
@@ -815,7 +815,7 @@
 		left join t_product_in_ses ses on t.id=ses.pid
 		left join t_product_in_profit profit on t.id=profit.pid
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 	    <if test="param.amazonAuthId != null">
 			and  t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
 		</if>
@@ -932,7 +932,7 @@
 	     =================================================================== -->
 	<sql id="analysisWideWhere">
 		where a.shop_id=#{param.shopid,jdbcType=CHAR}
-		and t.sku not like 'amzn.%'  <!-- 排除非自有SKU(amzn.前缀) -->
+		and t.sku not like 'amzn.%'  <!-- 【用户强规则】amzn. 前缀SKU(含 amzn.gr.* 广告虚拟SKU)一律不拉回、不展示；不得放宽 -->
 		<if test="param.amazonAuthId != null and param.amazonAuthId != ''">
 			and t.amazonAuthId= #{param.amazonAuthId,jdbcType=CHAR}
 		</if>
@@ -1215,6 +1215,7 @@
 				                          order by max(s.posted_date) desc) rn
 				from t_amz_settlement_summary_sku_month s
 				where s.sku not like '*'
+				  and s.sku not like 'amzn.%'  <!-- 【用户强规则】amzn.gr.* 广告虚拟SKU不进结算利润来源 -->
 				group by s.amazonAuthId, s.marketplace_name, s.sku, s.posted_date
 			) settle_ranked where rn = 1
 		) settle on settle.sku = t.sku and settle.marketplace_name = m.point_name and settle.amazonAuthId = t.amazonAuthId
