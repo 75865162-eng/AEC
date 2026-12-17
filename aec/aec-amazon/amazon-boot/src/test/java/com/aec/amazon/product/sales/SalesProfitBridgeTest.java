@@ -174,6 +174,19 @@ public class SalesProfitBridgeTest {
         assertEquals(0, bd("561").compareTo(operating), "逐项明细可复算最终利润");
     }
 
+    /** 店铺月租分摊（迁移029）：share_shop_other_fee 归入"其他运营费"，在最终利润(运营贡献层)按同额扣除。
+     *  注意：引擎的"店铺级费用"属第四层(店铺经营利润)，不进页面展示的最终利润；故月租必须放在运营层(otherFee)才能真正扣减最终利润。 */
+    @Test
+    public void shopRentAllocation_deductedInFinalProfit() {
+        ProductAnalysisWideVo v = full();
+        v.setShareShopOtherFee(bd("30"));
+        SalesProfitResult r = bridge.calculate(v);
+        java.util.Map<String, BigDecimal> b = r.getBreakdown();
+        assertEquals(0, bd("33").compareTo(b.get("其他运营费")), "其他运营费=市场费3+店铺月租30");
+        // 最终利润 = 原561 − 30（店铺月租在运营层扣除）= 531
+        assertEquals(0, bd("531").compareTo(r.getOperatingContributionProfit()));
+    }
+
     /** 头程来源标注：真实货件→FIXED；亚马逊尺寸×海运单价计算兜底(迁移027/028)→CALCULATED_REAL(计算实值,非估算)；全缺→ESTIMATED。 */
     @Test
     public void inboundSourceLabeling() {
