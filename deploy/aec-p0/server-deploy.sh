@@ -477,11 +477,24 @@ if [ -f "$NEW/deploy/aec-p0/backfill-listings-once.sh" ]; then
     >> "$LOG_DIR/backfill-$SHA.log" 2>&1 || true
 fi
 
-# 8) 自动验收（9 项）
+# 7.6) 调度器自愈（2026-12-17 根治）：每次部署重启后主动对账重建 Quartz 任务并校验。
+#      自愈脚本输出 RESULT|quartz_selfheal|... ，并入下方验收统计。
+SH_LINES=""
+if [ -f "$NEW/deploy/aec-p0/scheduler-selfheal.sh" ]; then
+  log "[selfheal] 调度器对账重建"
+  SH_LINES=$(bash "$NEW/deploy/aec-p0/scheduler-selfheal.sh" 2>>"$LOG_DIR/scheduler-selfheal-$SHA.log")
+fi
+
+# 8) 自动验收（9 项 + 调度器自愈项）
 log "[accept] 自动验收"
 AC_OK=0
 if [ -f "$NEW/deploy/aec-p0/acceptance.sh" ]; then
   ACCEPT_LINES=$(bash "$NEW/deploy/aec-p0/acceptance.sh" 2>&1)
+  # 合并调度器自愈结果到验收统计
+  if [ -n "$SH_LINES" ]; then
+    ACCEPT_LINES="$ACCEPT_LINES
+$SH_LINES"
+  fi
   echo "$ACCEPT_LINES" | grep '^RESULT|' | while IFS='|' read -r _ item st detail; do
     case "$st" in
       PASS) k=PASS;; FAIL) k=FAIL;; *) k=SKIP;;
