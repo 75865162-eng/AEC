@@ -117,10 +117,10 @@
 | 生产 IP | `43.143.28.153` |
 | 用户 | `ubuntu` |
 | SSH | 用 `sshpass` / paramiko 辅助脚本，密码由环境变量注入，不写入源码/日志/文档 |
-| 生产目录 | `/opt/aec/current`（thin 运行目录）、`/opt/aec/html`（nginx 静态）、`/opt/aec/config/ai.env`（600 aec:aec） |
+| 生产目录 | `/opt/aec/current`（thin 运行目录）、`/opt/aec/html`（nginx 静态）、`/opt/aec/config/ai.env`（600 aec:aec）、`/opt/aec/config/db.env`（600 root:root）、`/opt/aec/config/nacos-server.env`（600）、`/opt/aec/config/nacos-admin-cred.txt`（600 root:root） |
 | HTTP 入口 | nginx 转发 `/amazonadv/api/v1/...` 等；MCP 入口 `POST /ai/api/v1/mcp` |
-| 鉴权 | MCP 调用必须带登录态 `jsessionid`；Playwright 验收用 `button:visible` 避免命中隐藏按钮 |
-| 服务 | systemd 管理 10 个 `aec-*` 服务；部署报告基准 8 pass / 0 fail / 2 skip |
+| 鉴权 | MCP 调用必须带登录态 `jsessionid`；Playwright 验收用 `button:visible` 避免命中隐藏按钮；2026-12-18 起网关对 `X-USERINFO` 做 HMAC-SHA256 签名、下游验签 |
+| 服务 | systemd 管理 10 个 `aec-*` 服务；2026-12-18 加固后验收基准 11 pass / 0 fail |
 
 ### 8.4 Git push 注意
 
@@ -172,22 +172,30 @@ goals = true
 登录密码：<REDACTED-SSH-PASSWORD>
 
 
-### 凭据速查（2026-12-13 汇总，生产实测可用）
+### 凭据速查（2026-12-18 安全加固后，生产实测可用，口令已脱敏）
+
+> 2026-12-18 已轮换：MySQL root / Redis 口令、MySQL 业务账号 `aec_app` 与 AI 账号 `aec_ai` 上线；Nacos 启用鉴权（`NACOS_AUTH_ENABLE=true`）并配置 `security.userinfo.sign-secret`；旧 `123456` 与 Nacos 匿名访问均已失效。生产应用账号 `1/1` 按用户要求保持不变。明文仅存于服务器受控文件与本地明文版记忆，不入仓库。
 
 | 类别 | 账号/用户 | 密码/Token | 说明 |
 |---|---|---|---|
-| 应用登录 | 1 | 1 | 前台登录账号，Playwright 验收实测可用 |
-| MySQL | root | 123456 | 容器 wm-p0-mysql，root 通用；迁移脚本内为 -p123456 |
-| Redis | 无 | 123456 | 容器 wm-p0-redis；容器内端口 6379，宿主机映射 16379 |
-| Nacos | 无 | 无 | NACOS_AUTH_ENABLE=false，dash/API 免认证；namespace=prod |
-| 服务器 SSH | ubuntu | <REDACTED-SSH-PASSWORD> | 43.143.28.153，paramiko/sshpass 注入，不写源码 |
+| 应用登录 | 1 | 1 | 前台登录账号，保持原值；库内 BCrypt(10)，失败 5 次锁定 15 分钟 |
+| MySQL | root | <REDACTED-MYSQL-ROOT-PASSWORD> | 容器 wm-p0-mysql；仅本机/内网可达，DBA/迁移/备份用；存 `/opt/aec/config/db.env` |
+| MySQL | aec_app | <REDACTED-MYSQL-APP-PASSWORD> | 业务账号，9 个业务库全部权限；Nacos 服务配置统一使用；非 root |
+| MySQL | aec_ai | <REDACTED-MYSQL-AI-PASSWORD> | 仅 db_ai 权限；写入 `/opt/aec/config/ai.env` |
+| Redis | （默认） | <REDACTED-REDIS-PASSWORD> | 容器 wm-p0-redis；宿主机 127.0.0.1:16379；策略 `volatile-lru` |
+| Nacos 管理 | nacos | <REDACTED-NACOS-ADMIN-PASSWORD> | 已启用鉴权，匿名访问 403；namespace=prod；数据卷 `/opt/aec/nacos-data` |
+| Nacos 服务 token | — | <REDACTED-NACOS-AUTH-TOKEN> | `/opt/aec/config/nacos-server.env`（含 IDENTITY_KEY/VALUE） |
+| 用户头 HMAC 密钥 | — | <REDACTED-USERINFO-SIGN-SECRET> | Nacos `prod/aec-common` 的 `security.userinfo.sign-secret`；轮换需更新 Nacos 后滚动重启全部服务 |
+| 服务器 SSH | ubuntu | <REDACTED-SSH-PASSWORD> | 43.143.28.153，本轮未改，paramiko/sshpass 注入 |
 
-**MySQL 数据库清单**（同一 root/123456 实例，db_admin/db_ai 为迁移脚本主要目标）：
+**MySQL 数据库清单**（同一实例；业务统一走 `aec_app`）：
 db_admin、db_amazon、db_amazon_adv、db_erp、db_finance、db_quartz、db_quote、db_datamove、db_ai
 
 **常用连接命令**：
-- MySQL：docker exec wm-p0-mysql mysql -uroot -p123456 --default-character-set=utf8mb4 <库名> -e "SQL"
-- Redis：docker exec wm-p0-redis redis-cli -a 123456 --no-auth-warning
-- Nacos 配置（容器内执行，免认证）：curl 'http://127.0.0.1:8848/nacos/v1/cs/configs?dataId=aec-common&group=DEFAULT_GROUP&tenant=prod'
+- 凭据载入：`set -a; . /opt/aec/config/db.env; set +a`
+- MySQL root：`docker exec -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" wm-p0-mysql mysql -uroot --default-character-set=utf8mb4 <库名> -e "SQL"`
+- MySQL 业务：`docker exec -e MYSQL_PWD='<REDACTED-MYSQL-APP-PASSWORD>' wm-p0-mysql mysql -uaec_app -h127.0.0.1 --default-character-set=utf8mb4 <库名> -e "SQL"`
+- Redis：`docker exec -e REDISCLI_AUTH='<REDACTED-REDIS-PASSWORD>' wm-p0-redis redis-cli --no-auth-warning`
+- Nacos 配置：先用 `POST /nacos/v1/auth/login` 换取 accessToken，再带 `accessToken` 调 `/nacos/v1/cs/configs?...&tenant=prod`
 
 > 以上凭据仅用于本项目运维；GitHub PAT 见上方「GitHub」段。明文不写入源码/CI/普通日志。
