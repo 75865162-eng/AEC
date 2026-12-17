@@ -3,6 +3,7 @@ package com.aec.amazon.replenish3.service.impl;
 import com.aec.amazon.replenish3.engine.InventorySimulationEngine;
 import com.aec.amazon.replenish3.engine.ReplenishAdviceEngine;
 import com.aec.amazon.replenish3.engine.ReplenishScenarioEngine;
+import com.aec.amazon.replenish3.engine.SeasonFactorEngine;
 import com.aec.amazon.replenish3.mapper.P3ReplenishMapper;
 import com.aec.amazon.replenish3.pojo.entity.ProductReplenishScenario;
 import com.aec.amazon.replenish3.service.IP3ReplenishService;
@@ -33,6 +34,12 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
     private InventorySimulationEngine simEngine;
     @Resource
     private ReplenishAdviceEngine adviceEngine;
+    @Resource
+    private SeasonFactorEngine seasonFactorEngine;
+
+    /** 清库存标签：命中即强制建议量=0（最高优先级红线，任何系数不可覆盖） */
+    private static final java.util.Set<String> CLEARANCE_TAGS = java.util.Collections.unmodifiableSet(
+            new java.util.HashSet<>(java.util.Arrays.asList("C_CLEAR", "F_CLEARANCE")));
 
     private static final String[] SCENARIOS = {
             ReplenishScenarioEngine.S_CONSERVATIVE,
@@ -57,14 +64,23 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
         int simDays = simulationDays < 30 ? 90 : Math.min(simulationDays, 180);
         BigDecimal targetM = targetMonths == null || targetMonths.compareTo(BigDecimal.ZERO) <= 0
                 ? BigDecimal.valueOf(3) : targetMonths;
-        int targetMonth = java.time.LocalDate.now().getMonthValue();
-
+        // targetMonth 由循环内按「到货日所在月」计算，不再默认当月（季节应对到货窗口，而非当前月）
         // ---- 读真实源 ----
         List<Map<String, Object>> replenish = mapper.selectReplenishSource();
         Map<String, Map<String, Object>> forecastMap = new HashMap<>();
         for (Map<String, Object> f : mapper.selectForecastSource()) {
             forecastMap.put(key(str(f.get("sku")), str(f.get("marketplaceid"))), f);
         }
+        // 经营标签索引：sku+market -> [dimension:tag_code]，用于清库存红线 / 生命周期档位
+        Map<String, Map<String, String>> tagMap = new HashMap<>();
+        for (Map<String, Object> t : mapper.selectTags()) {
+            String k = key(str(t.get("sku")), str(t.get("marketplaceid")));
+            tagMap.computeIfAbsent(k, x -> new HashMap<>())
+                    .put(str(t.get("dimension")) + ":" + str(t.get("tag_code")), str(t.get("tag_code")));
+        }
+        // 店铺配置/规则缓存（生产单店铺，避免 N+1）
+        Map<String, Map<String, Object>> cfgCache = new HashMap<>();
+        Map<String, Map<String, Object>> ruleCache = new HashMap<>();
         // 季节权重索引（按 ASIN 关联）：权重表 sku 实为 ASIN，补货结果 sku 是卖家 SKU，
         // 用 sku 关联永远落空。策略：asin+站点精确 → asin 回灌(同 asin 其它站点) → 父级。
         Map<String, Map<String, Object>> weightByAsinMarket = new HashMap<>();
@@ -106,7 +122,7 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             String confidence = fc == null ? "LOW" : str(fc.get("confidence"));
             boolean lowBase = fc != null && isTrue(fc.get("lowBaseRisk"));
 
-            // 季节权重：asin+站点精确 → asin 回灌 → 父级继承 → 阶段判定 lambda
+            // 季节权重：asin+站点精确 → asin 回灌 → 父级继承 → 阶段判定 + 数量系数
             String asin = str(r.get("asin"));
             String keyAsin = asin.isEmpty() ? sku : asin;
             Map<String, Object> w = weightByAsinMarket.get(key(keyAsin, market));
@@ -114,18 +130,54 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             if (w == null) w = parentWeightMap.get(keyAsin);
             final Map<String, Object> fw = w;
             java.util.function.IntFunction<Integer> weightOf = m -> fw == null ? null : toInt(fw.get("w" + m));
-            String phase = adviceEngine.seasonPhase(targetMonth, weightOf);
-            Integer targetWeight = weightOf.apply(targetMonth);
 
             // 到货批次（晚于需求日不提前抵扣，由引擎按天过滤）
             List<InventorySimulationEngine.Arrival> arrivals = arrivalMap.get(key(sku, market));
             Map<Integer, Integer> arrivalByDay = simEngine.buildArrivals(today, arrivals);
             Integer fba = toInt(r.get("fbaAvailable"));
+            Integer fbaReserved = toInt(r.get("fbaReserved"));
             Integer leadDays = toInt(r.get("leadDays"));
             String leadDetail = str(r.get("leadDetail"));
             java.sql.Date stockoutDate = toDate(r.get("stockoutDate"));
-            // 有效在途（确认在途：shipped + received + working，按到货日已进入模拟，此处仅用于补货量扣减）
-            Integer inbound = nzInt(r.get("fbaInboundShipped")) + nzInt(r.get("fbaInboundReceived")) + nzInt(r.get("fbaInboundWorking"));
+
+            // ---- 季节配置/规则（店铺级缓存）：安全天数、目标覆盖天数、季节强度 ----
+            String shopid = str(r.get("shopid"));
+            Map<String, Object> cfg = cfgCache.computeIfAbsent(shopid, k -> mapper.selectReplenishConfig(k));
+            Map<String, Object> rule = ruleCache.computeIfAbsent(shopid, k -> mapper.selectRule(k));
+            boolean seasonEnabled = isTrue(cfg == null ? null : cfg.get("season_enabled"));
+            double intensity = doubleVal(cfg == null ? null : cfg.get("season_intensity"));
+            int coverDays = intOr(rule, "target_cover_days", 30);
+            int safetyDays = intOr(rule, "safe_days", 10);
+
+            // 到货月 = 目标月（季节应对到货后的覆盖窗口，而非当前月）
+            Date arriveDate = plusDays(today, leadDays == null ? 0 : leadDays);
+            int targetMonth = monthOf(arriveDate);
+            String phase = adviceEngine.seasonPhase(targetMonth, weightOf);
+            Integer targetWeight = weightOf.apply(targetMonth);
+
+            // 季节数量系数：把 W1~W12 权重换算成到货窗口需求系数（季节只在此处乘一次）
+            int[] w12 = parseWeights(fw);
+            double effIntensity = seasonEnabled ? intensity : 0;
+            SeasonFactorEngine.SeasonFactor sf = seasonFactorEngine.seasonFactor(
+                    w12, today, arriveDate, coverDays, effIntensity, lowBase);
+            BigDecimal seasonFactor = sf.effFactor;
+
+            // 有效在途：仅「到货日 ≤ 今天 + 补货周期 + 覆盖天数 + 安全天数」的在途可抵扣（晚到的在途不提前抵扣）
+            int horizonDays = (leadDays == null ? 0 : leadDays) + coverDays + safetyDays;
+            int effectiveInbound = 0;
+            if (arrivalByDay != null) {
+                for (Map.Entry<Integer, Integer> e : arrivalByDay.entrySet()) {
+                    if (e.getKey() <= horizonDays) effectiveInbound += e.getValue();
+                }
+            }
+            // 库存位置（与 P0 主引擎一致）：FBA可售(扣预留) + 有效在途
+            int fbaAvail = Math.max(0, (fba == null ? 0 : fba)
+                    - (fbaReserved == null ? 0 : fbaReserved));
+
+            // 清库存红线：C_CLEAR / F_CLEARANCE → 强制建议量=0（任何系数不可覆盖）
+            Map<String, String> tags = tagMap.get(key(sku, market));
+            boolean clearance = tags != null
+                    && (tags.containsKey("C:C_CLEAR") || tags.containsKey("F:F_CLEARANCE"));
 
             for (String scenario : SCENARIOS) {
                 ProductReplenishScenario s = new ProductReplenishScenario();
@@ -143,16 +195,21 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
                 scenarioCount.merge(scenario, 1, Integer::sum);
 
                 // 2) 逐日模拟（用场景 forecast30 作为日均基准）
-                // P2：叠加历史同期系数（复用生产主引擎写入结果表的 hist_coef，口径一致、不重复计算）
+                // P2 历史叠加 × 季节系数：复用主引擎 hist_coef，季节系数按到货窗口加权乘入（季节唯一入口）
                 BigDecimal daily = s.getForecast30();
                 double histCoef = toDouble(r.get("histCoef"));
-                if (histCoef > 0 && Math.abs(histCoef - 1.0) > 1e-9 && daily != null) {
-                    daily = daily.multiply(BigDecimal.valueOf(histCoef)).setScale(4, java.math.RoundingMode.HALF_UP);
-                    String prev = s.getReason();
-                    s.setReason((prev == null ? "" : prev + " / ") + "历史同期叠加系数×" + histCoef);
+                if (daily != null) {
+                    if (histCoef > 0 && Math.abs(histCoef - 1.0) > 1e-9) {
+                        daily = daily.multiply(BigDecimal.valueOf(histCoef)).setScale(4, java.math.RoundingMode.HALF_UP);
+                        appendReason(s, "历史同期叠加系数×" + histCoef);
+                    }
+                    if (seasonFactor.compareTo(BigDecimal.ONE) != 0) {
+                        daily = daily.multiply(seasonFactor).setScale(4, java.math.RoundingMode.HALF_UP);
+                        appendReason(s, sf.detail);
+                    }
                 }
                 InventorySimulationEngine.SimResult sim = simEngine.simulate(
-                        fba, daily, arrivalByDay, simDays, targetM);
+                        fbaAvail, daily, arrivalByDay, simDays, targetM);
                 s.setFirstStockoutDay(sim.firstStockoutDay);
                 s.setFirstStockoutDate(sim.firstStockoutDay == null ? null
                         : plusDays(today, sim.firstStockoutDay));
@@ -168,8 +225,16 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
                     s.setReason(prev == null || prev.contains("NEEDS_DATA") ? sim.reason : prev + " / " + sim.reason);
                 }
 
-                // 3) 补货量 + 最晚发货日（断货日取模拟结果优先，其次源断货日）
-                adviceEngine.fillAdvice(s, sim.dailySales, fba, inbound, targetM, 7);
+                // 3) 补货量 + 最晚发货日（统一口径：目标库存=日均×(补货周期+覆盖天数+安全天数)）
+                if (clearance) {
+                    // 清库存红线：强制建议量=0，不因季节/场景放大而补货
+                    s.setTargetStock(0);
+                    s.setSuggestQty(0);
+                    s.setAlertType("OVERSTOCK");
+                    appendReason(s, "清库存标签(C_CLEAR/F_CLEARANCE),强制建议量=0");
+                } else {
+                    adviceEngine.fillAdvice(s, sim.dailySales, fbaAvail, effectiveInbound, leadDays, coverDays, safetyDays);
+                }
                 Date effectiveStockout = sim.firstStockoutDay == null ? stockoutDate : s.getFirstStockoutDate();
                 adviceEngine.fillLatestShipDate(s, effectiveStockout, leadDays, leadDetail);
 
@@ -252,6 +317,40 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
     }
 
     // ===== 工具 =====
+    /** 从权重 Map 解析 12 月权重数组（索引 0~11 对应 w1~w12，缺失/null 置 0） */
+    private int[] parseWeights(Map<String, Object> w) {
+        int[] a = new int[12];
+        if (w == null) return a;
+        for (int m = 1; m <= 12; m++) {
+            Integer v = toInt(w.get("w" + m));
+            a[m - 1] = v == null ? 0 : v;
+        }
+        return a;
+    }
+
+    /** 取 Date 的月份 1~12 */
+    private int monthOf(Date d) {
+        Calendar c = Calendar.getInstance(); c.setTime(d); return c.get(Calendar.MONTH) + 1;
+    }
+
+    /** 从 Map 取 double，缺省 0 */
+    private double doubleVal(Object o) {
+        if (o == null) return 0;
+        try { return new BigDecimal(o.toString()).doubleValue(); } catch (Exception e) { return 0; }
+    }
+
+    /** 从 Map 取 int，缺省 defaultVal */
+    private int intOr(Map<String, Object> m, String key, int defaultVal) {
+        Integer v = m == null ? null : toInt(m.get(key));
+        return v == null ? defaultVal : v;
+    }
+
+    /** 追加说明（避免覆盖原有 reason） */
+    private void appendReason(ProductReplenishScenario s, String msg) {
+        String prev = s.getReason();
+        s.setReason(prev == null || prev.isEmpty() ? msg : prev + " / " + msg);
+    }
+
     private String key(String sku, String market) { return sku + "|" + (market == null ? "" : market); }
     private String str(Object o) { return o == null ? "" : o.toString().trim(); }
     private Long parseLong(Object o) { try { return o == null ? null : Long.parseLong(o.toString().trim()); } catch (Exception e) { return null; } }

@@ -116,13 +116,21 @@ public class P3EngineTest {
     @Test
     public void advice_suggest_qty_and_latest_ship_date() {
         ProductReplenishScenario s = row("BASE");
-        adviceEngine.fillAdvice(s, bd("10"), 100, 50, bd("3"), 7);
-        // 目标=10*(90+7)=970；position=150 → suggest=820
-        assertEquals(Integer.valueOf(820), s.getSuggestQty());
+        // v1.1.0 统一口径：目标=日均×(补货周期+覆盖天数+安全天数)=10×(33+30+10)=730；position=150 → suggest=580
+        adviceEngine.fillAdvice(s, bd("10"), 100, 50, 33, 30, 10);
+        assertEquals(Integer.valueOf(580), s.getSuggestQty());
         Date stockout = date(2027, 2, 1);
         adviceEngine.fillLatestShipDate(s, stockout, 33, "采购3+国内2+头程25+FBA3");
         assertEquals(33, s.getTotalLeadDays());
         assertNotNull(s.getLatestShipDate());
+    }
+
+    @Test
+    public void advice_zero_demand_returns_null_qty() {
+        ProductReplenishScenario s = row("BASE");
+        adviceEngine.fillAdvice(s, null, 100, 50, 33, 30, 10);
+        assertNull(s.getSuggestQty());
+        assertNull(s.getTargetStock());
     }
 
     @Test

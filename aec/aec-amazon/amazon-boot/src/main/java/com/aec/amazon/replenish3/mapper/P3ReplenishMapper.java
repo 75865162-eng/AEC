@@ -23,8 +23,17 @@ public interface P3ReplenishMapper extends BaseMapper<ProductReplenishScenario> 
     /** 读 P1 需求预测（自然/广告增量/置信度/低基数） */
     List<Map<String, Object>> selectForecastSource();
 
-    /** 读季节权重（用于旺季阶段判定） */
+    /** 读季节权重（用于旺季阶段判定与季节系数） */
     List<Map<String, Object>> selectWeights();
+
+    /** 读补货季节配置（season_enabled/season_intensity） */
+    Map<String, Object> selectReplenishConfig(@Param("shopid") String shopid);
+
+    /** 读店铺补货规则（safe_days/target_cover_days 等；shopid 不命中回退全局规则） */
+    Map<String, Object> selectRule(@Param("shopid") String shopid);
+
+    /** 读经营标签 A/B/C/F（用于清库存红线与生命周期档位） */
+    List<Map<String, Object>> selectTags();
 
     /** 查询三场景结果 */
     List<ProductReplenishScenario> selectScenarios(@Param("sku") String sku,

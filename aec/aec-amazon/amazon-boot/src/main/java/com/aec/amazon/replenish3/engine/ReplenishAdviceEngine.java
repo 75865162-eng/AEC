@@ -23,7 +23,7 @@ import java.util.Date;
 @Component
 public class ReplenishAdviceEngine {
 
-    public static final String CALC_VERSION = "v1.0.0-p3-advice";
+    public static final String CALC_VERSION = "v1.1.0-p3-advice";
 
     public static final String PH_PRE = "PRE_SEASON";
     public static final String PH_IN = "IN_SEASON";
@@ -39,23 +39,27 @@ public class ReplenishAdviceEngine {
     /**
      * 计算补货建议量与目标库存（就地填充），返回同一实例。
      *
+     * <p>v1.1.0 统一口径（与 P0 主引擎一致）：目标库存 = 日均 ×（补货周期 + 目标覆盖天数 + 安全库存天数）。
+     * 安全库存天数不再硬编码 7，而是由规则 t_replenish_rule.safe_days 传入。</p>
+     *
      * @param s             目标场景行
-     * @param dailySales    日均需求（来自模拟）
+     * @param dailySales    日均需求（已含场景系数 + 历史叠加 + 季节系数，来自模拟）
      * @param fbaAvailable  FBA 可售
-     * @param effectiveInbound 有效在途（按到货时间已过滤的确认在途）
-     * @param targetMonths  目标覆盖月数（默认 3）
-     * @param safetyDays    安全库存天数
+     * @param effectiveInbound 有效在途（按到货时间已过滤的确认在途，未扣 reserved 由调用方保证）
+     * @param leadDays      补货总周期（生产+国内+头程+清关+FBA入仓，分段相加）
+     * @param coverDays     目标覆盖天数（规则 target_cover_days）
+     * @param safetyDays    安全库存天数（规则 safe_days）
      */
     public ProductReplenishScenario fillAdvice(ProductReplenishScenario s, BigDecimal dailySales,
                                                Integer fbaAvailable, Integer effectiveInbound,
-                                               BigDecimal targetMonths, int safetyDays) {
+                                               Integer leadDays, int coverDays, int safetyDays) {
         if (s == null) return null;
         if (dailySales == null || dailySales.compareTo(BigDecimal.ZERO) <= 0) {
             s.setSuggestQty(null); s.setTargetStock(null);
             return s;
         }
-        BigDecimal coverDays = BigDecimal.valueOf(30).multiply(targetMonths);
-        BigDecimal targetQty = dailySales.multiply(coverDays.add(BigDecimal.valueOf(safetyDays)));
+        int horizonDays = (leadDays == null ? 0 : leadDays) + Math.max(0, coverDays) + Math.max(0, safetyDays);
+        BigDecimal targetQty = dailySales.multiply(BigDecimal.valueOf(horizonDays));
         int target = targetQty.setScale(0, RoundingMode.CEILING).intValue();
         int position = (fbaAvailable == null ? 0 : fbaAvailable) + (effectiveInbound == null ? 0 : effectiveInbound);
         s.setTargetStock(target);

@@ -8,6 +8,7 @@
                r.sales_month AS salesMonth,
                r.avg_sales AS avgSales,
                r.fba_available AS fbaAvailable,
+               COALESCE(r.fba_reserved,0) AS fbaReserved,
                COALESCE(r.fba_inbound_working,0) AS fbaInboundWorking,
                COALESCE(r.fba_inbound_shipped,0) AS fbaInboundShipped,
                COALESCE(r.fba_inbound_received,0) AS fbaInboundReceived,
@@ -50,6 +51,38 @@
                w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,
                inherit_from AS inheritFrom, is_parent AS isParent, confidence
         FROM product_seasonality_weights
+    </select>
+
+    <!-- 补货季节配置：季节开关与强度（无店铺配置时回退全局 shopid=0） -->
+    <select id="selectReplenishConfig" resultType="java.util.HashMap">
+        SELECT season_enabled, season_intensity
+        FROM t_replenish_config
+        WHERE shopid = #{shopid,jdbcType=CHAR}
+        UNION ALL
+        SELECT season_enabled, season_intensity
+        FROM t_replenish_config
+        WHERE shopid = 0 AND NOT EXISTS (
+            SELECT 1 FROM t_replenish_config c2 WHERE c2.shopid = #{shopid,jdbcType=CHAR}
+        )
+        LIMIT 1
+    </select>
+
+    <!-- 店铺补货规则：优先精确 shopid，其次全局 shopid=0（安全天数/目标覆盖天数） -->
+    <select id="selectRule" resultType="java.util.HashMap">
+        SELECT safe_days, target_cover_days, warn_days, moq, pack_size,
+               purchase_days, domestic_process_days, first_leg_days,
+               oversea_process_days, fba_receive_days
+        FROM t_replenish_rule
+        WHERE enabled = b'1'
+        ORDER BY (shopid = #{shopid,jdbcType=CHAR}) DESC, shopid = 0 DESC, id ASC
+        LIMIT 1
+    </select>
+
+    <!-- 经营标签：sku+market -> 各维度 tag_code（A生命周期/B库存健康/C策略/F目标） -->
+    <select id="selectTags" resultType="java.util.HashMap">
+        SELECT sku, asin, marketplaceid, dimension, tag_code, tag_name, locked
+        FROM product_strategy_tags
+        WHERE sku IS NOT NULL AND sku &lt;&gt; ''
     </select>
 
     <!-- 查询三场景结果 -->
