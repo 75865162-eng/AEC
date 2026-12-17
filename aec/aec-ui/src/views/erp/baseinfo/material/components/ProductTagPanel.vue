@@ -235,14 +235,14 @@ function saveProfile() {
 function dryRun() {
 	p1StrategyApi.recalculate(true).then(res => {
 		const d = res.data || {};
-		ElMessage.success(`预演完成：扫描 ${d.scanned} 行，需补数据 ${d.needsData}，严重积压 ${d.overstock}（未写库）`);
+		ElMessage.success(`预演完成：扫描 ${d.scanned} 行，可打标 ${d.scanned - (d.skipped || 0)} 行，无数据跳过 ${d.skipped || 0} 行，需补数据 ${d.needsData}，严重积压 ${d.overstock}（未写库）`);
 	}).catch(e => ElMessage.error('预演失败：' + (e.message || '未知错误')));
 }
 function writeRecalc() {
-	ElMessageBox.confirm('正式重算将刷新未锁定的系统标签，人工锁定标签保持不变，是否继续？', '确认', { type: 'warning' })
+	ElMessageBox.confirm('正式重算将刷新有库存/销售数据的产品标签（人工锁定不变）；无库存且无销量的产品完全跳过、保持原标签不动。是否继续？', '确认', { type: 'warning' })
 		.then(() => p1StrategyApi.recalculate(false)).then(res => {
 			const d = (res && res.data) || {};
-			ElMessage.success(`重算写库完成：写入 ${d.written} 行（人工锁定标签未被覆盖）`);
+			ElMessage.success(`重算写库完成：写入 ${d.written} 行，无数据跳过 ${d.skipped || 0} 行（人工锁定标签未被覆盖）`);
 			loadData();
 		}).catch(() => {});
 }

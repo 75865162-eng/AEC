@@ -244,7 +244,7 @@
 		pricelist:[],
 		queryParams:{supplier:""},
 		strategyTagIndex:null,
-		defaultSort:{"prop": 'opttime', "order": 'descending' }
+		defaultSort:{"prop": 'fulfillable', "order": 'descending' }
 		})
 		let {loading,tableData,tagsList,markprops,tagsValue,checkTags,nowTagProRow,markVisable,queryParams,defaultSort,
 		inventoryList,pricelist,activeName,overseainventoryList,strategyTagIndex}=toRefs(state)
