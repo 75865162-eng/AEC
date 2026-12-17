@@ -599,7 +599,8 @@ public class ReplenishCalcServiceImpl {
      * 注意：getAvgSales 返回值本身就是"整数日均销量"（生产调用方直接赋给 avgsales），不可再缩放。
      */
     private double calcAvgSales(DaysalesFormula formula, int summonth, int sumseven, int sumfifteen, Date openDay) {
-        return DaysalesFormulaServiceImpl.getAvgSales(formula, summonth, sumseven, sumfifteen, openDay);
+        // 补货建议用精确日均（2 位小数）：旧整数口径会把慢销品日销<0.9 归 0，导致「月销>0 但无法预测」
+        return DaysalesFormulaServiceImpl.getAvgSalesDouble(formula, summonth, sumseven, sumfifteen, openDay);
     }
 
     /**

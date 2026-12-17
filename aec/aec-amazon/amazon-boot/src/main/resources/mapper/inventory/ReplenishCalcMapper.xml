@@ -17,7 +17,7 @@
     -->
     <select id="selectCalcSources" resultType="com.aec.amazon.inventory.pojo.vo.ReplenishCalcSourceVo">
         SELECT
-            ifnull(opt.msku, i.sku) msku,
+            i.sku msku,
             t.sku sku,
             t.`asin` `asin`,
             a.groupid groupid,
@@ -57,7 +57,7 @@
         LEFT JOIN t_product_in_opt opt ON opt.pid = i.id
         LEFT JOIN t_product_in_order sys ON sys.pid = i.id
         LEFT JOIN t_product_info_status_define s ON s.name = i.status AND s.shopid = a.shop_id
-        LEFT JOIN db_erp.t_erp_material ma ON ma.sku = ifnull(opt.msku, i.sku) AND ma.shopid = a.shop_id
+        LEFT JOIN db_erp.t_erp_material ma ON ma.sku = i.sku AND ma.shopid = a.shop_id
         -- 淡旺季档位取数：ERP商品主档 sku 实为 ASIN，需用 t_product_info.asin 关联(原有 ma 用 seller sku 关联对其取不到档位)
         LEFT JOIN db_erp.t_erp_material maw ON maw.sku = i.asin AND maw.shopid = a.shop_id
         LEFT JOIN db_admin.t_userinfo u ON u.id = ma.owner

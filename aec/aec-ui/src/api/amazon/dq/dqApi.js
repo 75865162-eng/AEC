@@ -8,6 +8,9 @@ function overview() {
 function issues(params) {
 	return request.get('/amazon/api/v1/dq/issues', { params });
 }
+function issuesPage(params) {
+	return request.get('/amazon/api/v1/dq/issues/page', { params });
+}
 function evidence(issueKey) {
 	return request.get('/amazon/api/v1/dq/issues/' + encodeURIComponent(issueKey) + '/evidence');
 }
@@ -47,4 +50,4 @@ function repairLog(issueKey) {
 	return request.get('/amazon/api/v1/dq/repair-log', { params: { issueKey } });
 }
 
-export default { overview, issues, evidence, rules, scan, formulas, syncChain, refreshSyncChain, updateStatus, repairCapability, repairPreview, repair, repairLog };
+export default { overview, issues, issuesPage, evidence, rules, scan, formulas, syncChain, refreshSyncChain, updateStatus, repairCapability, repairPreview, repair, repairLog };
