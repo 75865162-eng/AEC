@@ -53,6 +53,10 @@
 			</el-form-item>
 		</el-col>
 	</el-row>
+
+	<!-- 商品详情工作簿：利润试算/竞品分析/供应商报价/产品改进点与淡旺季/关键词。
+	     排版与详情页一致：紧跟产品名称/英文名之后展示区域1-5 -->
+	<WorkbookDetail :dataForms="dataForms" />
 	
 	<el-row>
 		<el-col :span="12">
@@ -121,9 +125,6 @@
 	<el-form-item label="备注">
 		<el-input v-model="dataForms.remark" maxlength="2000" placeholder="产品备注" show-word-limit type="textarea" />
 	</el-form-item>
-
-	<!-- 商品详情工作簿：利润试算/竞品分析/供应商报价/产品改进点与淡旺季/关键词 -->
-	<WorkbookDetail :dataForms="dataForms" />
 
 	<UploadDialog ref="attachmentUploadRef" @change="handleAttachmentChange" type="material" :file-type="[]"></UploadDialog>
 
