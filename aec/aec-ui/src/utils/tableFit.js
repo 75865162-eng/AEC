@@ -18,19 +18,21 @@ function fitOne(table) {
 	if (!table || !table.isConnected) return;
 	if (isInOverlay(table)) return;
 	const style = table.style;
-	if (!style || !style.height) return; // 只处理显式设定高度的表格（列表页）
 	const rect = table.getBoundingClientRect();
 	if (rect.width <= 0 || rect.height <= 0) return; // 隐藏页签内的表格
 	const vh = window.innerHeight || document.documentElement.clientHeight;
+
+	// 计算表格下方仍真实占位的元素（分页、批量操作条、底部按钮等）底部位置
+	const root = table.closest('.main-sty, .app-container, .el-main') || document.body;
+	// 未显式设定高度的表格只在「页面主列表唯一表格」时铺满（避免多表格详情页被逐个撑开）
+	const explicit = !!(style && style.height);
+	if (!explicit && root.querySelectorAll('.el-table').length > 1) return;
 
 	// 记录原始高度（首次 fit 前）
 	if (table.dataset.fitOrig == null) {
 		table.dataset.fitOrig = String(Math.round(rect.height));
 	}
 	const orig = Number(table.dataset.fitOrig) || Math.round(rect.height);
-
-	// 计算表格下方仍真实占位的元素（分页、批量操作条、底部按钮等）底部位置
-	const root = table.closest('.main-sty, .app-container, .el-main') || document.body;
 	let bottom = rect.bottom;
 	const all = root.querySelectorAll('*');
 	for (let i = 0; i < all.length; i++) {
@@ -74,10 +76,12 @@ export function installTableAutoFit(router) {
 		router.afterEach(() => onRoute());
 	}
 	window.addEventListener('resize', () => schedule(160));
-	// 数据异步加载/页签切换等 DOM 变化后补齐（只监听结构变化，避免自身改高度触发循环）
+	// 页签切换（仅 style/class 变化，不改 DOM 结构）后也重新计算
+	document.addEventListener('click', () => schedule(220), true);
+	// 数据异步加载/页签切换等 DOM 变化后补齐（防抖；高度不变时 fitOne 不会再次写入）
 	if (typeof MutationObserver !== 'undefined') {
 		observer = new MutationObserver(() => schedule(260));
-		observer.observe(document.body, { childList: true, subtree: true });
+		observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
 	}
 	onRoute();
 }
