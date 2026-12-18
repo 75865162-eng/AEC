@@ -214,40 +214,79 @@
     </el-dialog>
 
     <!-- 执行日志 -->
-    <el-dialog v-model="state.logVisible" title="自动加词执行日志" width="1100px">
-      <el-row style="margin-bottom:10px">
+    <el-dialog v-model="state.logVisible" title="自动加词执行日志" width="1300px">
+      <el-row style="margin-bottom:10px" justify="space-between" align="middle">
         <el-space>
-          <el-select v-model="state.logAction" placeholder="动作" clearable style="width:160px">
-            <el-option label="已添加" value="ADDED" />
-            <el-option label="重复跳过" value="SKIP_DUP" />
+          <el-select v-model="state.logAction" placeholder="动作" clearable style="width:180px">
+            <el-option label="已添加（成功）" value="ADDED" />
             <el-option label="失败" value="FAILED" />
+            <el-option label="重复跳过" value="SKIP_DUP" />
+            <el-option label="无效跳过" value="SKIP_INVALID" />
+            <el-option label="预演未写入" value="PREVIEW" />
           </el-select>
           <el-button @click="loadLogs">查询</el-button>
+          <span style="font-size:12px;color:#909399">成功的搜索词可点击跳转到对应广告组；失败记录可勾选后再次执行</span>
         </el-space>
+        <el-button type="warning" :loading="state.retrying"
+          :disabled="state.selectedLogIds.length===0"
+          @click="retryFailedLogs(state.selectedLogIds)">
+          再次执行选中（{{ state.selectedLogIds.length }}）
+        </el-button>
       </el-row>
-      <el-table :data="state.logs" size="small" max-height="520" border>
+      <el-table :data="state.logs" size="small" max-height="520" border
+        @selection-change="onLogSelectionChange">
+        <el-table-column type="selection" width="45" :selectable="logSelectable" />
         <el-table-column prop="execTime" label="执行时间" width="160" />
-        <el-table-column prop="ruleId" label="规则" width="80" />
-        <el-table-column prop="queryText" label="搜索词" min-width="180" show-overflow-tooltip />
+        <el-table-column prop="ruleId" label="规则" width="70" />
+        <el-table-column label="搜索词" min-width="190" show-overflow-tooltip>
+          <template #default="s">
+            <el-link v-if="canJumpAdGroup(s.row)" type="primary" :underline="false"
+              title="点击跳转到对应广告组" @click.stop="jumpToAdGroup(s.row)">{{ s.row.queryText }}</el-link>
+            <span v-else>{{ s.row.queryText }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="广告组" min-width="180" show-overflow-tooltip>
+          <template #default="s">{{ s.row.adgroupName || adgroupLabel(s.row.adgroupid) || s.row.adgroupid || '-' }}</template>
+        </el-table-column>
         <el-table-column label="匹配" width="90">
           <template #default="s">{{ s.row.matchTypeLabel || matchTypeLabel(s.row.matchType) }}</template>
         </el-table-column>
-        <el-table-column prop="bid" label="竞价" width="80" />
-        <el-table-column prop="clicks" label="点击" width="70" />
-        <el-table-column prop="conversions" label="转化" width="70" />
-        <el-table-column label="ACOS" width="80">
+        <el-table-column prop="bid" label="竞价" width="70" />
+        <el-table-column prop="clicks" label="点击" width="60" />
+        <el-table-column prop="conversions" label="转化" width="60" />
+        <el-table-column label="ACOS" width="75">
           <template #default="s">{{ s.row.acos == null ? 'N/A' : (s.row.acos*100).toFixed(1)+'%' }}</template>
         </el-table-column>
-        <el-table-column prop="action" label="动作" width="110" />
-        <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip />
+        <el-table-column label="动作" width="120">
+          <template #default="s">
+            <el-tag size="small" :type="actionTagType(s.row.action)">{{ actionLabel(s.row.action) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="reason" label="原因" min-width="170" show-overflow-tooltip />
+        <el-table-column label="操作" width="100" fixed="right">
+          <template #default="s">
+            <el-button v-if="s.row.action==='FAILED'" link type="warning"
+              :loading="state.retryingId===s.row.id"
+              @click="retryFailedLogs([s.row.id])">再次执行</el-button>
+          </template>
+        </el-table-column>
       </el-table>
     </el-dialog>
 
     <!-- 失败告警：右上角红色角标点击打开，集中展示亚马逊写入失败原因 -->
-    <el-dialog v-model="state.failureVisible" title="自动加词失败告警" width="1150px">
-      <el-alert type="error" :closable="false" show-icon style="margin-bottom:10px"
-        :title="'最近写入失败 ' + state.failureCount + ' 条（多为广告组已达亚马逊关键词上限 / Token 失效等）。失败不影响其他候选，修正后可重新扫描重试。'" />
-      <el-table :data="state.failureLogs" size="small" max-height="540" border v-loading="state.failureLoading">
+    <el-dialog v-model="state.failureVisible" title="自动加词失败告警" width="1300px">
+      <el-row style="margin-bottom:10px" justify="space-between" align="middle">
+        <el-alert type="error" :closable="false" show-icon style="flex:1;margin-right:12px"
+          :title="'最近写入失败 ' + state.failureCount + ' 条（多为广告组已达亚马逊关键词上限 / Token 失效等）。修正后可勾选失败词再次执行。'" />
+        <el-button type="warning" :loading="state.retrying"
+          :disabled="state.selectedFailureIds.length===0"
+          @click="retryFailedLogs(state.selectedFailureIds)">
+          再次执行选中（{{ state.selectedFailureIds.length }}）
+        </el-button>
+      </el-row>
+      <el-table :data="state.failureLogs" size="small" max-height="540" border v-loading="state.failureLoading"
+        @selection-change="onFailureSelectionChange">
+        <el-table-column type="selection" width="45" />
         <el-table-column prop="execTime" label="失败时间" width="160" />
         <el-table-column prop="ruleId" label="规则" width="70" />
         <el-table-column label="档案" width="150">
@@ -255,9 +294,15 @@
         </el-table-column>
         <el-table-column prop="queryText" label="搜索词" min-width="160" show-overflow-tooltip />
         <el-table-column label="广告组" min-width="160" show-overflow-tooltip>
-          <template #default="s">{{ adgroupLabel(s.row.adgroupid) }} <span style="color:#909399">#{{ s.row.adgroupid }}</span></template>
+          <template #default="s">{{ s.row.adgroupName || adgroupLabel(s.row.adgroupid) }} <span style="color:#909399">#{{ s.row.adgroupid }}</span></template>
         </el-table-column>
-        <el-table-column prop="reason" label="失败原因" min-width="360" show-overflow-tooltip />
+        <el-table-column prop="reason" label="失败原因" min-width="280" show-overflow-tooltip />
+        <el-table-column label="操作" width="100" fixed="right">
+          <template #default="s">
+            <el-button link type="warning" :loading="state.retryingId===s.row.id"
+              @click="retryFailedLogs([s.row.id])">再次执行</el-button>
+          </template>
+        </el-table-column>
       </el-table>
     </el-dialog>
   </div>
@@ -265,6 +310,7 @@
 
 <script setup>
 import { ref, reactive, onMounted, toRefs } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AdGroup from '@/components/header/ad_group.vue';
 import GlobalTable from "@/components/Table/GlobalTable/index.vue";
@@ -276,6 +322,7 @@ import ConditionGroupEditor from './ConditionGroupEditor.vue';
 import { defaultDSL, isEmptyDSL, RULE_TEMPLATES, SCHEDULE_TYPES, MATCH_TYPES, matchTypeLabel, schedulePoints, buildScheduleCron, describeSchedule, describeCron, scheduleFromCron } from './conditionDict.js';
 
 const globalTable = ref();
+const router = useRouter();
 const state = reactive({
   queryParams: { profileid: '', ruleState: '' },
   ruleStateFilter: '',
@@ -292,10 +339,14 @@ const state = reactive({
   logVisible: false,
   logAction: '',
   logs: [],
+  selectedLogIds: [],
   failureVisible: false,
   failureLoading: false,
   failureCount: 0,
   failureLogs: [],
+  selectedFailureIds: [],
+  retrying: false,
+  retryingId: null,
   candidateVisible: false,
   candidateLoading: false,
   executingCandidates: false,
@@ -571,14 +622,91 @@ function scheduleText(row) {
   return describeCron(row.cron);
 }
 function openLogs(row) {
-  state.logs = []; state.logAction = ''; state.logId = row ? row.id : null; state.logVisible = true; loadLogs();
+  state.logs = []; state.selectedLogIds = []; state.logAction = ''; state.logId = row ? row.id : null; state.logVisible = true; loadLogs();
 }
 function loadLogs() {
   const p = { limit: 200 };
   if (state.logId) p.ruleId = state.logId;
   if (state.logAction) p.action = state.logAction;
   if (state.queryParams.profileid) p.profileid = state.queryParams.profileid;
-  autoKeywordApi.logs(p).then(res => { state.logs = res.data || []; });
+  autoKeywordApi.logs(p).then(res => { state.logs = res.data || []; state.selectedLogIds = []; });
+}
+function actionLabel(action) {
+  const map = {
+    ADDED: '已添加（成功）', FAILED: '失败', SKIP_DUP: '重复/已存在',
+    SKIP_ADDED: '已加过', SKIP_INVALID: '无效跳过', PREVIEW: '预演未写入'
+  };
+  return map[action] || action || '-';
+}
+function actionTagType(action) {
+  if (action === 'ADDED') return 'success';
+  if (action === 'FAILED') return 'danger';
+  if (action === 'PREVIEW') return 'info';
+  return 'warning';
+}
+function logSelectable(row) { return row && row.action === 'FAILED'; }
+function onLogSelectionChange(rows) {
+  state.selectedLogIds = (rows || []).map(r => r.id);
+}
+function onFailureSelectionChange(rows) {
+  state.selectedFailureIds = (rows || []).map(r => r.id);
+}
+function canJumpAdGroup(row) {
+  return !!(row && row.action === 'ADDED' && row.adgroupid && (row.profileid || state.queryParams.profileid));
+}
+/** 从执行日志点击成功的搜索词，跳转到广告管理对应广告组 */
+function jumpToAdGroup(row) {
+  if (!row || !row.adgroupid) return;
+  const profileid = row.profileid || state.queryParams.profileid || '';
+  const groupid = state.groupId || sessionStorage.getItem('ad_group_com_groupid') || '';
+  if (groupid) sessionStorage.setItem('ad_group_com_groupid', groupid);
+  if (profileid) sessionStorage.setItem('ad_group_com_profileid', profileid);
+  router.push({
+    path: '/amazon/manager',
+    query: {
+      profileid: String(profileid),
+      groupid: String(groupid),
+      campaignid: row.campaignid ? String(row.campaignid) : '',
+      adgroupid: String(row.adgroupid),
+      campaignname: row.campaignName || '',
+      adgroupname: row.adgroupName || '',
+      from: 'auto-keyword'
+    }
+  });
+}
+/** 失败日志再次执行：按 10 条分批请求，避免远程写 Amazon 耗时长触发网关超时 */
+function retryFailedLogs(ids) {
+  const clean = (ids || []).map(v => Number(v)).filter(v => v > 0);
+  if (!clean.length) { ElMessage.info('请先勾选失败记录'); return; }
+  ElMessageBox.confirm(
+    '确认再次向亚马逊写入选中的 ' + clean.length + ' 个失败搜索词？广告组关键词已满等限制未解除时仍会失败。',
+    '再次执行确认',
+    { type: 'warning', confirmButtonText: '确认再次执行', cancelButtonText: '取消' }
+  ).then(async () => {
+    state.retrying = true;
+    state.retryingId = clean.length === 1 ? clean[0] : null;
+    let added = 0, failed = 0, skipped = 0;
+    try {
+      for (let i = 0; i < clean.length; i += 10) {
+        const res = await autoKeywordApi.retryFailed(clean.slice(i, i + 10));
+        const d = res.data || {};
+        added += Number(d.added || 0);
+        failed += Number(d.failed || 0);
+        skipped += Number(d.skipped || 0);
+      }
+      ElMessage.success('再次执行完成：成功 ' + added + ' 个，失败 ' + failed + ' 个，跳过 ' + skipped + ' 个');
+    } catch (e) {
+      ElMessage.error('再次执行失败：' + (e.msg || e.message || ''));
+    } finally {
+      state.retrying = false;
+      state.retryingId = null;
+      state.selectedLogIds = [];
+      state.selectedFailureIds = [];
+      if (state.logVisible) loadLogs();
+      loadFailures();
+      handleQuery();
+    }
+  }).catch(() => {});
 }
 function loadFailures() {
   // 失败告警取全档案最近 FAILED 日志（不按当前档案过滤，避免漏看其他广告组失败）
@@ -590,6 +718,7 @@ function loadFailures() {
 function openFailures() {
   state.failureVisible = true;
   state.failureLoading = true;
+  state.selectedFailureIds = [];
   loadFailures().finally(() => { state.failureLoading = false; });
 }
 

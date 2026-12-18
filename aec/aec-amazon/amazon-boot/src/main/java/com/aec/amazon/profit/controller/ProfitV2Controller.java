@@ -60,6 +60,13 @@ public class ProfitV2Controller {
         return Result.success(profitV2Service.recalculate(true, calcVersion));
     }
 
+    @ApiOperation("定时重算统一利润v2（GET，强制写权威版本，供Quartz调度）")
+    @GetMapping("/recalculate-scheduled")
+    public Result<Map<String, Object>> recalculateScheduled() {
+        // 强制写权威版本(v2.0.0-p0-needsdata)，与前端默认查询口径一致，原地 upsert 不产生重复版本行
+        return Result.success(profitV2Service.recalculate(false, com.aec.amazon.profit.engine.UniformProfitEngine.CALC_VERSION));
+    }
+
     @ApiOperation("合计毛利率（D2+D3，按站点+币种加权，剔除NEEDS_DATA，默认权威版本）")
     @GetMapping("/aggregate-margin")
     public Result<List<Map<String, Object>>> aggregateMargin(

@@ -233,14 +233,18 @@ public class SystemSchedulerServiceImpl implements SystemSchedulerService {
             QuartzTaskLogMapper logMapper = SpringUtil.getBean(QuartzTaskLogMapper.class);
             List<QuartzTask> tasks = quartzTaskMapper.selectList(new QueryWrapper<QuartzTask>().eq("isdelete", 0));
             if (tasks == null) return fired;
-            // 按触发时刻升序：先订单请求、再库存/结算等，保持与日常执行相同的先后顺序
-            tasks.sort((a, b) -> {
+            // 按触发时刻升序：先订单请求、再库存/结算等，保持与日常执行相同的先后顺序。
+            // 注意：必须先过滤掉非「每日单次」cron，排序键不能把 null 返回 0 混排（否则破坏比较器传递性，TimSort 会抛 IllegalArgumentException）
+            List<QuartzTask> dailyTasks = new ArrayList<>();
+            for (QuartzTask task : tasks) {
+                if (parseDailySingleCron(task.getCron()) != null) dailyTasks.add(task);
+            }
+            dailyTasks.sort((a, b) -> {
                 int[] ca = parseDailySingleCron(a.getCron());
                 int[] cb = parseDailySingleCron(b.getCron());
-                if (ca == null || cb == null) return 0;
-                return (ca[0] * 60 + ca[1]) - (cb[0] * 60 + cb[1]);
+                return Integer.compare(ca[0] * 60 + ca[1], cb[0] * 60 + cb[1]);
             });
-            for (QuartzTask task : tasks) {
+            for (QuartzTask task : dailyTasks) {
                 int[] hm = parseDailySingleCron(task.getCron());
                 if (hm == null) continue;
                 Calendar fireAt = Calendar.getInstance();

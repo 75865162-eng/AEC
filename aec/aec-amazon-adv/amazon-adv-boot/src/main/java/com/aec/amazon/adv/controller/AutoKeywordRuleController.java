@@ -80,6 +80,22 @@ public class AutoKeywordRuleController {
         return Result.success(service.executeCandidates(ruleId, keys, currentUser()));
     }
 
+    /** 手动再次执行选中的失败日志（失败告警/执行日志里勾选后调用） */
+    @PostMapping("/retryFailed")
+    public Result<Map<String, Object>> retryFailed(@RequestBody Map<String, Object> body) {
+        Object idsObj = body == null ? null : body.get("logIds");
+        List<Long> ids = new java.util.ArrayList<Long>();
+        if (idsObj instanceof List) {
+            for (Object o : (List<?>) idsObj) {
+                if (o == null) continue;
+                try {
+                    ids.add(o instanceof Number ? ((Number) o).longValue() : Long.valueOf(String.valueOf(o)));
+                } catch (Exception ignore) {}
+            }
+        }
+        return Result.success(service.retryFailed(ids, currentUser()));
+    }
+
     /** 定时总入口：Quartz jobPath 指向此接口，无登录态；service 内部用系统身份 */
     @GetMapping("/executeAll")
     public Result<Map<String, Object>> executeAll() {

@@ -109,6 +109,8 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
         // 头程运费兜底映射：seller sku → 本地产品计费重(max(实重,体积重)) × 海运运费单价(元/kg)。
         // 仅在月表 local_shipment_item_fee 为空/0 时使用；无本地尺寸重量或单价 → 不放入映射（保持 null）。
         Map<String, BigDecimal> localInboundCostBySku = loadLocalInboundCost();
+        // 本地主档成本(CNY) → 站点结算币种汇率（与 ProfitFactService 同口径：t_exchangerate.price/100 = 1 外币兑 CNY）
+        Map<String, BigDecimal> fxRateByCurrency = loadFxRates();
 
         SimpleDateFormat ymd = new SimpleDateFormat("yyyy-MM-dd");
 
@@ -148,14 +150,21 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
             // FIFO 空时打通匹配链路——按 seller sku 经 t_product_info.asin 关联本地产品主档 price（真实成本）；
             // 两者皆无保持 null（缺失不补零、不臆造）。
             BigDecimal fifoCost = nonZeroOrNull(s.getLocalFifoCost());
-            BigDecimal localCost = fifoCost != null ? null : localCostBySku.get(s.getSku());
+            // 本地主档/兜底均为 CNY，需按站点币种折算后与结算收入同币种（与事实层 ProfitFactService 一致）；
+            // 汇率缺失保持 null（不臆造汇率），结算表 FIFO 已是站点币种无需折算。
+            BigDecimal fxRate = s.getCurrency() == null ? null : fxRateByCurrency.get(s.getCurrency());
+            BigDecimal localCost = fifoCost != null ? null
+                    : convertCnyToSite(localCostBySku.get(s.getSku()), fxRate);
             r.setPurchaseCost(fifoCost != null ? fifoCost : localCost);
             // 头程物流费用：真实货件头程(local_shipment_item_fee)>0 优先；
             // 否则按本地产品计费重 × 海运运费单价兜底；两者皆无 -> null（引擎判 NEEDS_DATA，工作台报"本地数据缺失"）。
             BigDecimal realInbound = nonZeroOrNull(s.getLocalShipmentItemFee());
-            BigDecimal inboundCost = realInbound != null ? realInbound.abs() : localInboundCostBySku.get(s.getSku());
+            BigDecimal inboundCost = realInbound != null ? realInbound.abs()
+                    : convertCnyToSite(localInboundCostBySku.get(s.getSku()), fxRate);
             r.setInboundCost(inboundCost);
-            r.setCustomFee(nonZeroOrNull(s.getFinSumFee()));        // fin_sum 源表全 0 -> null
+            // 财务费用(自定义费用)：fin_sum_fee 由结算月汇总按自定义费用公式生成，未配置/无自定义费用时明确落 0（已确认无此项），
+            // 不是缺失；按确认值 0 参与毛利计算，避免所有行永远卡在"财务费用缺失"无法产出毛利。
+            r.setCustomFee(absConfirmedZero(s.getFinSumFee()));
 
             r.setRawDataVersion("src=t_amz_settlement_summary_sku_month");
             String inboundSrc = realInbound != null ? "|inbound=real_shipment"
@@ -371,6 +380,40 @@ public class ProfitV2ServiceImpl extends ServiceImpl<ProfitResultV2Mapper, Profi
             log.warn("[profit-v2] 加载头程兜底(FNSKU链路)失败: {}", e.toString());
         }
         return out;
+    }
+
+    /**
+     * 加载汇率映射：currency → 1 单位外币兑 CNY（t_exchangerate.price / 100）。
+     * 与 ProfitFactService 成本折算同口径；查询失败退化为空（本地成本折算不出则保持 null，不以 1:1 乱算）。
+     */
+    private Map<String, BigDecimal> loadFxRates() {
+        Map<String, BigDecimal> out = new HashMap<>();
+        try {
+            String sql = "SELECT name, price FROM db_amazon.t_exchangerate WHERE name IS NOT NULL AND price IS NOT NULL AND price > 0";
+            for (Map<String, Object> row : jdbcTemplate.queryForList(sql)) {
+                Object name = row.get("name");
+                Object price = row.get("price");
+                if (name == null || price == null) continue;
+                BigDecimal p = (price instanceof BigDecimal) ? (BigDecimal) price : new BigDecimal(String.valueOf(price));
+                if (p.signum() > 0) {
+                    out.put(String.valueOf(name), p.divide(new BigDecimal("100"), 8, RoundingMode.HALF_UP));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[profit-v2] 加载汇率映射失败，本地成本兜底本次不做币种折算: {}", e.toString());
+        }
+        return out;
+    }
+
+    /** CNY 金额按站点币种汇率折算；金额或汇率缺失返回 null（不补零、不猜测汇率） */
+    private BigDecimal convertCnyToSite(BigDecimal cny, BigDecimal fxRate) {
+        if (cny == null || fxRate == null || fxRate.signum() <= 0) return null;
+        return cny.divide(fxRate, 6, RoundingMode.HALF_UP);
+    }
+
+    /** 已确认落库的金额取绝对值（null 视为无该费用 = 0，用于结算月汇总明确落 0 的财务费用） */
+    private BigDecimal absConfirmedZero(BigDecimal v) {
+        return v == null ? ZERO : v.abs();
     }
 
     /** 执行头程兜底查询并写入映射；putIfAbsent=仅当 key 未命中时补入，保证链路优先级。 */

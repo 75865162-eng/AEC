@@ -23,8 +23,11 @@ function preview(ruleId) {
 function executeCandidates(ruleId, candidateKeys) {
 	return request.post('/amazonadv/api/v1/autoKeyword/executeCandidates', { ruleId, candidateKeys });
 }
+function retryFailed(logIds) {
+	return request.post('/amazonadv/api/v1/autoKeyword/retryFailed', { logIds });
+}
 function logs(params) {
 	return request.get('/amazonadv/api/v1/autoKeyword/logs', { params });
 }
 
-export default { list, get, save, remove, execute, preview, executeCandidates, logs };
+export default { list, get, save, remove, execute, preview, executeCandidates, retryFailed, logs };
