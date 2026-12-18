@@ -413,15 +413,25 @@ stage_sync() {
   git fetch "$SERVER_REMOTE" "$SG_BRANCH" || fail "fetch 失败"
   local before; before="$(git rev-parse HEAD)"
   if ! git merge --no-edit --no-ff "$SERVER_REMOTE/$SG_BRANCH"; then
-    local unmerged
+    local unmerged f ok_generated=1
     unmerged="$(git diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')"
-    if [ "$unmerged" = "aec/aec-ui/public/version.json" ]; then
-      # 前端版本戳是 vite build 生成的易变文件，双方各自提交必然冲突；取远端版本，后续 build 会重新生成
-      git checkout --theirs -- aec/aec-ui/public/version.json \
-        && git add aec/aec-ui/public/version.json \
-        && git commit --no-edit -m "Merge remote-tracking branch '$SERVER_REMOTE/$SG_BRANCH'（version.json 自动取远端）" \
-        || { git merge --abort 2>/dev/null || true; fail "version.json 冲突自动解决失败"; }
-      log "  [sync] 仅前端版本戳冲突（生成文件），已自动取远端版本并完成合并"
+    # 生成文件（vite 版本戳 / 配置快照脱敏清单）每次构建/交付都会重写，双方各自提交必然冲突；
+    # 仅当冲突文件全部属于生成文件时自动取远端版本并完成合并，其余冲突仍中止。
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      case "$f" in
+        aec/aec-ui/public/version.json|deploy/state/config-snapshots/latest.json) ;;
+        *) ok_generated=0 ;;
+      esac
+    done <<EOF
+$(git diff --name-only --diff-filter=U 2>/dev/null)
+EOF
+    if [ "$ok_generated" -eq 1 ] && [ -n "$unmerged" ]; then
+      git diff --name-only --diff-filter=U -z | xargs -0 -r git checkout --theirs -- \
+        && git diff --name-only --diff-filter=U -z | xargs -0 -r git add -- \
+        && git commit --no-edit -m "Merge remote-tracking branch '$SERVER_REMOTE/$SG_BRANCH'（生成文件自动取远端：$unmerged）" \
+        || { git merge --abort 2>/dev/null || true; fail "生成文件冲突自动解决失败"; }
+      log "  [sync] 仅生成文件冲突（$unmerged），已自动取远端版本并完成合并"
     else
       git merge --abort 2>/dev/null || true
       fail "合并冲突（${unmerged:-未知文件}）：请手动解决后重跑"
