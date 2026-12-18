@@ -104,7 +104,7 @@ public class SettlementHistoryBackfillServiceImpl implements ISettlementHistoryB
                 runJob(jobId, b, e, authFilter);
             } catch (Throwable t) {
                 log.error("[结算历史回补] job=" + jobId + " 异常", t);
-                updateJob(jobId, "FAILED", 0, 0, 0, 0, "异常: " + t.getMessage());
+                updateJob(jobId, "FAILED", 0, 0, 0, 0, "异常: " + describe(t));
             } finally {
                 running.set(false);
             }
@@ -241,31 +241,62 @@ public class SettlementHistoryBackfillServiceImpl implements ISettlementHistoryB
                     "采集完成: 组 " + groupsDone + "/" + groupsTotal + "，页 " + pages + "，staging 行 " + rows);
         } catch (Throwable t) {
             log.error("[结算历史回补] job=" + jobId + " 中断", t);
-            updateJob(jobId, "FAILED", groupsDone, groupsTotal, pages, rows, "异常: " + t.getMessage());
+            updateJob(jobId, "FAILED", groupsDone, groupsTotal, pages, rows, "异常: " + describe(t));
             throw new RuntimeException(t);
         }
     }
 
     private List<FinancialEventGroup> listGroups(FinancesApi api, OffsetDateTime after, OffsetDateTime before, long jobId)
             throws Exception {
-        List<FinancialEventGroup> all = new ArrayList<>();
-        String nextToken = null;
+        // Finances API 限制：FinancialEventGroupStartedBefore 与 After 跨度不能超过 365 天，
+        // 故按 330 天滑动窗口分段枚举，再按 groupId 去重合并。
+        Map<String, FinancialEventGroup> merged = new LinkedHashMap<>();
+        OffsetDateTime cursor = after;
         int guard = 0;
-        do {
-            final String token = nextToken;
-            ListFinancialEventGroupsResponse resp = withRetry(
-                    () -> api.listFinancialEventGroups(100, before, after, token));
-            if (resp == null || resp.getPayload() == null) break;
-            FinancialEventGroupList list = resp.getPayload().getFinancialEventGroupList();
-            if (list != null) all.addAll(list);
-            nextToken = resp.getPayload().getNextToken();
-            updateJob(jobId, "RUNNING", 0, all.size(), 0, 0, "枚举事件组: 已获取 " + all.size() + " 组");
-            if (nextToken != null && !nextToken.isEmpty()) {
-                sleep(API_INTERVAL_MS);
-            }
+        while (cursor.isBefore(before)) {
+            OffsetDateTime winEnd = cursor.plusDays(330);
+            if (winEnd.isAfter(before)) winEnd = before;
+            String nextToken = null;
+            int pageGuard = 0;
+            do {
+                final String token = nextToken;
+                final OffsetDateTime winAfter = cursor;
+                final OffsetDateTime winBefore = winEnd;
+                ListFinancialEventGroupsResponse resp = withRetry(
+                        () -> api.listFinancialEventGroups(100, winBefore, winAfter, token));
+                if (resp == null || resp.getPayload() == null) break;
+                FinancialEventGroupList list = resp.getPayload().getFinancialEventGroupList();
+                if (list != null) {
+                    for (FinancialEventGroup g : list) {
+                        String gid = g.getFinancialEventGroupId();
+                        if (gid != null && !gid.isEmpty()) merged.put(gid, g);
+                    }
+                }
+                nextToken = resp.getPayload().getNextToken();
+                updateJob(jobId, "RUNNING", 0, merged.size(), 0, 0, "枚举事件组: 已获取 " + merged.size() + " 组");
+                if (nextToken != null && !nextToken.isEmpty()) {
+                    sleep(API_INTERVAL_MS);
+                }
+                pageGuard++;
+            } while (nextToken != null && !nextToken.isEmpty() && pageGuard < 200);
+            cursor = winEnd;
             guard++;
-        } while (nextToken != null && !nextToken.isEmpty() && guard < 200);
-        return all;
+            if (guard > 20) break;
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    private static String describe(Throwable t) {
+        Throwable cur = t;
+        while (cur != null) {
+            if (cur instanceof ApiException) {
+                ApiException ae = (ApiException) cur;
+                String body = ae.getResponseBody();
+                return "ApiException[" + ae.getCode() + "] " + (body == null ? "" : body.replaceAll("\\s+", " "));
+            }
+            cur = cur.getCause();
+        }
+        return t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
     }
 
     // ------------------------------------------------------------------
