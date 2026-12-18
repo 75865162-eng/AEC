@@ -40,8 +40,16 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Python 探测：优先 3.11（沙箱/服务器既有版本），新机器无 3.11 时回退 python3
-PYTHON_BIN="${PYTHON_BIN:-$(command -v python3.11 || command -v python3 || true)}"
+# Python 探测：优先已安装 paramiko 的解释器（3.11 优先，其次 python3），新机器无 3.11 也可用
+resolve_python() {
+  if [ -n "${PYTHON_BIN:-}" ]; then echo "$PYTHON_BIN"; return; fi
+  local c
+  for c in python3.11 python3; do
+    if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import paramiko' 2>/dev/null; then echo "$(command -v "$c")"; return; fi
+  done
+  command -v python3.11 || command -v python3 || true
+}
+PYTHON_BIN="${PYTHON_BIN:-$(resolve_python)}"
 CFG="/opt/aec/config"
 PAT_FILE="$CFG/github-pat"
 SSH_ENV_FILE="$CFG/ssh.env"
@@ -52,6 +60,15 @@ APPLY=0
 
 log() { echo "[$(date '+%H:%M:%S')] $*"; }
 fail() { echo "[FATAL] $*" >&2; exit 1; }
+
+# 新机器/新克隆可能未配置 git 身份：仅在本仓库设置兜底身份，保证构建时版本戳提交与合并可用
+ensure_git_identity() {
+  if [ -z "$(git -C "$REPO" config user.email 2>/dev/null || true)" ] || [ -z "$(git -C "$REPO" config user.name 2>/dev/null || true)" ]; then
+    git -C "$REPO" config user.email "${AEC_GIT_EMAIL:-devops@aec.local}"
+    git -C "$REPO" config user.name "${AEC_GIT_NAME:-AEC DevOps}"
+    log "  [git] 未配置提交身份，已为当前仓库设置兜底 identity（可用 AEC_GIT_NAME/AEC_GIT_EMAIL 覆盖）"
+  fi
+}
 
 # ---- 参数解析 ----
 STAGE="all"
@@ -142,6 +159,7 @@ stage_preflight() {
 stage_sync() {
   log "=== sync: fetch + 合并远端 $SG_BRANCH（保留双方） ==="
   cd "$REPO" || fail "无法进入 $REPO"
+  ensure_git_identity
   [ -z "$(git status --porcelain)" ] || fail "工作区不干净，合并前请先 commit 或 stash 本地改动"
   git fetch "$SERVER_REMOTE" "$SG_BRANCH" || fail "fetch 失败"
   local before; before="$(git rev-parse HEAD)"
@@ -164,6 +182,7 @@ detect_java_home() {
 stage_build() {
   log "=== build: 前端 dist + thin 发布包（云电脑编译，服务器零编译） ==="
   cd "$REPO" || fail "cd repo 失败"
+  ensure_git_identity
   export JAVA_HOME="$(detect_java_home)"
   export PATH="$JAVA_HOME/bin:$PATH"
   log "  JAVA_HOME=$JAVA_HOME"
@@ -193,6 +212,7 @@ stage_build() {
 stage_push() {
   log "=== push: commit + push + 校验同步 ==="
   cd "$REPO" || fail "cd repo 失败"
+  ensure_git_identity
   load_pat
   local dirty; dirty="$(git status --porcelain)"
   if [ -n "$dirty" ]; then
