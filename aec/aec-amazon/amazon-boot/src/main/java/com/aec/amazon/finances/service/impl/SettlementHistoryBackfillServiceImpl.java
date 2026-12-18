@@ -204,7 +204,9 @@ public class SettlementHistoryBackfillServiceImpl implements ISettlementHistoryB
             OffsetDateTime startedAfter = OffsetDateTime.parse(begin.minusDays(45).toString() + "T00:00:00Z");
             OffsetDateTime startedBefore = OffsetDateTime.parse(end.plusDays(2).toString() + "T00:00:00Z");
             OffsetDateTime nowUtc = OffsetDateTime.now(org.threeten.bp.ZoneOffset.UTC);
-            if (startedBefore.isAfter(nowUtc)) startedBefore = nowUtc;
+            // 本机时钟可能快于 Amazon 侧，预留 2 天余量，避免 StartedBefore 被判为“晚于当前时间”
+            OffsetDateTime safeBefore = nowUtc.minusDays(2);
+            if (startedBefore.isAfter(safeBefore)) startedBefore = safeBefore;
 
             // 先枚举全部组，拿到总数便于展示进度
             Map<Long, List<FinancialEventGroup>> groupsByAuth = new LinkedHashMap<>();
