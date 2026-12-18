@@ -92,7 +92,7 @@
 					</el-table-column>
 					<el-table-column width="120">
 						<template #header><tip-head label="最晚发货日" :tip="tips.latestShipDate" /></template>
-						<template #default="{ row }">{{ row.latestShipDate || '--' }}</template>
+						<template #default="{ row }">{{ fmtDay(row.latestShipDate) }}</template>
 					</el-table-column>
 					<el-table-column width="120">
 						<template #header><tip-head label="旺季阶段" :tip="tips.seasonPhase" /></template>
@@ -264,6 +264,7 @@ import fcApi from '@/api/amazon/profit/p1ForecastApi';
 import Market from '@/components/header/market.vue';
 import LegacyReplenish from '../replenish/index.vue';
 import * as echarts from 'echarts';
+import { dateFormat } from '@/utils/index.js';
 
 // 表头字段说明组件：字段名右侧问号，悬停展示该字段的计算公式与业务含义。
 // 用渲染函数实现，避免在每个 el-table-column 里重复写 tooltip 模板。
@@ -581,6 +582,7 @@ export default {
 			}
 			return out;
 		},
+		fmtDay(v) { if (!v) return '--'; try { return dateFormat(v); } catch (e) { return '--'; } },
 		trendIcon(t) { return t === 'UP' ? '↑ 上升' : t === 'DOWN' ? '↓ 下降' : t === 'FLAT' ? '→ 平稳' : '--'; }
 	}
 };
