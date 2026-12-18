@@ -43,7 +43,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import springfox.documentation.annotations.Cacheable;
 
 import jakarta.annotation.Resource;
 import jakarta.servlet.ServletOutputStream;
@@ -619,13 +618,11 @@ public class ShipTransCompanyController {
 
 
 	@GetMapping(value = "getTransCompanyAPI")
-	@Cacheable(value="thirdpartyTrans#60")
 	Result<ThirdPartyAPI> shipTransDetialAction(String companyid )   {
 		ThirdPartyAPI companyapi = shipTransCompanyService.getCompanyApiById(companyid);
 		return Result.success(companyapi);
 	}
 	@GetMapping(value = "getShipTransChannelDetial")
-	@Cacheable(value="shipTransChannelDetial#60")
 	Result<ShipTransDetail> getShipTransChannelDetialAction(String channeDetaillid )   {
 		ShipTransDetail trans=shipTransDetailService.getById(channeDetaillid);
 		ShipTransCompany company = shipTransCompanyService.getById(trans.getCompany());

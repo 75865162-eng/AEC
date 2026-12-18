@@ -32,6 +32,8 @@ SKIP_BACKEND="${SKIP_BACKEND:-0}"
 # KEEP_FAT_JARS=1 时保留原 fat jar（兼容/回退用，牺牲体积）；默认拆解并删除 fat jar 以真正瘦身。
 KEEP_FAT_JARS="${KEEP_FAT_JARS:-0}"
 
+PYTHON_BIN="${PYTHON_BIN:-$(command -v python3.11 || command -v python3 || true)}"
+[ -n "$PYTHON_BIN" ] || fail "未找到 python3 / python3.11"
 log() { echo "[$(date '+%H:%M:%S')] $*"; }
 fail() { echo "[FATAL] $*" >&2; exit 1; }
 
@@ -47,7 +49,12 @@ fi
 FULL_SHA="$(git rev-parse HEAD)"
 SHORT="$(git rev-parse --short HEAD)"
 BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached)"
-[ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] || fail "JAVA_HOME 未指向可用 JDK（当前 ${JAVA_HOME:-未设}）"
+if [ -z "${JAVA_HOME:-}" ] || [ ! -x "${JAVA_HOME:-}/bin/javac" ]; then
+  for d in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/java-17-openjdk /root/.sdkman/candidates/java/*-tem; do
+    if [ -x "$d/bin/javac" ]; then export JAVA_HOME="$d"; break; fi
+  done
+fi
+[ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] || fail "JAVA_HOME 未指向可用 JDK（当前 ${JAVA_HOME:-未设}，安装 JDK17 或 export JAVA_HOME=...）"
 JAVA_VER="$("$JAVA_HOME/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "([^"]+)".*/\1/')"
 MVN_VER="$(mvn -v 2>/dev/null | head -1 || echo unknown)"
 NODE_VER="${NODE_VER:-$(node -v 2>/dev/null || echo unknown)}"
@@ -123,7 +130,7 @@ log "[bundle] jars 就绪: 10 个，systemd 引用名全部命中（单一实体
 #   - 启动由 -jar 改为 -cp "app-classes/<svc>:app-libs/<svc>/*" <Start-Class>。
 # 保留 fat jar 模式开关：KEEP_FAT_JARS=1 时不删除 jars/（回退兼容，牺牲体积）。
 log "[thin] 拆解 fat jar → app-classes/ + app-libs/（硬链接去重）"
-python3.11 - "$STAGE" "$KEEP_FAT_JARS" <<'PY'
+"$PYTHON_BIN" - "$STAGE" "$KEEP_FAT_JARS" <<'PY'
 import sys, os, zipfile, hashlib, json, shutil, io
 stage, keep_fat = sys.argv[1], sys.argv[2] == '1'
 jars_dir = os.path.join(stage, 'jars')
@@ -268,7 +275,7 @@ cat > "$STAGE/release.json" <<EOF
 EOF
 
 # ---- 8) manifest.json（标准化元数据，任务书第十节） ----
-python3.11 - "$STAGE" "$FULL_SHA" "$BRANCH" "$JAVA_VER" "$MVN_VER" "$NODE_VER" <<'PY'
+"$PYTHON_BIN" - "$STAGE" "$FULL_SHA" "$BRANCH" "$JAVA_VER" "$MVN_VER" "$NODE_VER" <<'PY'
 import sys, os, json, hashlib, datetime
 stage, sha, branch, jver, mver, nver = sys.argv[1:7]
 def h(p):

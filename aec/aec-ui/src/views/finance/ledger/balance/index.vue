@@ -405,27 +405,27 @@ onMounted(async () => {
   overflow: hidden;
 }
 
-/deep/ .el-table {
+:deep(.el-table) {
   --el-table-header-text-color: #606266;
   --el-table-row-hover-bg-color: #f5f7fa;
 }
 
-/deep/ .el-table__header th {
+:deep(.el-table__header th) {
   background-color: #fafafa;
 }
 
-/deep/ .el-table--border::after,
-/deep/ .el-table--group::after,
-/deep/ .el-table td,
-/deep/ .el-table th {
+:deep(.el-table--border::after),
+:deep(.el-table--group::after),
+:deep(.el-table td),
+:deep(.el-table th) {
   border-color: #ebeef5;
 }
 
-/deep/ .el-table--border::after {
+:deep(.el-table--border::after) {
   display: none;
 }
 
-/deep/ .el-date-editor--month {
+:deep(.el-date-editor--month) {
   width: 120px;
 }
 </style>

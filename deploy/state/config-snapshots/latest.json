@@ -1,0 +1,152 @@
+{
+  "release": "db6d9a21a489",
+  "generated_at": "20261218-101815",
+  "snapshot_dir": "/opt/aec/config-snapshots/db6d9a21a489-20261218-101815",
+  "file_count": 21,
+  "files": [
+    {
+      "path": "aec-admin.service",
+      "size": 1691,
+      "sha256": "74a8c217ba5f5dd2e78a4743e1b6cc7260ccd272650b6124650eedf06fea8fdd"
+    },
+    {
+      "path": "aec-ai.service",
+      "size": 1716,
+      "sha256": "c4ff6a89c67b7e3cf9a690b0afacae1c0b14b0bb2d11ec18f28b484f26374e6d"
+    },
+    {
+      "path": "aec-amazon-adv.service",
+      "size": 1738,
+      "sha256": "55a407c305015d05e810cb542c14d6aa5233325505a7b4d3e759e0c17dec9527"
+    },
+    {
+      "path": "aec-amazon.service",
+      "size": 1711,
+      "sha256": "10e0cbd610595ef308a5a428dc3c64494efed033623dc245f8641497f83d190d"
+    },
+    {
+      "path": "aec-data.service",
+      "size": 1684,
+      "sha256": "bd29a18a2bc58fe924d31a87c526fee55566404dcda029ea83b3135fd94c14f0"
+    },
+    {
+      "path": "aec-erp.service",
+      "size": 1677,
+      "sha256": "8188aaf019a60ee38617ce7e3510110929da5a8a24e68e44f7749f188a165c16"
+    },
+    {
+      "path": "aec-firewall.service",
+      "size": 278,
+      "sha256": "2717b2a82f07366c04171b021e7fdd774df68c1c4b8fc844bc4946d936042ade"
+    },
+    {
+      "path": "aec-gateway.service",
+      "size": 1728,
+      "sha256": "157014dbe1bbcec5bd8b5de75f10330e0dc54b3b325265288ded1bf5b5e08819"
+    },
+    {
+      "path": "aec-port80.service",
+      "size": 533,
+      "sha256": "21e56a4723ae3da4e374011579870a3d87c1fb407c36a9a70e00abe8d017411b"
+    },
+    {
+      "path": "nacos-prod.json",
+      "size": 19075,
+      "sha256": "ed452a9de4c5f666ea56eaaf228680df4067b91c04deb45cd1253cba6a981969"
+    },
+    {
+      "path": "nacos-public.json",
+      "size": 19634,
+      "sha256": "49a2152bb08b72a411748cf0f2ff8c9af9df053356d86f21766f7107bca8a0bb"
+    },
+    {
+      "path": "nginx.conf",
+      "size": 6172,
+      "sha256": "12bf99d257a138bda64d721b1bdf57386ca98a19daaa4a09131809f150430602"
+    },
+    {
+      "path": "certs-live/fullchain.pem",
+      "size": 4821,
+      "sha256": "75e17e97d0de51aea1b26dd192818ba88b3b0212aab4027c60a53e9111f38f3f"
+    },
+    {
+      "path": "certs-live/privkey.pem",
+      "size": 241,
+      "sha256": "ce64803b31c38a4fb1a0743630a04f475c2cab0c0a76cebf0c9bf80aa199422b"
+    },
+    {
+      "path": "config/ai.env",
+      "size": 954,
+      "sha256": "2b36bbf2eb12fcfdab0731cbc9c54abdab5ab59c7152a11ce753c2d87d10a353"
+    },
+    {
+      "path": "config/ai.env.bak-mcp-auth-20261216-191002",
+      "size": 666,
+      "sha256": "59d0de8025f8b15731a959d68bea6523b672a854da4b95ccd8f5dbff243e5b09"
+    },
+    {
+      "path": "config/db.env",
+      "size": 224,
+      "sha256": "ec4e138b54b8b6c68360654d01263edce341bac1102c95affd5f8a9cd364a482"
+    },
+    {
+      "path": "config/nacos-admin-cred.txt",
+      "size": 45,
+      "sha256": "d41c1dc7050e511e3c3b051fa61d64ae244c31edce3c21c124a8e5f68c66d30a"
+    },
+    {
+      "path": "config/nacos-server-token.txt",
+      "size": 65,
+      "sha256": "988cdee6710a103ff487e697763193fa0f0a3a2412f60d9212c545cd6833d6f0"
+    },
+    {
+      "path": "config/nacos-server.env",
+      "size": 196,
+      "sha256": "6d5c19999051d1c86145a361b06c880a4288057aa948f65a99973d22a17dc5d0"
+    },
+    {
+      "path": "config/nacos.env",
+      "size": 174,
+      "sha256": "06af6e8f5937595b18b8912e6c1514e5f130b19abd434cd7af741f4521632ee6"
+    }
+  ],
+  "nacos": {
+    "prod": {
+      "present": true,
+      "count": 11,
+      "data_ids": [
+        "DEFAULT_GROUP/aec-admin",
+        "DEFAULT_GROUP/aec-amazon",
+        "DEFAULT_GROUP/aec-amazon-adv",
+        "DEFAULT_GROUP/aec-commom-ext",
+        "DEFAULT_GROUP/aec-common",
+        "DEFAULT_GROUP/aec-data",
+        "DEFAULT_GROUP/aec-erp",
+        "DEFAULT_GROUP/aec-finance",
+        "DEFAULT_GROUP/aec-gateway",
+        "DEFAULT_GROUP/aec-gen",
+        "DEFAULT_GROUP/aec-quote"
+      ]
+    },
+    "public": {
+      "present": true,
+      "count": 14,
+      "data_ids": [
+        "DEFAULT_GROUP/aec-admin",
+        "DEFAULT_GROUP/aec-amazon",
+        "DEFAULT_GROUP/aec-amazon-adv",
+        "DEFAULT_GROUP/aec-commom-ext",
+        "DEFAULT_GROUP/aec-common",
+        "DEFAULT_GROUP/aec-data",
+        "DEFAULT_GROUP/aec-erp",
+        "DEFAULT_GROUP/aec-finance",
+        "DEFAULT_GROUP/aec-gateway",
+        "DEFAULT_GROUP/aec-gen",
+        "DEFAULT_GROUP/aec-quote",
+        "DEFAULT_GROUP/post-restart-test",
+        "DEFAULT_GROUP/probe-N",
+        "DEFAULT_GROUP/zzz-write-test2"
+      ]
+    }
+  }
+}

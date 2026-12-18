@@ -227,20 +227,18 @@
 		<groupId>org.apache.logging.log4j</groupId>
 		<artifactId>log4j-core</artifactId>
 	</dependency>
-		 <!--swagger3-->
+
+		 <!-- Springdoc（替代 springfox 3.0；与 common-swagger 版本一致） -->
 		 <dependency>
-		    <groupId>io.springfox</groupId>
-		    <artifactId>springfox-boot-starter</artifactId>
-		    <version>3.0.0</version>
-		  </dependency>
-		  <!-- 【Boot3 迁移修复 2026-12-04】本模块直接依赖 springfox(未走 common-swagger)，
-		       springfox 3.0.0 基于 javax.servlet，Boot3 只有 jakarta.servlet，缺 javax.servlet
-		       类会在启动时 TypeNotPresentException。显式声明 javax.servlet-api 供其解析泛型签名。 -->
-		  <dependency>
-		    <groupId>javax.servlet</groupId>
-		    <artifactId>javax.servlet-api</artifactId>
-		    <version>4.0.1</version>
-		  </dependency>
+		    <groupId>org.springdoc</groupId>
+		    <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+		    <version>2.6.0</version>
+		 </dependency>
+		 <dependency>
+		    <groupId>io.swagger</groupId>
+		    <artifactId>swagger-annotations</artifactId>
+		    <version>1.6.14</version>
+		 </dependency>
 	   <dependency>
 		    <groupId>org.dom4j</groupId>
 		    <artifactId>dom4j</artifactId>

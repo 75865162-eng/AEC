@@ -472,10 +472,10 @@ async function handleInitTemplate() {
   height: 600px;
   overflow: auto;
   // 修改为深度选择器以穿透scoped
-  ::v-deep .el-tree-node {
+  :deep(.el-tree-node) {
     margin: 12px 0; // 增加上下间距
   }
-  ::v-deep .el-tree-node__content {
+  :deep(.el-tree-node__content) {
     font-size: 16px; // 设置字体大小
     height: auto !important; // 强制允许高度自适应
     padding: 8px 0; // 增加内边距

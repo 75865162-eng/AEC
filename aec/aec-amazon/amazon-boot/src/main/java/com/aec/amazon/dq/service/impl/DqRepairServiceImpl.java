@@ -5,6 +5,8 @@ import com.aec.common.result.Result;
 import com.aec.amazon.dq.mapper.DqIssueMapper;
 import com.aec.amazon.dq.pojo.entity.DqIssue;
 import com.aec.amazon.dq.service.DqRepairService;
+import com.aec.amazon.profit.engine.UniformProfitEngine;
+import com.aec.amazon.profit.fact.ProfitFactService;
 import com.aec.amazon.profit.service.IProfitV2Service;
 import com.aec.amazon.strategy.pojo.entity.ProductSeasonalityWeights;
 import com.aec.amazon.strategy.service.IP1StrategyService;
@@ -33,6 +35,7 @@ public class DqRepairServiceImpl implements DqRepairService {
     @Resource private JdbcTemplate jdbcTemplate;
     @Resource private IP1StrategyService p1StrategyService;
     @Resource private IProfitV2Service profitV2Service;
+    @Resource private ProfitFactService profitFactService;
     @Resource private AmazonAdvFeignClient amazonAdvFeignClient;
 
     /** 字段白名单：规则码 -> 允许补录的真实字段（防止前端塞任意列）。 */
@@ -123,6 +126,34 @@ public class DqRepairServiceImpl implements DqRepairService {
                 for (int i = 1; i <= 12; i++) { String k = "w" + i; existing.put(k, cur.get(k)); }
             }
             existing.put("objectId", sku);
+        } else if ("PROFIT_COST_MISSING".equals(rule)) {
+            String sku = issue.getObjectId();
+            String market = issue.getMarketplace();
+            if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU，无法预检"); return out; }
+            String mid = marketplaceIdByPointName(market);
+            List<Map<String, Object>> rows = (mid == null || mid.isEmpty())
+                    ? jdbcTemplate.queryForList(
+                        "SELECT p.sku, p.asin, p.marketplaceid, p.name, m.id AS material_id, m.price "
+                                + "FROM db_amazon.t_product_info p LEFT JOIN db_erp.t_erp_material m "
+                                + "ON m.sku = p.asin AND m.isDelete = 0 WHERE p.sku = ? LIMIT 5", sku)
+                    : jdbcTemplate.queryForList(
+                        "SELECT p.sku, p.asin, p.marketplaceid, p.name, m.id AS material_id, m.price "
+                                + "FROM db_amazon.t_product_info p LEFT JOIN db_erp.t_erp_material m "
+                                + "ON m.sku = p.asin AND m.isDelete = 0 WHERE p.sku = ? AND p.marketplaceid = ? LIMIT 5",
+                        sku, mid);
+            if (rows.isEmpty()) { out.put("reason", "商品主档未找到该 SKU/站点，无法预检（sku=" + sku + "）"); return out; }
+            Map<String, Object> cur = rows.get(0);
+            String asin = firstNonBlank(issue.getAsin(), str(cur.get("asin")));
+            BigDecimal price = cur.get("price") == null ? null : toDecimal(cur.get("price"));
+            existing.put("sku", sku);
+            existing.put("asin", asin);
+            existing.put("marketplace", market == null ? "" : market);
+            existing.put("marketplaceId", str(cur.get("marketplaceid")));
+            existing.put("name", str(cur.get("name")));
+            existing.put("purchaseCost", price == null ? "" : price.toPlainString());
+            existing.put("materialId", cur.get("material_id") == null ? "" : String.valueOf(cur.get("material_id")));
+            existing.put("objectId", sku);
+            if (price == null || price.signum() <= 0) missing.add("purchaseCost");
         } else if ("PRODUCT_KEY_MISSING".equals(rule)) {
             String objId = issue.getObjectId();
             Long id;
@@ -248,41 +279,98 @@ public class DqRepairServiceImpl implements DqRepairService {
         }
     }
 
-    // ===== 采购成本：写源表 t_amz_settlement_summary_sku_month.local_fifo_cost + 触发重算 =====
+    // ===== 采购成本：写真实本地物料主档 db_erp.t_erp_material.price（按 ASIN）+ 重算利润两套口径 =====
+    // 说明：结算月表缺少该 SKU+站点/月份记录时，事实层 rebuildCosts 会回退到本地物料主档价格；
+    // ProfitV2 也以该主档 price 作为 FIFO 缺失时的兜底。写入一个真实源字段即可同时修复两套口径。
     private void repairPurchaseCost(DqIssue issue, Map<String, Object> v, String op, Map<String, Object> out) {
         String sku = issue.getObjectId();
         String market = issue.getMarketplace();
-        if (sku == null || sku.trim().isEmpty()) { out.put("reason", "问题缺少 SKU 对象，无法补录采购成本"); return; }
-        Object raw = v.get("purchaseCost");
-        BigDecimal cost = toDecimal(raw);
-        if (cost == null || cost.signum() < 0) { out.put("ok", false); out.put("reason", "采购成本必须是非负数值"); return; }
-
-        // 定位源表记录：按 sku + marketplaceName 精确匹配；object_id 不允许拼接进 SQL（用参数）
-        StringBuilder where = new StringBuilder(" sku = ? ");
-        List<Object> args = new ArrayList<>();
-        args.add(sku);
-        if (market != null && !market.trim().isEmpty()) {
-            // 源表真实列名为 marketplace_name（下划线），历史误写 marketplaceName 导致补录报 Unknown column。
-            where.append(" AND marketplace_name = ? ");
-            args.add(market);
+        if (sku == null || sku.trim().isEmpty()) { out.put("ok", false); out.put("reason", "问题缺少 SKU 对象，无法补录采购成本"); return; }
+        BigDecimal cost = toDecimal(v.get("purchaseCost"));
+        if (cost == null || cost.signum() <= 0) {
+            out.put("ok", false); out.put("reason", "采购成本必须是大于 0 的真实数值（禁止补 0 造数）"); return;
         }
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, local_fifo_cost FROM db_amazon.t_amz_settlement_summary_sku_month WHERE " + where + " LIMIT 200",
-                args.toArray());
-        if (rows.isEmpty()) { out.put("reason", "结算成本源表未找到该 SKU/站点的记录，禁止盲写派生表"); return; }
-        String before = rows.get(0).get("local_fifo_cost") == null ? null : String.valueOf(rows.get(0).get("local_fifo_cost"));
+        String mid = marketplaceIdByPointName(market);
+        List<Map<String, Object>> prows = (mid == null || mid.isEmpty())
+                ? jdbcTemplate.queryForList(
+                    "SELECT sku, asin, marketplaceid, name FROM db_amazon.t_product_info WHERE sku = ? LIMIT 5", sku)
+                : jdbcTemplate.queryForList(
+                    "SELECT sku, asin, marketplaceid, name FROM db_amazon.t_product_info WHERE sku = ? AND marketplaceid = ? LIMIT 5",
+                    sku, mid);
+        if (prows.isEmpty()) {
+            out.put("ok", false); out.put("reason", "商品主档未找到该 SKU/站点，禁止盲写（sku=" + sku + "）"); return;
+        }
+        String asin = "";
+        for (Map<String, Object> r : prows) {
+            String a = firstNonBlank(str(r.get("asin")));
+            if (!a.isEmpty() && !"Non-ASIN".equalsIgnoreCase(a)) { asin = a; break; }
+        }
+        if (asin.isEmpty()) asin = firstNonBlank(issue.getAsin());
+        if (asin.isEmpty()) {
+            out.put("ok", false); out.put("reason", "商品主档缺少 ASIN，无法定位本地物料主档成本"); return;
+        }
+        List<Map<String, Object>> mats = jdbcTemplate.queryForList(
+                "SELECT id, sku, name, price FROM db_erp.t_erp_material WHERE sku = ? AND isDelete = 0 LIMIT 1", asin);
+        if (mats.isEmpty()) {
+            out.put("ok", false);
+            out.put("reason", "本地物料主档未找到 ASIN=" + asin + " 的记录，请先在本地产品主档补建该物料后再补录成本");
+            audit(issue, "price", null, cost.toPlainString(), op, "FAILED", "material_not_found;asin=" + asin);
+            return;
+        }
+        Map<String, Object> mat = mats.get(0);
+        Object matId = mat.get("id");
+        String before = str(mat.get("price"));
         int n = jdbcTemplate.update(
-                "UPDATE db_amazon.t_amz_settlement_summary_sku_month SET local_fifo_cost = ? WHERE " + where,
-                prepend(cost, args));
-        String extra = "rows=" + n + ";marketplace=" + str(market);
-        if (n <= 0) { audit(issue, "local_fifo_cost", before, cost.toPlainString(), op, "FAILED", extra); out.put("reason", "源表更新影响0行"); return; }
-        // 触发利润重算（成本源变了必须重算派生表，否则数据不一致）
-        Map<String, Object> recalc = profitV2Service.recalculate(false, null);
-        audit(issue, "local_fifo_cost", before, cost.toPlainString(), op, "SUCCESS", extra + ";recalc=" + brief(recalc));
+                "UPDATE db_erp.t_erp_material SET price = ?, opttime = NOW() WHERE id = ?", cost, matId);
+        if (n <= 0) {
+            audit(issue, "price", before, cost.toPlainString(), op, "FAILED", "rows=0;asin=" + asin);
+            out.put("ok", false); out.put("reason", "本地物料主档更新影响0行"); return;
+        }
+        // 1) 重算权威利润版本（不再写 -recalc 非权威版本，避免首页/利润中心版本混杂）
+        String recalcErr = null;
+        Map<String, Object> recalc = null;
+        try {
+            recalc = profitV2Service.recalculate(false, UniformProfitEngine.CALC_VERSION);
+        } catch (Exception ex) {
+            recalcErr = String.valueOf(ex.getMessage());
+        }
+        // 2) 重建利润事实层（销售利润页数据源）：补齐该 SKU 全部销售日的采购成本/头程兜底
+        String factErr = null;
+        Map<String, Object> factStat = null;
+        try {
+            factStat = profitFactService.rebuild(null, java.time.LocalDate.now().toString());
+        } catch (Exception ex) {
+            factErr = String.valueOf(ex.getMessage());
+        }
+        String extra = "asin=" + asin + ";materialId=" + matId + ";marketplace=" + str(market)
+                + ";recalc=" + (recalcErr == null ? brief(recalc) : ("ERR:" + recalcErr))
+                + ";factCostRows=" + (factErr == null && factStat != null ? str(factStat.get("costRows")) : ("ERR:" + factErr));
+        if (recalcErr != null || factErr != null) {
+            audit(issue, "price", before, cost.toPlainString(), op, "FAILED", truncate(extra, 900));
+            out.put("ok", false);
+            out.put("reason", "采购成本已写入源表，但利润重算失败，问题保持未闭环: recalc=" + recalcErr + ", fact=" + factErr);
+            return;
+        }
+        audit(issue, "price", before, cost.toPlainString(), op, "SUCCESS", truncate(extra, 900));
         issueMapper.resolveIssueWithReason(issueKey(issue), op, "REPAIRED");
-        out.put("ok", true); out.put("targetTable", "t_amz_settlement_summary_sku_month.local_fifo_cost");
+        out.put("ok", true);
+        out.put("targetTable", "db_erp.t_erp_material.price");
         out.put("before", before); out.put("after", cost.toPlainString());
-        out.put("updatedRows", n); out.put("recalc", brief(recalc));
+        out.put("updatedRows", n);
+        out.put("recalc", brief(recalc));
+        out.put("factRebuild", "costRows=" + str(factStat.get("costRows")) + ",metrics=" + str(factStat.get("metrics")));
+    }
+
+    private String marketplaceIdByPointName(String pointName) {
+        if (pointName == null || pointName.trim().isEmpty()) return null;
+        try {
+            List<String> ids = jdbcTemplate.queryForList(
+                    "SELECT marketplaceId FROM db_amazon.t_marketplace WHERE point_name = ? LIMIT 1",
+                    String.class, pointName.trim());
+            return ids.isEmpty() ? null : ids.get(0);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // ===== 商品主数据：按真实主键 id 更新 sku/asin/marketplaceid =====
@@ -423,7 +511,7 @@ public class DqRepairServiceImpl implements DqRepairService {
         if (rule == null) return "";
         return switch (rule) {
             case "SEASON_WEIGHT_RANGE", "SEASON_WEIGHT_MISSING" -> "product_seasonality_weights";
-            case "PROFIT_COST_MISSING" -> "t_amz_settlement_summary_sku_month.local_fifo_cost";
+            case "PROFIT_COST_MISSING" -> "db_erp.t_erp_material.price";
             case "PRODUCT_KEY_MISSING", "PRODUCT_OPEN_DATE_MISSING" -> "t_product_info";
             case "STRATEGY_GOAL_MISSING" -> "product_strategy_profile.goal";
             case "AD_REPORT_STALE" -> "adv-report-repull";

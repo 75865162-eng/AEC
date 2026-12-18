@@ -31,12 +31,11 @@ import com.aec.common.service.SystemSchedulerService;
 import cn.hutool.core.util.StrUtil;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.quartz.SchedulerFactoryBean;
 
 @Service
 public class SystemSchedulerServiceImpl implements SystemSchedulerService {
     @Autowired
-    SchedulerFactoryBean schedulerFactory;
+    SchedulerFactoryBeanWithShutdownDelay schedulerFactory;
     @Autowired
     QuartzTaskMapper quartzTaskMapper;
     @Value("${service.name}")

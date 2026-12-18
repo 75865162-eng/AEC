@@ -307,7 +307,8 @@ export default {
 			},
 			activeTab: 'replenish',
 			loading: false,
-			form: { scenario: '', alertType: '', sku: '', simulationDays: 90 },
+			// 默认按基准场景 BASE 展示：三场景结果行并存，不指定场景时 top 计数会把同 SKU 三场景重复相加
+			form: { scenario: 'BASE', alertType: '', sku: '', simulationDays: 90 },
 			rows: [],
 			alertCount: [],
 			recalcStat: null,
@@ -345,6 +346,10 @@ export default {
 		activeTab(val) {
 			// 切到预测 Tab 时刷新一次，保证数据最新
 			if (val === 'forecast') this.loadForecasts();
+		},
+		'form.scenario'() {
+			// 顶部预警计数按当前场景统计，切换场景时同步刷新，避免三场景合计重复计数
+			this.loadCount();
 		}
 	},
 	methods: {
@@ -358,7 +363,7 @@ export default {
 				})
 				.finally(() => { this.loading = false; });
 		},
-		loadCount() { api.countByAlert().then(res => { this.alertCount = res.data || []; }); },
+		loadCount() { api.countByAlert(this.form.scenario || 'BASE').then(res => { this.alertCount = res.data || []; }); },
 		runRecalc(dryRun) {
 			this.loading = true;
 			api.recalculate({ dryRun, simulationDays: this.form.simulationDays })
@@ -561,7 +566,7 @@ export default {
 .stat-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .stat-bar .title { font-size: 16px; font-weight: bold; }
 .stat-bar.inner { margin: 8px 0; }
-.merge-tabs >>> .el-tabs__header { margin-bottom: 6px; }
+.merge-tabs :deep(.el-tabs__header) { margin-bottom: 6px; }
 .insight-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px; background: #f5f7fa; }
 .filter-bar { margin-bottom: 8px; }
 .tip { color: #909399; font-size: 12px; }

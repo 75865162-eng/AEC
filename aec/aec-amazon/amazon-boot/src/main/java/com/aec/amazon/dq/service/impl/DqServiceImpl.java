@@ -99,7 +99,9 @@ public class DqServiceImpl implements IDqService {
     @Override
     public Map<String, Object> runScan(String scanType, String ruleCode) {
         long start = System.currentTimeMillis();
-        // 与 DATETIME 秒精度对齐，保证「本轮新建问题」统计不因毫秒截断漏计
+        // 与 DATETIME 秒精度对齐，保证「本轮新建问题」统计不因毫秒截断漏计。
+        // 时区纪律：started_at / finished_at 统一由应用时钟写入，不再混用 MySQL NOW()
+        //（生产 MySQL 容器为 UTC，应用 JVM 为 Asia/Shanghai，混用会导致同一条扫描记录跨 8 小时）。
         Date startedAt = new Date((start / 1000) * 1000);
         String type = scanType == null || scanType.trim().isEmpty() ? "MANUAL" : scanType.trim().toUpperCase(Locale.ROOT);
         String runType = ("TIMER".equals(type) || "DAILY".equals(type)) ? "DAILY" : type;
@@ -149,7 +151,8 @@ public class DqServiceImpl implements IDqService {
         }
         long elapsed = System.currentTimeMillis() - start;
         String status = ruleFailed == 0 ? "SUCCESS" : (ruleRun > 0 ? "PARTIAL" : "FAILED");
-        finishScanRun(runId, status, elapsed, rules.size(), ruleRun, ruleFailed, totalFound, (int) opened, closed,
+        Date finishedAt = new Date();
+        finishScanRun(runId, status, finishedAt, elapsed, rules.size(), ruleRun, ruleFailed, totalFound, (int) opened, closed,
                 failedRules.isEmpty() ? null : ("failedRules=" + String.join(",", failedRules)));
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -263,12 +266,14 @@ public class DqServiceImpl implements IDqService {
             KeyHolder kh = new GeneratedKeyHolder();
             jdbcTemplate.update(con -> {
                 PreparedStatement ps = con.prepareStatement(
-                        "INSERT INTO db_amazon.t_dq_scan_run(run_type,trigger_source,status,started_at,created_at) VALUES(?,?,?,?,NOW())",
+                        "INSERT INTO db_amazon.t_dq_scan_run(run_type,trigger_source,status,started_at,created_at) VALUES(?,?,?,?,?)",
                         Statement.RETURN_GENERATED_KEYS);
                 ps.setString(1, runType);
                 ps.setString(2, triggerSource);
                 ps.setString(3, "RUNNING");
-                ps.setTimestamp(4, new java.sql.Timestamp(startedAt.getTime()));
+                java.sql.Timestamp ts = new java.sql.Timestamp(startedAt.getTime());
+                ps.setTimestamp(4, ts);
+                ps.setTimestamp(5, ts);
                 return ps;
             }, kh);
             Number key = kh.getKey();
@@ -290,13 +295,13 @@ public class DqServiceImpl implements IDqService {
         }
     }
 
-    private void finishScanRun(Long runId, String status, long elapsed, int total, int success, int failed,
+    private void finishScanRun(Long runId, String status, Date finishedAt, long elapsed, int total, int success, int failed,
                                int found, int opened, int closed, String error) {
         if (runId == null) return;
         try {
             jdbcTemplate.update(
-                    "UPDATE db_amazon.t_dq_scan_run SET status=?,finished_at=NOW(),duration_ms=?,rules_total=?,rules_success=?,rules_failed=?,issues_found=?,issues_opened=?,issues_closed=?,error_message=? WHERE id=?",
-                    status, (int) elapsed, total, success, failed, found, opened, closed, error, runId);
+                    "UPDATE db_amazon.t_dq_scan_run SET status=?,finished_at=?,duration_ms=?,rules_total=?,rules_success=?,rules_failed=?,issues_found=?,issues_opened=?,issues_closed=?,error_message=? WHERE id=?",
+                    status, new java.sql.Timestamp(finishedAt.getTime()), (int) elapsed, total, success, failed, found, opened, closed, error, runId);
         } catch (Exception e) {
             log.warn("[DHC] 更新扫描运行记录失败 runId={} err={}", runId, e.toString());
         }

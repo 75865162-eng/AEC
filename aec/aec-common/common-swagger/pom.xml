@@ -8,31 +8,22 @@
 	</parent>
 	<artifactId>common-swagger</artifactId>
 	<dependencies>
-		 <!--swagger3-->
-		 <dependency>
-		    <groupId>io.springfox</groupId>
-		    <artifactId>springfox-boot-starter</artifactId>
-		    <version>3.0.0</version>
-		  </dependency>
-		  <!-- 【Boot3 迁移修复 2026-12-04】springfox 3.0.0 基于 javax.servlet，其
-		       PluginRegistriesBeanDefinitionRegistrar 在启动时会解析 javax.servlet.http.HttpServletRequest
-		       泛型签名；Boot3 只提供 jakarta.servlet，缺少 javax.servlet 类会导致
-		       TypeNotPresentException(java.lang.ClassNotFoundException: javax.servlet.http.HttpServletRequest)
-		       启动即失败（erp/amazon/amazon-adv/quote 实测）。admin 此前靠飞书 SDK 传递引入
-		       javax.servlet-api 才幸免。此处显式声明，保证所有依赖 common-swagger 的服务都能启动。
-		       javax 与 jakarta 包名不同，不与 Boot3 自带 jakarta.servlet 冲突。 -->
-		  <dependency>
-		    <groupId>javax.servlet</groupId>
-		    <artifactId>javax.servlet-api</artifactId>
-		    <version>4.0.1</version>
-		  </dependency>
+		<!-- Springdoc（替代已停维的 springfox 3.0；适配 Spring Boot 3.3 / Spring 6.1） -->
 		<dependency>
-		  	<groupId>org.springframework.boot</groupId>
-		  	<artifactId>
-		  		spring-boot-configuration-processor
-		  	</artifactId>
-		  	<optional>true</optional>
-		  </dependency>
+			<groupId>org.springdoc</groupId>
+			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+			<version>2.6.0</version>
+		</dependency>
+		<!-- 存量控制器/模型仍使用 swagger v2 注解（@Api/@ApiModelProperty 等），保留编译期注解依赖 -->
+		<dependency>
+			<groupId>io.swagger</groupId>
+			<artifactId>swagger-annotations</artifactId>
+			<version>1.6.14</version>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-configuration-processor</artifactId>
+			<optional>true</optional>
+		</dependency>
 	</dependencies>
-   
 </project>

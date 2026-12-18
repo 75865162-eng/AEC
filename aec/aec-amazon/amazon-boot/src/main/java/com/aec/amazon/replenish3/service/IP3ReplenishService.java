@@ -12,8 +12,8 @@ public interface IP3ReplenishService {
     /** 查询三场景结果 */
     List<ProductReplenishScenario> queryScenarios(String sku, String scenario, String alertType, Integer limit);
 
-    /** 预警分布统计 */
-    List<Map<String, Object>> countByAlert();
+    /** 预警分布统计（scenario 为空=全部场景，页面传 BASE 避免三场景重复计数） */
+    List<Map<String, Object>> countByAlert(String scenario);
 
     /**
      * 重算三场景（默认 dryRun 只算不写）。

@@ -61,7 +61,7 @@ public class SchedulerApiUtil {
     private static RestTemplate createPlainRestTemplate() {
         SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
         f.setConnectTimeout(10000);
-        f.setReadTimeout(120000); // 全量拉取端点可能耗时较久
+        f.setReadTimeout(300000); // 全量拉取/数据质量扫描等聚合端点可能耗时较久（原 120s 导致 DQ 定时扫描超时）
         return new RestTemplate(f);
     }
 

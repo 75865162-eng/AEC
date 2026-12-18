@@ -219,7 +219,7 @@
     <!-- 7. 问题修复任务 -->
     <el-tab-pane label="修复任务" name="repair">
       <el-alert type="warning" show-icon :closable="false" style="margin-bottom:10px"
-        title="补录直接写入各问题的真实源表（季节权重/成本源表/商品主数据/广告重拉），仅记录操作人并写审计留痕；采购成本补录后自动重算利润。"/>
+        title="补录直接写入各问题的真实源表（季节权重/本地物料主档成本/商品主数据/广告重拉），仅记录操作人并写审计留痕；采购成本补录后自动重算利润并重建事实层。"/>
       <div style="margin-bottom:10px;display:flex;align-items:center;gap:10px">
         <el-button type="primary" size="small" :disabled="!repairableIssues.length" @click="startRepairLoop">
           逐条补录（{{ repairableIssues.length }} 条待处理）
@@ -311,7 +311,7 @@
       <!-- 字段补录表单 -->
       <div v-if="repairCap && repairCap.mode==='FIELD'">
         <el-alert v-if="repairCurrent.ruleCode==='PROFIT_COST_MISSING'" type="warning" show-icon :closable="false" style="margin-bottom:10px"
-          title="采购成本写入结算成本源表(local_fifo_cost)，提交后自动重算利润；成本须为真实值，禁止补 0 造数。"/>
+          title="采购成本写入本地物料主档 t_erp_material.price（按 ASIN），提交后自动重算利润(V2 权威版本)并重建利润事实层；成本须为真实值，禁止补 0 造数。"/>
         <el-form size="small" label-width="90px">
           <template v-if="repairCurrent.ruleCode==='SEASON_WEIGHT_RANGE'">
             <el-form-item v-for="m in 12" :key="m" :label="'w'+m">
@@ -320,7 +320,15 @@
             <el-alert type="info" :closable="false" title="仅填写需要修正的月份；留空的月份保持原值。"/>
           </template>
           <template v-else-if="repairCurrent.ruleCode==='PROFIT_COST_MISSING'">
-            <el-form-item label="采购成本"><el-input-number v-model="repairForm.purchaseCost" :min="0" :precision="4" :controls="false" placeholder="真实采购成本(原币)" style="width:220px"/></el-form-item>
+            <el-alert v-if="repairPreviewLoading" type="info" :closable="false" title="正在读取商品主档与本地物料成本…" show-icon style="margin-bottom:10px"/>
+            <el-alert v-if="repairPreviewData && repairPreviewData.reason" type="warning" :closable="false" :title="repairPreviewData.reason" show-icon style="margin-bottom:10px"/>
+            <template v-if="repairPreviewData && !repairPreviewData.reason">
+              <el-form-item label="SKU"><span style="color:#606266;font-size:12px">{{ repairPreviewData.existing.sku || '—' }}</span></el-form-item>
+              <el-form-item label="ASIN"><span style="color:#606266;font-size:12px">{{ repairPreviewData.existing.asin || '—' }}</span></el-form-item>
+              <el-form-item label="当前物料成本"><span style="color:#909399;font-size:12px">{{ repairPreviewData.existing.purchaseCost || '缺失' }}</span></el-form-item>
+            </template>
+            <el-form-item label="采购成本"><el-input-number v-model="repairForm.purchaseCost" :min="0.0001" :precision="4" :controls="false" placeholder="真实采购成本(元/件)" style="width:220px"/></el-form-item>
+            <el-alert type="info" :closable="false" show-icon title="仅填真实单位采购成本；提交后该 SKU 有销量的销售日自动补齐成本指标，下次扫描不再命中。"/>
           </template>
           <template v-else-if="repairCurrent.ruleCode==='SEASON_WEIGHT_MISSING'">
             <el-alert type="info" :closable="false" show-icon style="margin-bottom:10px"
@@ -884,7 +892,7 @@ export default {
       this.loadRepairPreview(row);
     },
     loadRepairPreview(row) {
-      const previewRules = ['PRODUCT_KEY_MISSING','PRODUCT_OPEN_DATE_MISSING','STRATEGY_GOAL_MISSING','SEASON_WEIGHT_MISSING'];
+      const previewRules = ['PRODUCT_KEY_MISSING','PRODUCT_OPEN_DATE_MISSING','STRATEGY_GOAL_MISSING','SEASON_WEIGHT_MISSING','PROFIT_COST_MISSING'];
       if (previewRules.indexOf(row.ruleCode) < 0) { this.repairPreviewData = null; return; }
       this.repairPreviewLoading = true;
       const key = row.issueKey || row.issue_key;

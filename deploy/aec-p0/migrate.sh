@@ -29,11 +29,19 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
-# 1) 确保版本表
-docker exec -i "$MYSQL_C" mysql -uroot "$MYSQL_PWD_ARG" --default-character-set=utf8mb4 "$DB" \
-  < "$(dirname "$0")/mysql-init/00-schema-migrations.sql" 2>/dev/null || {
-    echo "[migrate] 建版本表失败" >&2; exit 1;
-  }
+# 1) 确保版本表（按目标库建表；不依赖 00-schema-migrations.sql 的默认库上下文，
+#    该文件已改为显式 db_admin 限定以适配 docker-entrypoint-initdb.d 空库初始化）
+if ! docker exec -i "$MYSQL_C" mysql -uroot "$MYSQL_PWD_ARG" --default-character-set=utf8mb4 "$DB" <<'SQL' 2>/dev/null
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version     VARCHAR(64)  NOT NULL COMMENT '迁移版本号（通常为文件名）',
+  checksum    VARCHAR(64)  NOT NULL COMMENT '迁移文件 SHA256 校验和',
+  applied_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '执行时间',
+  PRIMARY KEY (version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据库迁移版本记录';
+SQL
+then
+  echo "[migrate] 建版本表失败" >&2; exit 1;
+fi
 
 BK_DIR="$(dirname "$0")/backups"
 mkdir -p "$BK_DIR"
