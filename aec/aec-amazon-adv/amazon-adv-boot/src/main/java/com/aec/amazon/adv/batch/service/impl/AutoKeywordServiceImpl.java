@@ -2,13 +2,17 @@ package com.aec.amazon.adv.batch.service.impl;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import jakarta.annotation.Resource;
@@ -19,6 +23,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.aec.amazon.adv.batch.dao.AutoKeywordLogMapper;
@@ -67,8 +72,6 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     @Value("${aec.auto-keyword.dry-run:true}")
     private boolean dryRun;
 
-    /** 扫描时向报表表多取一些候选，供去重后仍能填满 maxAddPerRun */
-    private static final int SCAN_MULTIPLIER = 4;
 
     /**
      * 失败/跳过原因短句字典（P0 表达层）：面向运营的中文短句，不回显异常对象/JSON/技术堆栈。
@@ -202,8 +205,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
 
         int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
 
-        // 1. 扫描候选（多取一些，供去重后填满；统一走条件组 DSL 精筛）
-        List<Map<String, Object>> candidates = scanRows(rule, Math.max(50, maxAdd * SCAN_MULTIPLIER));
+        // 1. 扫描候选（全量扫描窗口内全部搜索词，不走 LIMIT 截断；统一走条件组 DSL 精筛）
+        ScanResult scan = scanCandidates(rule);
+        List<Map<String, Object>> candidates = scan.matched;
 
         int added = 0, skipped = 0;
         String writeError = null;
@@ -341,6 +345,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         res.put("dryRun", !write);
         res.put("ruleId", ruleId);
         res.put("profileid", String.valueOf(rule.getProfileid()));
+        res.put("scanned", scan.scanned);
         res.put("candidates", candidates.size());
         res.put("added", added);
         res.put("preview", preview);
@@ -358,7 +363,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     public Map<String, Object> previewRule(Long ruleId, UserInfo operator) {
         AutoKeywordRule rule = getEnabledRule(ruleId);
         int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
-        List<Map<String, Object>> rows = scanRows(rule, Math.max(50, maxAdd * SCAN_MULTIPLIER));
+        ScanResult scan = scanCandidates(rule);
+        List<Map<String, Object>> rows = scan.matched;
         Date scanTime = new Date();
 
         List<Map<String, Object>> views = new ArrayList<Map<String, Object>>();
@@ -382,6 +388,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         res.put("ruleId", ruleId);
         res.put("ruleName", rule.getRuleName());
         res.put("profileid", String.valueOf(rule.getProfileid()));
+        res.put("scanned", scan.scanned);
         res.put("candidates", views.size());
         res.put("eligible", eligible);
         res.put("preview", Math.min(eligible, maxAdd));
@@ -409,7 +416,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         UserInfo user = (operator != null) ? operator : systemUser();
 
         java.util.Set<String> wanted = new java.util.LinkedHashSet<String>(candidateKeys);
-        List<Map<String, Object>> rows = scanRows(rule, Math.max(50, maxAdd * SCAN_MULTIPLIER));
+        List<Map<String, Object>> rows = scanCandidates(rule).matched;
         java.util.Set<String> batchSeen = new java.util.HashSet<String>();
         Map<String, Map<String, Object>> eligibleByKey = new java.util.LinkedHashMap<String, Map<String, Object>>();
         for (Map<String, Object> row : rows) {
@@ -490,28 +497,146 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         return rule;
     }
 
+    /** 扫描结果：scanned=窗口内扫到的搜索词条数（去重后）；matched=命中条件组的候选（按转化/花费倒序） */
+    private static final class ScanResult {
+        int scanned;
+        List<Map<String, Object>> matched = new ArrayList<Map<String, Object>>();
+    }
+
+    /** 单个搜索词（同一 queryid+campaignid+adgroupid）按天聚合数据 */
+    private static final class QueryAgg {
+        final Map<String, Object> meta = new HashMap<String, Object>();
+        final TreeMap<LocalDate, BigDecimal[]> days = new TreeMap<LocalDate, BigDecimal[]>();
+        // 数组下标：0 clicks, 1 impressions, 2 cost, 3 conversions, 4 sales
+    }
+
+    private static final int IDX_CLICKS = 0;
+    private static final int IDX_IMPRESSIONS = 1;
+    private static final int IDX_COST = 2;
+    private static final int IDX_CONVERSIONS = 3;
+    private static final int IDX_SALES = 4;
+
     /**
      * 扫描候选：统一走条件组 DSL 单轨。
-     * 回看天数取 DSL 最长窗口；SQL 不再做扁平阈值粗筛，
-     * 全部候选交由 ConditionEvaluator 在内存精筛；缺失指标不臆造、条件不成立。
+     * 1) SQL 只取窗口内全部搜索词的按天明细（不 LIMIT，避免只看到排序靠前的一小部分）；
+     * 2) 按各条件自己的时间窗口（含排除近N天）在内存汇总；
+     * 3) 全部候选交由 ConditionEvaluator 精筛；缺失指标不臆造、条件不成立。
      */
-    private List<Map<String, Object>> scanRows(AutoKeywordRule rule, int limit) {
+    private ScanResult scanCandidates(AutoKeywordRule rule) {
+        ScanResult out = new ScanResult();
+        String dsl = rule.getConditionGroups();
         // 单轨 DSL：无有效条件组的规则不产生候选，避免全量放行误加词
-        if (!ConditionEvaluator.hasConditions(rule.getConditionGroups())) {
-            return new ArrayList<Map<String, Object>>();
+        if (!ConditionEvaluator.hasConditions(dsl)) return out;
+        int lookback = ConditionEvaluator.maxLookbackDays(dsl);
+        LocalDate today = LocalDate.now();
+        String startDate = today.minusDays(lookback - 1).toString();
+        String endDate = today.toString();
+        List<Map<String, Object>> daily = ruleMapper.scanDailyRows(
+                rule.getProfileid(), rule.getCampaignid(), rule.getAdgroupid(), startDate, endDate);
+
+        Map<String, QueryAgg> grouped = new LinkedHashMap<String, QueryAgg>();
+        for (Map<String, Object> row : daily) {
+            String key = str(row.get("queryid")) + "|" + str(row.get("campaignid")) + "|" + str(row.get("adgroupid"));
+            QueryAgg agg = grouped.get(key);
+            if (agg == null) {
+                agg = new QueryAgg();
+                agg.meta.put("queryid", row.get("queryid"));
+                agg.meta.put("queryText", row.get("queryText"));
+                agg.meta.put("campaignid", row.get("campaignid"));
+                agg.meta.put("adgroupid", row.get("adgroupid"));
+                agg.meta.put("campaignName", row.get("campaignName"));
+                agg.meta.put("adgroupName", row.get("adgroupName"));
+                agg.meta.put("adgroupDefaultBid", row.get("adgroupDefaultBid"));
+                grouped.put(key, agg);
+            }
+            LocalDate d = parseDate(row.get("bydate"));
+            if (d == null) d = today;
+            BigDecimal[] t = agg.days.get(d);
+            if (t == null) {
+                t = new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO};
+                agg.days.put(d, t);
+            }
+            t[IDX_CLICKS] = t[IDX_CLICKS].add(nz(toDec(row.get("clicks"))));
+            t[IDX_IMPRESSIONS] = t[IDX_IMPRESSIONS].add(nz(toDec(row.get("impressions"))));
+            t[IDX_COST] = t[IDX_COST].add(nz(toDec(row.get("cost"))));
+            t[IDX_CONVERSIONS] = t[IDX_CONVERSIONS].add(nz(toDec(row.get("conversions"))));
+            t[IDX_SALES] = t[IDX_SALES].add(nz(toDec(row.get("sales"))));
         }
-        int lookback = 30;
-        Integer derived = ConditionEvaluator.deriveLookbackDays(rule.getConditionGroups());
-        if (derived != null && derived > lookback) lookback = derived;
-        List<Map<String, Object>> rows = ruleMapper.scanCandidates(
-                rule.getProfileid(), rule.getCampaignid(), rule.getAdgroupid(),
-                lookback, limit);
-        List<Map<String, Object>> filtered = new ArrayList<Map<String, Object>>();
-        for (Map<String, Object> row : rows) {
-            if (ConditionEvaluator.matches(rule.getConditionGroups(), row)) filtered.add(row);
+        out.scanned = grouped.size();
+        if (grouped.isEmpty()) return out;
+
+        JSONObject primaryCond = firstCondition(dsl);
+        for (QueryAgg agg : grouped.values()) {
+            final Map<String, Map<String, Object>> cache = new HashMap<String, Map<String, Object>>();
+            final Map<String, Object> displayRow = aggregateRow(agg, primaryCond, today);
+            boolean ok = ConditionEvaluator.matches(dsl, displayRow, new java.util.function.Function<JSONObject, Map<String, Object>>() {
+                @Override
+                public Map<String, Object> apply(JSONObject c) {
+                    String k = ConditionEvaluator.windowKey(c);
+                    Map<String, Object> cached = cache.get(k);
+                    if (cached == null) {
+                        cached = aggregateRow(agg, c, today);
+                        cache.put(k, cached);
+                    }
+                    return cached;
+                }
+            });
+            if (ok) out.matched.add(displayRow);
         }
-        return filtered;
+        // 与旧 SQL ORDER BY conversions DESC, cost DESC 保持一致：优先高转化、高花费
+        out.matched.sort(new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                int c = nz(toDec(b.get("conversions"))).compareTo(nz(toDec(a.get("conversions"))));
+                if (c != 0) return c;
+                return nz(toDec(b.get("cost"))).compareTo(nz(toDec(a.get("cost"))));
+            }
+        });
+        return out;
     }
+
+    private static JSONObject firstCondition(String dslJson) {
+        try {
+            JSONObject dsl = JSON.parseObject(dslJson);
+            JSONArray groups = dsl.getJSONArray("groups");
+            for (int i = 0; i < groups.size(); i++) {
+                JSONArray cs = groups.getJSONObject(i).getJSONArray("conditions");
+                if (cs != null && !cs.isEmpty()) return cs.getJSONObject(0);
+            }
+        } catch (Exception ignore) {}
+        return new JSONObject();
+    }
+
+    /** 按条件的时间窗口汇总该搜索词的数据，返回可直接用于展示/判定的行 */
+    private Map<String, Object> aggregateRow(QueryAgg agg, JSONObject cond, LocalDate today) {
+        LocalDate[] range = ConditionEvaluator.windowRange(cond, today);
+        BigDecimal clicks = BigDecimal.ZERO, impressions = BigDecimal.ZERO, cost = BigDecimal.ZERO,
+                conversions = BigDecimal.ZERO, sales = BigDecimal.ZERO;
+        Map<LocalDate, BigDecimal[]> sub = agg.days.subMap(range[0], true, range[1], true);
+        for (BigDecimal[] t : sub.values()) {
+            clicks = clicks.add(t[IDX_CLICKS]);
+            impressions = impressions.add(t[IDX_IMPRESSIONS]);
+            cost = cost.add(t[IDX_COST]);
+            conversions = conversions.add(t[IDX_CONVERSIONS]);
+            sales = sales.add(t[IDX_SALES]);
+        }
+        Map<String, Object> row = new HashMap<String, Object>(agg.meta);
+        row.put("clicks", clicks);
+        row.put("impressions", impressions);
+        row.put("cost", cost);
+        row.put("conversions", conversions);
+        row.put("sales", sales);
+        return row;
+    }
+
+    private static LocalDate parseDate(Object o) {
+        if (o == null) return null;
+        String s = String.valueOf(o).trim();
+        if (s.length() > 10) s = s.substring(0, 10);
+        try { return LocalDate.parse(s); } catch (Exception e) { return null; }
+    }
+
+    private static BigDecimal nz(BigDecimal v) { return v == null ? BigDecimal.ZERO : v; }
 
     /** 把扫描行转成前端可直接展示的候选（ID/金额一律字符串，避免精度丢失） */
     private Map<String, Object> candidateView(AutoKeywordRule rule, Map<String, Object> row) {
@@ -558,7 +683,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         }
         // 广告组默认竞价模式下读不到广告组默认竞价：不写入，标记为信息不全
         if ("N/A".equals(String.valueOf(view.get("bid")))) return "SKIP_INVALID";
-        // 阈值/ACOS 已在 scanRows 由条件组 DSL 精筛，此处只做去重判定
+        // 阈值/ACOS 已在 scanCandidates 由条件组 DSL 精筛，此处只做去重判定
         if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) return "SKIP_ADDED";
         if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText.trim(), "EXACT") > 0) {
             return "SKIP_DUP";
