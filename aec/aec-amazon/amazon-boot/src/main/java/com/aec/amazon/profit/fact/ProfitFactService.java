@@ -462,22 +462,32 @@ public class ProfitFactService {
         jdbc.update("DELETE FROM fact_fee_line WHERE source_type='EST' AND stat_date BETWEEN ? AND ?", begin, end);
         String cols = "INSERT INTO fact_fee_line (source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, "
                 + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) ";
+        // FBA 预估表未覆盖的 SKU：回退该 SKU+站点+店铺历史结算 FBA 配送费实际均值/件（真实结算来源，非臆造）
+        String fbaHist = "LEFT JOIN (SELECT s.amazonAuthId auth, m.marketplaceId mid, s.sku, "
+                + " SUM(IFNULL(s.quantity_purchased,0)) qty, SUM(IFNULL(s.amount,0)) amt "
+                + " FROM t_amz_settlement_report s JOIN t_marketplace m ON m.point_name=s.marketplace_name "
+                + " WHERE s.transaction_type='Order' AND s.amount_type IN ('ItemFees','ItemFee') "
+                + "   AND s.amount_description='FBAPerUnitFulfillmentFee' AND s.sku IS NOT NULL AND s.sku<>'' AND s.sku NOT LIKE 'amzn.%' "
+                + " GROUP BY s.amazonAuthId, m.marketplaceId, s.sku "
+                + " HAVING SUM(IFNULL(s.quantity_purchased,0)) > 0 AND SUM(IFNULL(s.amount,0)) < 0) fh "
+                + " ON fh.auth=i.amazon_auth_id AND fh.mid=i.marketplace_id AND fh.sku=i.sku ";
         String base = " FROM fact_order_item i LEFT JOIN t_amazon_auth a ON a.id=i.amazon_auth_id "
                 + "LEFT JOIN t_fba_estimated_fees e ON e.sku=i.sku AND e.asin=i.asin AND e.amazonAuthId=i.amazon_auth_id AND e.marketplaceid=i.marketplace_id "
+                + fbaHist
                 + "WHERE i.stat_date BETWEEN ? AND ? AND i.is_canceled=0 AND i.is_multichannel=0 "
                 + "AND i.sku IS NOT NULL AND i.sku<>'' AND i.sku NOT LIKE 'amzn.%' AND IFNULL(i.quantity,0) > 0 ";
         int comm = jdbc.update(cols + "SELECT 'EST', CONCAT('EST_COMM#', i.amazon_order_id, '#', i.sku), 'AMAZON_COMMISSION_EST', "
-                + " -ROUND(COALESCE(e.estimated_referral_fee_per_unit * i.quantity, IFNULL(i.item_price,0) * 0.15), 4), "
+                + " -ROUND(COALESCE(NULLIF(e.estimated_referral_fee_per_unit,0) * i.quantity, IFNULL(i.item_price,0) * 0.15), 4), "
                 + " i.stat_date, i.stat_date, NULL, i.amazon_auth_id, i.marketplace_id, a.shop_id, i.sku, i.asin, i.amazon_order_id, i.currency, "
-                + " 'G0', 'NONE', CONCAT('est_referral=', COALESCE(e.estimated_referral_fee_per_unit, IFNULL(i.item_price,0)/i.quantity*0.15)), NULL, ? "
+                + " 'G0', 'NONE', CONCAT('est_referral=', COALESCE(NULLIF(e.estimated_referral_fee_per_unit,0), IFNULL(i.item_price,0)/i.quantity*0.15)), NULL, ? "
                 + base + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='SETTLEMENT' AND f.amazon_order_id=i.amazon_order_id "
                 + "   AND f.sku=i.sku AND f.amazon_auth_id=i.amazon_auth_id AND f.fee_code IN ('AMAZON_COMMISSION','AMAZON_COMMISSION_1'))",
                 CALC_VERSION, begin, end);
         int ful = jdbc.update(cols + "SELECT 'EST', CONCAT('EST_FUL#', i.amazon_order_id, '#', i.sku), 'FBA_FULFILLMENT_EST', "
-                + " -ROUND(e.expected_fulfillment_fee_per_unit * i.quantity, 4), "
+                + " -ROUND(COALESCE(NULLIF(e.expected_fulfillment_fee_per_unit,0), -fh.amt/NULLIF(fh.qty,0)) * i.quantity, 4), "
                 + " i.stat_date, i.stat_date, NULL, i.amazon_auth_id, i.marketplace_id, a.shop_id, i.sku, i.asin, i.amazon_order_id, i.currency, "
-                + " 'G0', 'NONE', CONCAT('est_fulfillment=', e.expected_fulfillment_fee_per_unit), NULL, ? "
-                + base + " AND e.expected_fulfillment_fee_per_unit IS NOT NULL "
+                + " 'G0', 'NONE', CONCAT('est_fulfillment=', COALESCE(NULLIF(e.expected_fulfillment_fee_per_unit,0), -fh.amt/NULLIF(fh.qty,0), 'hist_avg')), NULL, ? "
+                + base + " AND COALESCE(NULLIF(e.expected_fulfillment_fee_per_unit,0), -fh.amt/NULLIF(fh.qty,0)) IS NOT NULL "
                 + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='SETTLEMENT' AND f.amazon_order_id=i.amazon_order_id "
                 + "   AND f.sku=i.sku AND f.amazon_auth_id=i.amazon_auth_id AND f.fee_code IN ('FBA_FULFILLMENT_FEE','FBA_FULFILLMENT_FEE_1'))",
                 CALC_VERSION, begin, end);
