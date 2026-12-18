@@ -21,7 +21,7 @@
                 AND i.marketplaceid = t_replenish_result.marketplaceid
                 AND i.sku = t_replenish_result.sku
            LEFT JOIN t_product_in_opt opt ON opt.pid = i.id
-          WHERE a.shop_id = t_replenish_result.shopid AND IFNULL(opt.msku,'') <> '' LIMIT 1) AS parentMsku
+          WHERE a.shop_id = t_replenish_result.shopid AND IFNULL(opt.msku,'') != '' LIMIT 1) AS parentMsku
     </sql>
 
     <!-- 批量 upsert：uk_product(shopid,msku,marketplaceid) 冲突更新，保留首次生成时间 -->
