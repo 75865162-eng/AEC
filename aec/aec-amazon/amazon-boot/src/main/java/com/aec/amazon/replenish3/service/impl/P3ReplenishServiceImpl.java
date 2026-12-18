@@ -3,8 +3,8 @@ package com.aec.amazon.replenish3.service.impl;
 import com.aec.amazon.replenish3.engine.InventorySimulationEngine;
 import com.aec.amazon.replenish3.engine.ReplenishAdviceEngine;
 import com.aec.amazon.replenish3.engine.ReplenishScenarioEngine;
-import com.aec.amazon.replenish3.engine.SeasonFactorEngine;
 import com.aec.amazon.replenish3.mapper.P3ReplenishMapper;
+import com.aec.amazon.strategy.engine.SeasonWeightRatio;
 import com.aec.amazon.replenish3.pojo.entity.ProductReplenishScenario;
 import com.aec.amazon.replenish3.service.IP3ReplenishService;
 import lombok.RequiredArgsConstructor;
@@ -34,8 +34,6 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
     private InventorySimulationEngine simEngine;
     @Resource
     private ReplenishAdviceEngine adviceEngine;
-    @Resource
-    private SeasonFactorEngine seasonFactorEngine;
 
     /** 清库存标签：命中即强制建议量=0（最高优先级红线，任何系数不可覆盖） */
     private static final java.util.Set<String> CLEARANCE_TAGS = java.util.Collections.unmodifiableSet(
@@ -117,12 +115,15 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             scanned++;
 
             Map<String, Object> fc = forecastMap.get(key(sku, market));
-            BigDecimal natural = fc == null ? null : toDec(fc.get("naturalForecast"));
-            BigDecimal adInc = fc == null ? null : toDec(fc.get("adIncremental"));
+            // 2026-12-18 融合口径：日需求基数统一为 P0 加权日均 × 淡旺季权重比；P1 仅保留置信度供场景风控展示
+            BigDecimal avgSales = toDec(r.get("avgSales"));
+            Integer salesMonth = toInt(r.get("salesMonth"));
+            boolean dataEnough = isTrue(r.get("dataEnough"));
             String confidence = fc == null ? "LOW" : str(fc.get("confidence"));
-            boolean lowBase = fc != null && isTrue(fc.get("lowBaseRisk"));
+            boolean lowBase = (salesMonth == null || salesMonth < 30) || !dataEnough
+                    || (fc != null && isTrue(fc.get("lowBaseRisk")));
 
-            // 季节权重：asin+站点精确 → asin 回灌 → 父级继承 → 阶段判定 + 数量系数
+            // 季节权重：asin+站点精确 → asin 回灌 → 父级继承 → 阶段判定 + 权重比
             String asin = str(r.get("asin"));
             String keyAsin = asin.isEmpty() ? sku : asin;
             Map<String, Object> w = weightByAsinMarket.get(key(keyAsin, market));
@@ -136,42 +137,45 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             Map<Integer, Integer> arrivalByDay = simEngine.buildArrivals(today, arrivals);
             Integer fba = toInt(r.get("fbaAvailable"));
             Integer fbaReserved = toInt(r.get("fbaReserved"));
+            Integer fbaInW = toInt(r.get("fbaInboundWorking"));
+            Integer fbaInS = toInt(r.get("fbaInboundShipped"));
+            Integer fbaInR = toInt(r.get("fbaInboundReceived"));
             Integer leadDays = toInt(r.get("leadDays"));
             String leadDetail = str(r.get("leadDetail"));
             java.sql.Date stockoutDate = toDate(r.get("stockoutDate"));
 
-            // ---- 季节配置/规则（店铺级缓存）：安全天数、目标覆盖天数、季节强度 ----
+            // ---- 店铺配置/规则（店铺级缓存）：安全天数、目标覆盖天数 ----
             String shopid = str(r.get("shopid"));
             Map<String, Object> cfg = cfgCache.computeIfAbsent(shopid, k -> mapper.selectReplenishConfig(k));
             Map<String, Object> rule = ruleCache.computeIfAbsent(shopid, k -> mapper.selectRule(k));
             boolean seasonEnabled = isTrue(cfg == null ? null : cfg.get("season_enabled"));
-            double intensity = doubleVal(cfg == null ? null : cfg.get("season_intensity"));
             int coverDays = intOr(rule, "target_cover_days", 30);
             int safetyDays = intOr(rule, "safe_days", 10);
 
-            // 到货月 = 目标月（季节应对到货后的覆盖窗口，而非当前月）
+            // 到货月 = 目标月（淡旺季权重比取到货月权重 ÷ 当前月权重）
             Date arriveDate = plusDays(today, leadDays == null ? 0 : leadDays);
             int targetMonth = monthOf(arriveDate);
             String phase = adviceEngine.seasonPhase(targetMonth, weightOf);
             Integer targetWeight = weightOf.apply(targetMonth);
 
-            // 季节数量系数：把 W1~W12 权重换算成到货窗口需求系数（季节只在此处乘一次）
+            // 淡旺季权重比 R（唯一定义 SeasonWeightRatio：上限2.0，低基数只降不升；开关关闭→1）
             int[] w12 = parseWeights(fw);
-            double effIntensity = seasonEnabled ? intensity : 0;
-            SeasonFactorEngine.SeasonFactor sf = seasonFactorEngine.seasonFactor(
-                    w12, today, arriveDate, coverDays, effIntensity, lowBase);
-            BigDecimal seasonFactor = sf.effFactor;
+            double weightRatio = seasonEnabled ? SeasonWeightRatio.ratio(w12, monthOf(today), targetMonth, lowBase) : 1.0;
 
-            // 有效在途：仅「到货日 ≤ 今天 + 补货周期 + 覆盖天数 + 安全天数」的在途可抵扣（晚到的在途不提前抵扣）
-            int horizonDays = (leadDays == null ? 0 : leadDays) + coverDays + safetyDays;
-            int effectiveInbound = 0;
-            if (arrivalByDay != null) {
-                for (Map.Entry<Integer, Integer> e : arrivalByDay.entrySet()) {
-                    if (e.getKey() <= horizonDays) effectiveInbound += e.getValue();
-                }
+            // 基准 30 天需求 = 加权日均(店铺日销公式) × 30 × 淡旺季权重比 R；广告增量当前恒 0（不与历史总销量重复）
+            BigDecimal natural = null;
+            if (dataEnough && avgSales != null && avgSales.compareTo(BigDecimal.ZERO) > 0) {
+                natural = avgSales.multiply(BigDecimal.valueOf(30))
+                        .multiply(BigDecimal.valueOf(weightRatio))
+                        .setScale(2, RoundingMode.HALF_UP);
             }
-            // 库存位置（与 P0 主引擎一致）：FBA可售(扣预留) + 有效在途
+            BigDecimal adInc = BigDecimal.ZERO;
+
+            // 库存位置（与 P0 主引擎一致）：max(0, FBA可用 + FBA在途W/S/R − FBA预留)
             int fbaAvail = Math.max(0, (fba == null ? 0 : fba)
+                    - (fbaReserved == null ? 0 : fbaReserved));
+            int position = Math.max(0, (fba == null ? 0 : fba) + (fbaInW == null ? 0 : fbaInW)
+                    + (fbaInS == null ? 0 : fbaInS) + (fbaInR == null ? 0 : fbaInR)
                     - (fbaReserved == null ? 0 : fbaReserved));
 
             // 清库存红线：C_CLEAR / F_CLEARANCE → 强制建议量=0（任何系数不可覆盖）
@@ -194,8 +198,7 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
                 scenarioEngine.evaluate(s, natural, adInc, confidence, lowBase);
                 scenarioCount.merge(scenario, 1, Integer::sum);
 
-                // 2) 逐日模拟（用场景 forecast30 作为日均基准）
-                // P2 历史叠加 × 季节系数：复用主引擎 hist_coef，季节系数按到货窗口加权乘入（季节唯一入口）
+                // 2) 逐日模拟（用场景 forecast30 作为日均基准；淡旺季权重比已乘入 natural30，不再叠加季节系数）
                 BigDecimal daily = s.getForecast30();
                 double histCoef = toDouble(r.get("histCoef"));
                 if (daily != null) {
@@ -203,9 +206,8 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
                         daily = daily.multiply(BigDecimal.valueOf(histCoef)).setScale(4, java.math.RoundingMode.HALF_UP);
                         appendReason(s, "历史同期叠加系数×" + histCoef);
                     }
-                    if (seasonFactor.compareTo(BigDecimal.ONE) != 0) {
-                        daily = daily.multiply(seasonFactor).setScale(4, java.math.RoundingMode.HALF_UP);
-                        appendReason(s, sf.detail);
+                    if (Math.abs(weightRatio - 1.0) > 1e-9) {
+                        appendReason(s, "淡旺季权重比×" + BigDecimal.valueOf(weightRatio).setScale(4, java.math.RoundingMode.HALF_UP));
                     }
                 }
                 InventorySimulationEngine.SimResult sim = simEngine.simulate(
@@ -233,7 +235,8 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
                     s.setAlertType("OVERSTOCK");
                     appendReason(s, "清库存标签(C_CLEAR/F_CLEARANCE),强制建议量=0");
                 } else {
-                    adviceEngine.fillAdvice(s, sim.dailySales, fbaAvail, effectiveInbound, leadDays, coverDays, safetyDays);
+                    // 与 P0 同一库存位置口径：FBA可用+FBA在途W/S/R−预留（不再把采购在途提前抵扣）
+                    adviceEngine.fillAdvice(s, sim.dailySales, position, 0, leadDays, coverDays, safetyDays);
                 }
                 Date effectiveStockout = sim.firstStockoutDay == null ? stockoutDate : s.getFirstStockoutDate();
                 adviceEngine.fillLatestShipDate(s, effectiveStockout, leadDays, leadDetail);
@@ -280,18 +283,38 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
         out.put("found", true);
         out.put("sku", sku);
 
-        // 精确匹配 sku+market；market 为空则按 sku 匹配任意站点，优先取有有效 natural 的行
-        Map<String, Object> fc = null;
-        boolean exact = marketplaceid != null && !marketplaceid.isEmpty();
-        for (Map<String, Object> f : mapper.selectForecastSource()) {
-            if (!sku.equals(str(f.get("sku")))) continue;
-            if (exact && !marketplaceid.equals(str(f.get("marketplaceid")))) continue;
-            fc = f;
-            if (toDec(f.get("naturalForecast")) != null) break; // 取到有效值即停
+        // 融合口径：基准30天需求 = 加权日均 × 30 × 淡旺季权重比 R × 历史系数（与 P3 重算/BASE 场景一致）
+        BigDecimal avgSales = toDec(hit.get("avgSales"));
+        Integer salesMonth = toInt(hit.get("salesMonth"));
+        boolean dataEnough = isTrue(hit.get("dataEnough"));
+        boolean lowBaseSim = salesMonth == null || salesMonth < 30 || !dataEnough;
+        Date todaySim = new Date();
+        Integer leadSim = toInt(hit.get("leadDays"));
+        int targetMonthSim = monthOf(plusDays(todaySim, leadSim == null ? 0 : leadSim));
+        // 解析权重（asin+站点 → asin → 父级）
+        String asinSim = str(hit.get("asin"));
+        String keyAsinSim = asinSim.isEmpty() ? sku : asinSim;
+        String marketSim = str(hit.get("marketplaceid"));
+        Map<String, Object> wSim = null;
+        for (Map<String, Object> ww : mapper.selectWeights()) {
+            String wa = str(ww.get("asin"));
+            String wk = wa.isEmpty() ? str(ww.get("sku")) : wa;
+            if (!wk.equals(keyAsinSim)) continue;
+            if (wSim == null) wSim = ww;
+            if (marketSim.equals(str(ww.get("marketplaceid")))) { wSim = ww; break; }
         }
-        BigDecimal natural = fc == null ? null : toDec(fc.get("naturalForecast"));
-        BigDecimal ad = fc == null ? BigDecimal.ZERO : toDec(fc.get("adIncremental"));
-        BigDecimal base = natural == null ? null : natural.add(ad == null ? BigDecimal.ZERO : ad);
+        Map<String, Object> cfgSim = mapper.selectReplenishConfig(str(hit.get("shopid")));
+        boolean seasonOnSim = isTrue(cfgSim == null ? null : cfgSim.get("season_enabled"));
+        double ratioSim = seasonOnSim ? SeasonWeightRatio.ratio(parseWeights(wSim), monthOf(todaySim), targetMonthSim, lowBaseSim) : 1.0;
+        BigDecimal base = null;
+        if (dataEnough && avgSales != null && avgSales.compareTo(BigDecimal.ZERO) > 0) {
+            base = avgSales.multiply(BigDecimal.valueOf(30)).multiply(BigDecimal.valueOf(ratioSim))
+                    .setScale(2, RoundingMode.HALF_UP);
+            double hcSim = toDouble(hit.get("histCoef"));
+            if (hcSim > 0 && Math.abs(hcSim - 1.0) > 1e-9) {
+                base = base.multiply(BigDecimal.valueOf(hcSim)).setScale(2, RoundingMode.HALF_UP);
+            }
+        }
 
         List<InventorySimulationEngine.Arrival> arrivals = new ArrayList<>();
         Date today = new Date();

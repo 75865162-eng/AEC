@@ -25,17 +25,17 @@
 			</el-alert>
 
 			<template v-if="data.seasonFactor != null">
-				<el-divider content-position="left">淡旺季影响因子</el-divider>
+				<el-divider content-position="left">淡旺季权重比</el-divider>
 				<el-descriptions :column="3" border size="small">
 					<el-descriptions-item label="基准月销量(近30天)">{{ data.baseMonthSales == null ? '-' : data.baseMonthSales }}</el-descriptions-item>
-					<el-descriptions-item label="当前月档位">{{ data.currentMonthTier == null ? '-' : data.currentMonthTier }}</el-descriptions-item>
-					<el-descriptions-item label="到货月档位">{{ data.targetMonthTier == null ? '-' : data.targetMonthTier }}</el-descriptions-item>
-					<el-descriptions-item label="影响强度">{{ data.seasonIntensity == null ? '-' : (data.seasonIntensity * 100) + '%' }}</el-descriptions-item>
-					<el-descriptions-item label="季节系数 S_eff"><b class="hl">{{ data.seasonFactor }}</b></el-descriptions-item>
-					<el-descriptions-item label="到货窗口预估月销量"><b class="hl">{{ data.forecastMonthSales == null ? '-' : data.forecastMonthSales }}</b></el-descriptions-item>
+					<el-descriptions-item label="当前月权重">{{ data.currentMonthTier == null ? '-' : data.currentMonthTier }}</el-descriptions-item>
+					<el-descriptions-item label="到货月权重">{{ data.targetMonthTier == null ? '-' : data.targetMonthTier }}</el-descriptions-item>
+					<el-descriptions-item label="淡旺季权重比 R"><b class="hl">{{ data.seasonFactor }}</b></el-descriptions-item>
+					<el-descriptions-item label="预估月销量(近30天×R)"><b class="hl">{{ data.forecastMonthSales == null ? '-' : data.forecastMonthSales }}</b></el-descriptions-item>
+					<el-descriptions-item label="影响强度">已停用（不再使用）</el-descriptions-item>
 				</el-descriptions>
 				<el-alert :closable="false" type="info" style="margin-top:8px"
-					title="淡旺季（到货窗口法）：月季节指数 f_m = clamp(w_m ÷ w̄, 0.5, 2.0)，w̄=已配置月份权重均值；窗口均值 S = 到货日（今天+补货周期）起目标覆盖天数内逐日 f_m 的平均；季节系数 S_eff = 1 + (S − 1) × 影响强度（低基数=近30天销量<30或上架≤30天 时强度折半）；到货窗口预估月销量 = 近30天销量 × S_eff；最终日均 = 加权日均 × S_eff × 历史系数 histCoef；目标库存 = ⌈最终日均 × (补货周期+目标覆盖天数+安全库存天数)⌉；库存位置 = max(0, FBA可用+在途−预留)；建议补货量 = max(0, 目标库存−库存位置)，最终量按 MOQ/包装向上取整；清库存标签 C_CLEAR/F_CLEARANCE 强制 0；开关关闭/强度0/无权重/近30天销量≤0 时 S_eff=1。" />
+					title="淡旺季（权重比直达）：淡旺季权重比 R = 到货月权重 ÷ 当前月权重（权重 W1~W12，10~100；上限 2.0，下限 0.5；低基数=近30天销量<30 或 数据不足 时只降不升，R 上限 1.0；到货月=今天+补货总周期所在月份）；预估月销量 = 近30天销量 × R；最终日均 = 加权日均 × R × 历史系数 histCoef；目标库存 = ⌈最终日均 × (补货周期+目标覆盖天数+安全库存天数)⌉；库存位置 = max(0, FBA可用+在途W/S/R−预留)；建议补货量 = max(0, 目标库存−库存位置)，不做 MOQ/包装取整；清库存标签 C_CLEAR/F_CLEARANCE 强制 0；开关关闭/无权重/权重≤0/近30天销量≤0 时 R=1。" />
 			</template>
 
 			<!-- P2 历史同期叠加层：乘在已算结果上的额外一层，捕捉促销等非季节波动 -->
@@ -79,10 +79,10 @@
 
 			<el-divider content-position="left">补货建议计算过程</el-divider>
 			<el-descriptions :column="3" border size="small">
-				<el-descriptions-item label="最终日均(加权日均×季节系数×历史系数)">{{ finalDaily == null ? '-' : finalDaily }}</el-descriptions-item>
+				<el-descriptions-item label="最终日均(加权日均×权重比R×历史系数)">{{ finalDaily == null ? '-' : finalDaily }}</el-descriptions-item>
 				<el-descriptions-item label="目标库存">{{ data.targetStock == null ? '数据不足' : data.targetStock }}</el-descriptions-item>
 				<el-descriptions-item label="建议补货量">{{ data.suggestQty == null ? '-' : data.suggestQty }}</el-descriptions-item>
-				<el-descriptions-item label="MOQ / 包装倍数">{{ data.moq }} / {{ data.packSize }}</el-descriptions-item>
+				<el-descriptions-item label="MOQ / 包装倍数(不参与取整)">{{ data.moq }} / {{ data.packSize }}</el-descriptions-item>
 				<el-descriptions-item label="最终建议量"><b class="hl">{{ data.finalQty == null ? '-' : data.finalQty }}</b></el-descriptions-item>
 				<el-descriptions-item label="建议采购日">{{ fmt(data.suggestPurchaseDate) }}</el-descriptions-item>
 				<el-descriptions-item label="建议发货日">{{ fmt(data.suggestShipDate) }}</el-descriptions-item>
@@ -134,7 +134,7 @@
 		const c = data.value && data.value.histCoef;
 		if (c == null || Number(c) === 1) return '历史系数 = 1.00，本次未对补货量施加额外影响（无可靠历史数据时自动回退）。';
 		const pct = ((Number(c) - 1) * 100).toFixed(1);
-		return `历史系数 = ${c}，对当前已算结果${Number(c) > 1 ? '上修' : '下修'} ${Math.abs(pct)}%；只捕捉 W1~W12 未表达的非季节波动（如促销），不重复计算季节。`;
+		return `历史系数 = ${c}，对最终日均${Number(c) > 1 ? '上修' : '下修'} ${Math.abs(pct)}%；只捕捉 W1~W12 未表达的非季节波动（如促销），不重复计算淡旺季权重比。`;
 	});
 
 	const finalDaily = computed(() => {

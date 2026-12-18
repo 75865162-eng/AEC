@@ -26,6 +26,9 @@ public interface ReplenishResultMapper {
     /** 主页面分页查询。 */
     IPage<ReplenishResultVo> selectResultPage(Page<?> page, @Param("param") ReplenishResultDTO param);
 
+    /** 列表（不分页，供父SKU聚合后手工分页）。 */
+    List<ReplenishResultVo> selectResultList(@Param("param") ReplenishResultDTO param);
+
     /** 详情追溯。 */
     ReplenishResultVo selectById(@Param("id") Long id);
 

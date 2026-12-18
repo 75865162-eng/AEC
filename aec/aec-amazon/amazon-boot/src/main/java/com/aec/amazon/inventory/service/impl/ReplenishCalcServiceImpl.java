@@ -27,8 +27,8 @@ import com.aec.amazon.inventory.mapper.ReplenishCalcMapper;
 import com.aec.amazon.inventory.mapper.ReplenishResultMapper;
 import com.aec.amazon.inventory.pojo.vo.ReplenishCalcSourceVo;
 import com.aec.amazon.inventory.pojo.vo.ReplenishResultVo;
-import com.aec.amazon.replenish3.engine.SeasonFactorEngine;
 import com.aec.amazon.strategy.engine.HistorySeasonEngine;
+import com.aec.amazon.strategy.engine.SeasonWeightRatio;
 
 import lombok.RequiredArgsConstructor;
 
@@ -47,12 +47,13 @@ import lombok.RequiredArgsConstructor;
  *  - 补货总周期 leadDays 按实际物流路径，两条路径不叠加：
  *    路径1 国内直发FBA = 采购 + 国内处理 + 头程 + FBA接收
  *    路径2 海外仓中转 = 采购 + 国内处理 + 头程(国内->海外仓) + 海外仓处理 + FBA接收
- *  - 季节系数 S_eff：到货窗口逐日加权（SeasonFactorEngine，与 P3 同口径）；低基数 λ 折半
+ *  - 淡旺季权重比 R：到货月权重 ÷ 当前月权重（SeasonWeightRatio；上限2.0，低基数只降不升；开关关闭/无权重→1）
  *  - 历史系数 histCoef：去年同窗口叠加层（HistorySeasonEngine，见 P2）
- *  - 最终日均 effAvg = avgSales × S_eff × histCoef
+ *  - 最终日均 effAvg = avgSales × R × histCoef
+ *  - 预估月销量 forecastMonthSales = 近30天销量 × R
  *  - 目标库存 targetStock = ceil(effAvg × (leadDays + targetCoverDays + safeDays))
  *  - 建议补货 suggestQty = MAX(0, targetStock - inventoryPosition)
- *  - 最终量 finalQty = 按 MOQ 与包装倍数向上取整（MOQ 优先）；清库存标签强制 0
+ *  - 最终量 finalQty = suggestQty（2026-12-18 起不再按 MOQ/包装取整）；清库存标签强制 0
  *  - 覆盖天数 coverDays = inventoryPosition / avgSales（avgSales<=0 时为 null，不除零）
  *  - 预计断货 stockoutDate = 今日 + floor(coverDays) 天
  *
@@ -67,7 +68,6 @@ public class ReplenishCalcServiceImpl {
     private final ReplenishResultMapper resultMapper;
     private final IDaysalesFormulaService daysalesFormulaService;
     private final HistorySeasonEngine historySeasonEngine;
-    private final SeasonFactorEngine seasonFactorEngine;
 
     /**
      * 系统内置默认备货规则：当店铺无任何规则、或规则均未命中时使用。
@@ -388,11 +388,10 @@ public class ReplenishCalcServiceImpl {
         Date arriveDate = plusDays(today, leadDays);
         r.setArriveDate(arriveDate);
 
-        // ---- 淡旺季到货窗口季节系数（与 P3 SeasonFactorEngine 同口径）----
-        // f_m = clamp(w_m / w̄, 0.5, 2.0)；S = 到货日→到货日+目标覆盖天数逐日 f_m 均值；
-        // S_eff = 1 + (S - 1) × λ（低基数 λ 折半）；预估月销量 = 近30天销量 × S_eff。
-        // 开关关闭/强度0/无权重/近30天销量<=0 => S_eff=1，对补货量零影响。
-        // P1：季节来源按 season_source 选择——W12=统一权重表(默认)，WORKBOOK=旧工作簿档位(回退)
+        // ---- 淡旺季权重比 R（v2：取消季节系数/到货窗口层，只靠淡旺季权重直达）----
+        // R = 到货月权重 ÷ 当前月权重（上限2.0，低基数只降不升）；预估月销量 = 近30天销量 × R。
+        // 开关关闭/无权重/档位<=0/近30天销量<=0 => R=1，对补货量零影响。
+        // 季节来源按 season_source 选择——W12=统一权重表(默认)，WORKBOOK=旧工作簿档位(回退)
         int[] w12 = (ctx != null && "W12".equals(ctx.seasonSource))
                 ? ctx.weightByAsin.get(nvl(src.getAsin(), src.getSku())) : null;
         boolean lowBase = s30 < 30 || isNewProduct(src.getOpenDate(), 30);
@@ -406,7 +405,7 @@ public class ReplenishCalcServiceImpl {
         r.setSeasonFactor(BigDecimal.valueOf(season.factor).setScale(4, RoundingMode.HALF_UP));
         r.setForecastMonthSales(season.forecast == null ? null
                 : BigDecimal.valueOf(season.forecast).setScale(2, RoundingMode.HALF_UP));
-        double p0 = avg * season.factor; // 当前已算结果（含季节因子）
+        double p0 = avg * season.factor; // 加权日均 × 淡旺季权重比 R
 
         // ---- P2：历史同期销量叠加层 histCoef（乘在 P0 上的额外一层）----
         double histCoef = 1.0;
@@ -441,7 +440,7 @@ public class ReplenishCalcServiceImpl {
             r.setStockoutDate(plusDays(today, (int) stockoutDays));
         }
 
-        // ---- 建议补货量（库存位置法 + MOQ/包装取整；日均已按到货窗口季节系数与历史系数调整）----
+        // ---- 建议补货量（库存位置法；日均已按淡旺季权重比与历史系数调整；不再按 MOQ/包装取整）----
         boolean clearance = ctx != null && ctx.clearanceKeys != null
                 && ctx.clearanceKeys.contains(clearanceKey(r.getSku(), r.getMarketplaceid()));
         if (dataEnough && effAvg > 0) {
@@ -458,8 +457,8 @@ public class ReplenishCalcServiceImpl {
             int suggest = Math.max(0, target - position);
             r.setTargetStock(target);
             r.setSuggestQty(suggest);
-            int finalQty = roundUpByMoqAndPack(suggest, moq, pack);
-            r.setFinalQty(finalQty);
+            // 2026-12-18 用户拍板：不需要套 MOQ/包装取整，最终量=未取整建议量
+            r.setFinalQty(suggest);
 
             // 建议日期：以"需在断货前到货"倒推
             r.setSuggestArriveDate(r.getStockoutDate());
@@ -522,11 +521,11 @@ public class ReplenishCalcServiceImpl {
     }
 
     /**
-     * 解析商品详情工作簿的旺季 12 月档位矩阵，计算淡旺季影响因子。
+     * 解析商品详情工作簿的旺季 12 月档位矩阵，计算淡旺季权重比。
      * - 基准月销量 = 近30天销量(s30)；当前月 = 今天月份；目标月 = 到货月份。
-     * - 档位比 = 到货月档位 / 当前月档位；预估月销量 = 基准 × 档位比。
-     * - 影响因子 = 1 + (档位比 - 1) × 强度。
-     * 任何缺失(配置关闭/强度<=0/无档位/当前档位<=0)均返回 factor=1，对现有补货量零影响。
+     * - 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（上限2.0，低基数只降不升）。
+     * - 预估月销量 = 基准 × R。
+     * 任何缺失(配置关闭/无档位/当前档位<=0)均返回 factor=1，对现有补货量零影响。
      */
     private SeasonInfo resolveSeason(String workbookDetail, int baseSales, Date today, Date arriveDate,
                                      int coverDays, Map<String, Object> seasonCfg, boolean lowBase) {
@@ -548,28 +547,26 @@ public class ReplenishCalcServiceImpl {
     }
 
     /**
-     * 两条季节路径共用核心计算（v1.0 到货窗口法，口径与 P3 SeasonFactorEngine 一致）：
-     * - 月季节指数 f_m = clamp(w_m / w̄, 0.5, 2.0)，w̄=全年已配置月份均值；
-     * - 窗口系数 S = 到货日→到货日+目标覆盖天数逐日 f_m 的算术平均；
-     * - 生效系数 S_eff = 1 + (S - 1) × λ（λ=强度；低基数 λ 折半）；
-     * - 预估月销量 = 近30天销量 × S_eff。
-     * 开关关闭/强度<=0/无权重/近30天销量<=0 → 系数恒为 1（零影响）。
+     * 两条淡旺季路径共用核心计算（v2 权重比直达，口径与 P3 统一）：
+     * - 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（SeasonWeightRatio：上限2.0，低基数只降不升）；
+     * - 预估月销量 = 近30天销量 × R；最终日均 = 加权日均 × R × 历史系数；
+     * - 开关关闭/无权重/档位<=0/近30天销量<=0 → R=1（零影响）。
+     * 注：season_intensity 保留落库快照，但已不参与计算（季节系数/影响强度已取消）。
      */
     private SeasonInfo calcSeasonFromWeights(int[] weights, int baseSales, Date today, Date arriveDate,
                                              int coverDays, Map<String, Object> seasonCfg, boolean lowBase,
                                              SeasonInfo s) {
         s.intensity = BigDecimal.valueOf(seasonIntensityOf(seasonCfg)).setScale(2, RoundingMode.HALF_UP);
         boolean enabled = seasonCfg != null && boolVal(seasonCfg.get("season_enabled"));
-        double intensity = seasonIntensityOf(seasonCfg);
-        if (!enabled || intensity <= 0 || baseSales <= 0 || weights == null) return s;
+        if (!enabled || baseSales <= 0 || weights == null) return s;
         int currentMonth = monthOf(today);
         int targetMonth = monthOf(arriveDate);
         s.currentTier = weights[currentMonth - 1];
         s.targetTier = weights[targetMonth - 1];
-        SeasonFactorEngine.SeasonFactor sf = seasonFactorEngine.seasonFactor(
-                weights, today, arriveDate, Math.max(1, coverDays), intensity, lowBase);
-        s.factor = sf.effFactor.doubleValue();
-        s.forecast = baseSales * s.factor;
+        if (s.currentTier == null || s.currentTier <= 0 || s.targetTier == null || s.targetTier <= 0) return s;
+        double ratio = SeasonWeightRatio.ratio(weights, currentMonth, targetMonth, lowBase);
+        s.factor = ratio;
+        s.forecast = baseSales * ratio;
         if (s.factor <= 0) s.factor = 0.0001;
         return s;
     }
@@ -730,13 +727,6 @@ public class ReplenishCalcServiceImpl {
      */
     private int chooseRoute(ReplenishCalcSourceVo src) {
         return (nz(src.getOverseaQty()) > 0 || nz(src.getOverseaToFbaQty()) > 0) ? 2 : 1;
-    }
-
-    /** 按 MOQ 与包装倍数向上取整：先满足MOQ，再按包装倍数对齐。 */
-    private int roundUpByMoqAndPack(int qty, int moq, int pack) {
-        if (qty <= 0) return 0;
-        int q = Math.max(qty, moq);
-        return (int) (Math.ceil(q / (double) pack) * pack);
     }
 
     private boolean isNewProduct(Date openDate, int days) {

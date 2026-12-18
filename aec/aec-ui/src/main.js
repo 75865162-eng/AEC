@@ -42,6 +42,7 @@ import SkuThumb from "@/components/SkuThumb"
 // 全站默认规则工具：站点显示（国家-店铺名）+ SKU 图片补齐
 import { formatSiteLabel, formatSkuImage } from '@/utils/index'
 import { enrichRowsWithImages } from '@/utils/strategyDisplay'
+import { installTableAutoFit } from '@/utils/tableFit'
 // 字典标签组件
 import DictTag from '@/components/DictTag'
 import mitt from 'mitt';
@@ -96,6 +97,7 @@ app.use(router)
 app.use(hasPerm)
 app.use(hasPermi)
 app.use(dataType)
+installTableAutoFit(router)
 app.use(print)
 app.use(plugins)
 app.directive('debounce-input', debounceInput)
