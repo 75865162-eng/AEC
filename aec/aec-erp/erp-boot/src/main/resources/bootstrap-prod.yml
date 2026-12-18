@@ -36,4 +36,10 @@ spring:
         shared-configs[1]: 
           data-id: aec-commom-ext
           refresh: true
- 
+
+# 文档API 页面(文档API菜单 iframe /swagger-ui/index.html)需要显式开启 springdoc（公共默认关闭）
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

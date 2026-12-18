@@ -479,10 +479,9 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     }
 
     @Override
-    public Map<String, Object> recalculateForecast(String mode, int targetMonth, boolean dryRun) {
+    public Map<String, Object> recalculateForecast(int targetMonth, boolean dryRun) {
         long t0 = System.currentTimeMillis();
         if (targetMonth < 1 || targetMonth > 12) targetMonth = java.time.LocalDate.now().getMonthValue();
-        String useMode = (mode == null || mode.isEmpty()) ? DemandForecastEngine.MODE_BASE_MONTH : mode;
 
         List<Map<String, Object>> src = baseMapper.selectForecastSource();
         // 断货信号索引（低基数保护）：sku+market -> dataEnough/status
@@ -523,7 +522,13 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             f.setSalesSeven(toInt(row.get("salesSeven")));
             f.setSalesFifteen(toInt(row.get("salesFifteen")));
             f.setSalesMonth(toInt(row.get("salesMonth")));
-            f.setMode(useMode);
+            // 唯一基数：P0 加权日均 avg_sales（店铺日销公式）与 P0 data_enough
+            f.setAvgSales(toDecimal(row.get("avgSales")));
+            Object dataEnoughObj = row.get("dataEnough");
+            f.setDataEnough(dataEnoughObj == null ? Boolean.FALSE
+                    : (dataEnoughObj instanceof Boolean ? (Boolean) dataEnoughObj
+                    : (dataEnoughObj instanceof Number ? ((Number) dataEnoughObj).intValue() != 0
+                    : "1".equals(String.valueOf(dataEnoughObj)) || "true".equalsIgnoreCase(String.valueOf(dataEnoughObj)))));
 
             // ---- 去年同窗口(目标月+后2月)销量：置信度诊断展示 + 降级判定，不参与预测公式 ----
             // 数据来自 P2 已落库的 t_replenish_result.history_detail（HistorySeasonEngine 权威口径）；
@@ -540,7 +545,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             ProductSeasonalityWeights sw = weightByAsinMarket.get(tagKey(keyAsin, str(row.get("marketplaceid"))));
             if (sw == null) sw = weightByAsin.get(keyAsin);
             if (sw == null) sw = parentMap.get(keyAsin);
-            // 基准月权重 = 目标月权重模式一默认相同(中性基准)；这里以当前月权重为基准
+            // 单一 P0 基数口径：基准月权重=当前月权重；到货/目标月权重用于 R
             int currentMonth = java.time.LocalDate.now().getMonthValue();
             Integer curW = seasonEngine.weightOf(sw, currentMonth);
             f.setBaseWeight(curW == null ? null : java.math.BigDecimal.valueOf(curW));
@@ -565,7 +570,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             String conf = f.getConfidence();
             confCount.merge(conf, 1, Integer::sum);
             if (Boolean.TRUE.equals(f.getLowBaseRisk())) lowBase++;
-            if ("NEEDS_DATA".equals(f.getReason()) || f.getForecast30() == null) needsData++;
+            if (DemandForecastEngine.CONF_NEEDS_DATA.equals(f.getConfidence()) || f.getForecast30() == null) needsData++;
 
             if (!dryRun) {
                 baseMapper.upsertForecast(f);
@@ -576,7 +581,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
 
         Map<String, Object> stat = new LinkedHashMap<>();
         stat.put("dryRun", dryRun);
-        stat.put("mode", useMode);
+        stat.put("mode", DemandForecastEngine.MODE_P0_AVG_DAILY);
         stat.put("targetMonth", targetMonth);
         stat.put("formulaVersion", DemandForecastEngine.CALC_VERSION);
         stat.put("scanned", scanned);

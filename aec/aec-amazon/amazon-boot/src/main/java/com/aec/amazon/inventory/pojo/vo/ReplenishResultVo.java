@@ -111,7 +111,7 @@ public class ReplenishResultVo {
     private String calcVersion;           // 计算引擎版本
 
     // ---- 父SKU聚合（仅 groupBy=parentsku 列表返回，不落库）----
-    /** 父SKU键=本地SKU(t_product_in_opt.msku)，空则回退自身 msku */
+    /** 父SKU键=亚马逊Catalog API回填的父关系(t_product_info.parentAsin，父行存在时映射为父商品本地SKU)，空则回退自身 msku */
     private String parentMsku;
     /** 聚合行包含的子SKU数量 */
     private Integer childCount;

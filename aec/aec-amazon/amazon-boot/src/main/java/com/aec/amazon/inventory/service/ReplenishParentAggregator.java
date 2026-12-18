@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 补货建议「父SKU聚合」：把同一父SKU（本地SKU=t_product_in_opt.msku，空则回退自身 msku）的多个子SKU行
+ * 补货建议「父SKU聚合」：把同一父SKU（亚马逊 Catalog API 拉回的 t_product_info.parentAsin 父关系，空则回退自身 msku）的多个子SKU行
  * 合并为一行，口径与销售利润页 parentsku 模式一致。
  *
  * <p>聚合规则：</p>
