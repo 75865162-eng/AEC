@@ -1174,9 +1174,30 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             String msg = bulkResponse ? perIndex.get(i) : null;
             String reason = bulkResponse ? mapErrorMessage(msg) : fallback;
             if (Reason.DUP_AMAZON.equals(reason)) {
-                skipped++;
-                lg.setReason(Reason.DUP_AMAZON);
-                auditWriter.writeAudits(Collections.singletonList(lg), "SKIP_DUP");
+                // 非批量响应（如 amzCreateKeywords 本地重复前置校验）只把本地确实已存在的记 SKIP_DUP，
+                // 同批其他未写入的词仍记 FAILED，避免并发重复时把整批误判为已存在。
+                boolean existsNow = true;
+                if (!bulkResponse) {
+                    existsNow = false;
+                    try {
+                        existsNow = ruleMapper.countExistingKeyword(lg.getProfileid(), lg.getAdgroupid(),
+                                lg.getKeywordText(), lg.getMatchType()) > 0;
+                    } catch (Exception ignore) {}
+                }
+                if (existsNow) {
+                    skipped++;
+                    lg.setReason(Reason.DUP_AMAZON);
+                    auditWriter.writeAudits(Collections.singletonList(lg), "SKIP_DUP");
+                } else {
+                    failed++;
+                    String r = Reason.WRITE_FAILED;
+                    lg.setReason(r);
+                    auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                    if (reasonCounts != null) {
+                        Integer old = reasonCounts.get(r);
+                        reasonCounts.put(r, old == null ? 1 : old + 1);
+                    }
+                }
             } else {
                 failed++;
                 lg.setReason(reason);
