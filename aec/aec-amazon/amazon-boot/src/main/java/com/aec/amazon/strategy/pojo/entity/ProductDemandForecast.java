@@ -46,7 +46,7 @@ public class ProductDemandForecast implements Serializable {
 
     // 模式与置信度
     private String mode;             // BASE_MONTH / YEAR_NORMALIZED
-    private String confidence;       // HIGH/MEDIUM/LOW
+    private String confidence;       // HIGH/MEDIUM/LOW/NEEDS_DATA(无销量基准,不生成预测)
     private Boolean lowBaseRisk;     // 低基数风险：须人工确认
     private String trend;            // UP/FLAT/DOWN
     private BigDecimal baseWeight;

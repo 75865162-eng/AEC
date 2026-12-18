@@ -19,10 +19,11 @@ public interface AutoKeywordLogMapper extends BaseMapper<AutoKeywordLog> {
 
     @Select("SELECT COUNT(*) FROM t_amz_adv_auto_keyword_log " +
             "WHERE profileid=#{profileid} AND adgroupid=#{adgroupid} AND queryid=#{queryid} " +
-            "AND action='ADDED'")
+            "AND match_type=#{matchType} AND action='ADDED'")
     int countAdded(@Param("profileid") BigInteger profileid,
                    @Param("adgroupid") BigInteger adgroupid,
-                   @Param("queryid") BigInteger queryid);
+                   @Param("queryid") BigInteger queryid,
+                   @Param("matchType") String matchType);
 
     /** 幂等审计写入：唯一键已存在时不报错，由 updateAudit 更新为最终动作 */
     @Insert("INSERT IGNORE INTO t_amz_adv_auto_keyword_log " +
@@ -34,8 +35,9 @@ public interface AutoKeywordLogMapper extends BaseMapper<AutoKeywordLog> {
 
     @Update("UPDATE t_amz_adv_auto_keyword_log SET action=#{action}, reason=#{reason}, exec_time=#{execTime}, " +
             "rule_id=#{ruleId}, bid=#{bid}, clicks=#{clicks}, conversions=#{conversions}, " +
-            "cost=#{cost}, sales=#{sales}, acos=#{acos}, query_text=#{queryText}, keyword_text=#{keywordText} " +
-            "WHERE profileid=#{profileid} AND adgroupid=#{adgroupid} AND queryid=#{queryid}")
+            "cost=#{cost}, sales=#{sales}, acos=#{acos}, query_text=#{queryText}, keyword_text=#{keywordText}, " +
+            "match_type=#{matchType} " +
+            "WHERE profileid=#{profileid} AND adgroupid=#{adgroupid} AND queryid=#{queryid} AND match_type=#{matchType}")
     int updateAudit(AutoKeywordLog log);
 
     @Select({"<script>",

@@ -9,10 +9,11 @@ import java.math.BigDecimal;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 置信度纳入"去年同窗口销量"单测（2026-12-17 用户定稿口径）：
+ * 需求预测置信度单测（v1.3.0 口径：只衡量输入数据完备度）：
  *   - 当前窗口齐备 + 历史同窗口三月齐全 → HIGH
  *   - 历史缺任一月 / 未取得 → MEDIUM（不报 NEEDS_DATA、不改 forecast）
- *   - 低基数 / 无目标权重仍优先 LOW
+ *   - 无目标权重 → LOW；低基数只标 lowBaseRisk 并限制放大，不再把置信度打成 LOW
+ *   - 无有效月销量基准 → NEEDS_DATA（没有预测，不是低置信度）
  */
 public class ForecastHistoryConfidenceTest {
 
@@ -57,13 +58,41 @@ public class ForecastHistoryConfidenceTest {
     }
 
     @Test
-    public void low_base_takes_precedence_over_history() {
+    public void low_base_is_risk_flag_not_low_confidence() {
         ProductDemandForecast f = base();
         f.setSalesMonth(10); // < 30 → 低基数
-        engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true); // 即使历史齐全
-        assertEquals(DemandForecastEngine.CONF_LOW, f.getConfidence(),
-                "低基数优先于历史完整性 → LOW");
+        engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true); // 历史齐全
+        assertEquals(DemandForecastEngine.CONF_HIGH, f.getConfidence(),
+                "低基数是独立风险标记，数据完备仍应 HIGH（禁止放大由 lowBaseRisk 控制）");
         assertTrue(Boolean.TRUE.equals(f.getLowBaseRisk()));
+        // 低基数仍必须阻止权重放大：targetWeight=200 时 natural 不得被放大
+        ProductDemandForecast g = new ProductDemandForecast();
+        g.setSalesMonth(10);
+        g.setMode(DemandForecastEngine.MODE_BASE_MONTH);
+        g.setTargetWeight(BigDecimal.valueOf(200));
+        engine.evaluate(g, null, 11, false, false, BigDecimal.ZERO, true);
+        assertEquals(0, g.getNaturalForecast().compareTo(new BigDecimal("10.00")),
+                "低基数时权重系数恒为1，不放大");
+    }
+
+    @Test
+    public void low_base_with_missing_history_is_MEDIUM() {
+        ProductDemandForecast f = base();
+        f.setSalesMonth(10);
+        engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, false);
+        assertEquals(DemandForecastEngine.CONF_MEDIUM, f.getConfidence(),
+                "低基数 + 历史缺失 → 数据完备度降为 MEDIUM");
+        assertTrue(Boolean.TRUE.equals(f.getLowBaseRisk()));
+    }
+
+    @Test
+    public void no_month_sales_is_NEEDS_DATA_not_LOW() {
+        ProductDemandForecast f = base();
+        f.setSalesMonth(0);
+        engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true);
+        assertEquals(DemandForecastEngine.CONF_NEEDS_DATA, f.getConfidence(),
+                "无月销量基准 → NEEDS_DATA（没有预测，不是低置信度）");
+        assertNull(f.getForecast30());
     }
 
     @Test

@@ -158,4 +158,14 @@ public class P3EngineTest {
     private Date date(int y, int m, int d) {
         Calendar c = Calendar.getInstance(); c.clear(); c.set(y, m-1, d); return c.getTime();
     }
+
+    @Test
+    public void scenario_missing_natural_is_NEEDS_DATA_confidence() {
+        ProductReplenishScenario s = new ProductReplenishScenario();
+        s.setScenario(ReplenishScenarioEngine.S_BASE);
+        scenarioEngine.evaluate(s, null, bd("50"), "LOW", true);
+        assertEquals("NEEDS_DATA", s.getAlertType());
+        assertEquals("NEEDS_DATA", s.getConfidence());
+        assertNull(s.getForecast30());
+    }
 }

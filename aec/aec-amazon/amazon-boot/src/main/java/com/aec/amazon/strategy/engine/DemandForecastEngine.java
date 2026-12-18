@@ -18,9 +18,10 @@ import java.math.RoundingMode;
  *   <li>基准需求经趋势、生命周期、供货约束修正后的值（本引擎接收已修正的基准需求）。</li>
  *   <li>低基数保护：基准销量极低(&lt;阈值)或断货/新品导致的人为低基数，触发 LOW_CONFIDENCE +
  *     lowBaseRisk 标记，禁止按权重放大，须人工确认——杜绝 166×10=1660 的误备货。</li>
- *   <li>置信度三级：HIGH(当前窗口齐备 且 去年同窗口三月销量齐全)、MEDIUM(当前窗口有波动或缺去年同窗口销量)、
- *     LOW(新品/缺货/广告异常/低基数/无目标权重)。去年同窗口销量是增强项——缺失不报 NEEDS_DATA、不阻断补货，
- *     只把 HIGH 降为 MEDIUM（2026-12-17 用户定稿）。</li>
+ *   <li>置信度三级（v1.3.0 起只衡量输入数据完备度，与销量规模/低基数风险解耦）：
+ *     HIGH(当前 7/15 天窗口齐备 且 去年同窗口三月销量齐全)、MEDIUM(窗口/去年同窗口缺任一项)、
+ *     LOW(缺失关键输入：无目标月季节权重)；NEEDS_DATA(近30天销量缺失或为0，不生成预测，
+ *     不再记为 LOW)。低基数风险由 lowBaseRisk 单独标记，只限制放大，不改变置信度。</li>
  *   <li>总需求 = 自然需求预测 + 广告增量预测；广告增量由调用方传入(广告归因不重复计入历史总量)。</li>
  *   <li>缺失输出 NEEDS_DATA，窗口预测留 NULL，不补零。</li>
  * </ol>
@@ -32,7 +33,7 @@ public class DemandForecastEngine {
      * 引擎版本。v1.1.0 起 forecast60/90 口径统一为"沿用 forecast30、不线性放大"
      * （任务书 D6/3.6 冻结口径，2026-12-12）。v1.0.0 为旧版按月×2/×3外推，仅历史数据保留。
      */
-    public static final String CALC_VERSION = "v1.2.0-p1-forecast-hist-confidence";
+    public static final String CALC_VERSION = "v1.3.0-p1-forecast-confidence-split";
 
     public static final String MODE_BASE_MONTH = "BASE_MONTH";
     public static final String MODE_YEAR_NORMALIZED = "YEAR_NORMALIZED";
@@ -40,6 +41,8 @@ public class DemandForecastEngine {
     public static final String CONF_HIGH = "HIGH";
     public static final String CONF_MEDIUM = "MEDIUM";
     public static final String CONF_LOW = "LOW";
+    /** 无有效月销量基准，不生成预测：不是“低置信度”，而是没有预测 */
+    public static final String CONF_NEEDS_DATA = "NEEDS_DATA";
 
     static final int LOW_BASE_SALES = 30;      // 月销 < 30 视为低基数 → 禁止放大
     static final BigDecimal MAX_AMPLIFY = new BigDecimal("2.0"); // 单次预测最大放大倍数(风控)
@@ -133,7 +136,7 @@ public class DemandForecastEngine {
         f.setForecast90(forecast30);
 
         // ---- 置信度三级（纳入去年同窗口完整性：缺任一月 → 最多 MEDIUM）----
-        f.setConfidence(confidence(f, lowBase, targetW == null, histComplete));
+        f.setConfidence(confidence(f, targetW == null, histComplete));
         f.setDataEnough(!lowBase && f.getSalesFifteen() != null && f.getSalesSeven() != null);
         if (lowBase) {
             f.setReason((stockoutLowBase ? "断货" : lifecycleLowBase ? "新品/无历史" : "低基数")
@@ -178,18 +181,19 @@ public class DemandForecastEngine {
     }
 
     /**
-     * 置信度（2026-12-17 定稿，纳入去年同窗口销量）：
+     * 置信度（v1.3.0 口径：只衡量数据完备度，不因销量规模判 LOW）：
      *   <ol>
-     *     <li>低基数 / 无目标权重 → LOW（最严，保持不变）；</li>
-     *     <li>当前窗口历史不足(缺 7/15 天) → MEDIUM（保持不变）；</li>
-     *     <li>去年同窗口(目标月+后2月)销量缺任一月/未取得 → MEDIUM（本次新增）；</li>
+     *     <li>无目标月权重（关键输入缺失）→ LOW；</li>
+     *     <li>当前窗口历史不足(缺 7/15 天) → MEDIUM；</li>
+     *     <li>去年同窗口(目标月+后2月)销量缺任一月/未取得 → MEDIUM；</li>
      *     <li>以上全部齐备 → HIGH。</li>
      *   </ol>
-     * 去年数据是增强项：缺失只降一档、不报 NEEDS_DATA、不改 forecast 数值、不阻断补货。
+     * 低基数风险（月销&lt;30/新品/断货）由 lowBaseRisk 独立标记并限制放大，不再把置信度打成 LOW；
+     * 无月销量基准时由 {@link #markNeedsData} 标记 NEEDS_DATA（没有预测，而非低置信度）。
      */
-    private String confidence(ProductDemandForecast f, boolean lowBase, boolean noTargetWeight,
+    private String confidence(ProductDemandForecast f, boolean noTargetWeight,
                               Boolean histComplete) {
-        if (lowBase || noTargetWeight) return CONF_LOW;
+        if (noTargetWeight) return CONF_LOW;
         if (f.getSalesFifteen() == null || f.getSalesSeven() == null) return CONF_MEDIUM;
         if (!Boolean.TRUE.equals(histComplete)) return CONF_MEDIUM;
         return CONF_HIGH;
@@ -201,7 +205,7 @@ public class DemandForecastEngine {
         f.setForecast90(null);
         f.setNaturalForecast(null);
         f.setDataEnough(false);
-        f.setConfidence(CONF_LOW);
+        f.setConfidence(CONF_NEEDS_DATA);
         f.setReason("NEEDS_DATA: " + reason);
     }
 
