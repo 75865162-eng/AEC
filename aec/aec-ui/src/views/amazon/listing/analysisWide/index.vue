@@ -135,7 +135,7 @@
 			<div class="recon-wrap">
 				<div class="pdd-head">
 					<div class="pdd-title">口径与对账（{{ queryParams.beginDate }} ~ {{ queryParams.endDate }}）</div>
-					<div class="pdd-sub">时间基准：订单报表下单日 stat_date（站点本地时间）｜公式：{{ formulaVer }}（28 项加项）</div>
+					<div class="pdd-sub">时间基准：订单报表下单日 stat_date（站点本地时间）｜公式：{{ formulaVer }}（28 项加项）｜对账为全账套口径（不随顶部店铺/站点筛选变化）</div>
 					<el-button class="pdd-close" text circle @click="reconVisible = false"><el-icon><EditPen /></el-icon></el-button>
 				</div>
 				<div class="pdd-section" v-if="shopSummary">
@@ -460,7 +460,9 @@ function handleSortChange({ prop, order }) {
 	handleQuery();
 }
 
+let reqSeq = 0;
 function handleQuery() {
+	const seq = ++reqSeq;
 	loading.value = true;
 	state.queryParams.beginDate = dateRange.value[0];
 	state.queryParams.endDate = dateRange.value[1];
@@ -483,17 +485,19 @@ function handleQuery() {
 		throw err;
 	});
 	return doReq(2).then(res => {
+		if (seq !== reqSeq) return; // 丢弃过期响应，避免筛选器与列表口径错位
 		const d = res.data || {};
 		state.records = d.records || [];
 		state.total = d.total || 0;
 		state.summary = d.summary || {};
 		state.meta = d.meta || {};
 	}).catch(() => {
+		if (seq !== reqSeq) return;
 		state.records = [];
 		state.total = 0;
 		state.summary = {};
 		ElMessage.warning('销售利润数据读取失败，请稍后重试');
-	}).finally(() => { loading.value = false; });
+	}).finally(() => { if (seq === reqSeq) loading.value = false; });
 }
 
 // ===== 单元格格式化 =====
