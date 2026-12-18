@@ -576,7 +576,18 @@ function loadFields() {
 		const exist = new Set(cols.map(c => c.prop));
 		const extra = newProps.filter(pp => !exist.has(pp) && COL_DEF[pp]).map(pp => makeCol(pp, COL_DEF[pp]));
 		if (extra.length) cols.push(...extra);
-		state.fieldCols = cols;
+		// 列顺序整理：销售/利润/成本核心列紧跟 ASIN 之后，其余列保持用户自定义顺序
+		const HANDBOOK_ORDER = ['salePrice','saleNum','orderNum','profit','profitRate','purchaseCost','headTripPrice',
+			'refundPrice','refundNum','amazonCommissionPrice','shippingPrice','adTotalCost','promotionPrice','promotionTotalAmount',
+			'storageFeeAmount','serviceFeeAmount','purchaseRefundPrice','compensationAmount','revenueAmount','otherPriceAmount',
+			'taxPrice','withheldTaxAmount','giftWrapAmount','shippingChargeAmount','shippingChargebackAmount',
+			'giftwrapChargebackAmount','orderOtherPriceAmount','evaluationFee','customAsinFee'];
+		const inHb = new Set(HANDBOOK_ORDER);
+		const restCols = cols.filter(c => !inHb.has(c.prop));
+		const hbCols = HANDBOOK_ORDER.map(pp => cols.find(c => c.prop === pp)).filter(Boolean);
+		let insertAt = restCols.findIndex(c => c.prop === 'asin');
+		insertAt = insertAt >= 0 ? insertAt + 1 : Math.min(3, restCols.length);
+		state.fieldCols = [...restCols.slice(0, insertAt), ...hbCols, ...restCols.slice(insertAt)];
 		// 动态列异步加载：default-sort 在表格首次渲染时列尚未就绪，需列就绪后手动同步默认降序箭头
 		nextTick(() => {
 			if (tableRef.value && state.fieldCols.some(c => c.prop === 'sales7')) {

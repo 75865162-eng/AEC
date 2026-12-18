@@ -24,6 +24,7 @@ public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
         "SELECT q.id AS queryid, q.query AS queryText,",
         "  a.campaignid AS campaignid, a.adgroupid AS adgroupid,",
         "  c.name AS campaignName, g.name AS adgroupName,",
+        "  MAX(g.defaultBid) AS adgroupDefaultBid,",
         "  SUM(a.clicks) AS clicks, SUM(a.cost) AS cost,",
         "  SUM(IFNULL(att.attributedConversions7d,0)) AS conversions,",
         "  SUM(IFNULL(att.attributedSales7d,0)) AS sales,",

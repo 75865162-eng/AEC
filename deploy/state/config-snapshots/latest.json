@@ -1,38 +1,38 @@
 {
-  "release": "82ba5dd9e3e0",
-  "generated_at": "20261218-161721",
-  "snapshot_dir": "/opt/aec/config-snapshots/82ba5dd9e3e0-20261218-161721",
+  "release": "9aef4b0ab183",
+  "generated_at": "20261218-163835",
+  "snapshot_dir": "/opt/aec/config-snapshots/9aef4b0ab183-20261218-163835",
   "file_count": 21,
   "files": [
     {
       "path": "aec-admin.service",
       "size": 1691,
-      "sha256": "f28bbe1d10d058f704ee8979f02a86a4c48860f37de82ed08541a83fb865b467"
+      "sha256": "78056bbc4a1c500fa9ab79e6c323463479d66977febc98548e7dda34593378e1"
     },
     {
       "path": "aec-ai.service",
       "size": 1716,
-      "sha256": "44ba6efa4afe3f651fbe212cef60e57e68cbb7c7abd6426d147b2549794e642c"
+      "sha256": "0e233dcac848cf36e0235be9497323c386456e8e5e2555ab17d9d95af92b5880"
     },
     {
       "path": "aec-amazon-adv.service",
       "size": 1738,
-      "sha256": "41247ad6ea2bcdbd3d87fe312bb0cbd1804729f8a6d0d5a1aa073197a4e5eef7"
+      "sha256": "9533e2fadaa7dfb62aec181d3c740851aa051c8358dc61cfc2a189415d646924"
     },
     {
       "path": "aec-amazon.service",
       "size": 1711,
-      "sha256": "54ccf377246e1a4fee8f21fa2cef1718c1038236c1bf6d52354ba918fbf29157"
+      "sha256": "1cab85f5481f608dfa26ef96c8f9dea45ed901d46147667b351fcdaac686477e"
     },
     {
       "path": "aec-data.service",
       "size": 1684,
-      "sha256": "b761be54e4b6032432996f725791c8e662b32195d7eff23d251e1d2362996139"
+      "sha256": "6d8e08bc51873fe2f4f22f521e3ea9ff85323b3519c510a9dd6f68f7e41c2b1e"
     },
     {
       "path": "aec-erp.service",
       "size": 1677,
-      "sha256": "9a54c8b1c80cb0c507f9dda04d7c2eec6653d64cf046a9b8d702a46fd6a7be74"
+      "sha256": "cfbbeae27d0c5b8427d75ce09b45f9a810647e10cf0aa46a97200a3673166893"
     },
     {
       "path": "aec-firewall.service",
@@ -42,7 +42,7 @@
     {
       "path": "aec-gateway.service",
       "size": 1728,
-      "sha256": "d8811e349dc8a9eef79da300e079ac299e692ac0c451a360a1f3e871ca8d6793"
+      "sha256": "74a289e6e4f8524f7502fbf1578d708d2e2d1456a2745e26b65574e5f042079e"
     },
     {
       "path": "aec-port80.service",

@@ -218,3 +218,103 @@ export function summarizeDSL(dsl) {
   });
   return out;
 }
+
+// ---------- 定时计划（大白话）----------
+export const SCHEDULE_TYPES = [
+  { value: 'DAYS_TIMES', label: '每隔多少天执行多少次' },
+  { value: 'INTERVAL_HOURS', label: '每隔多少小时执行一次' }
+];
+export const BID_MODES = [
+  { value: 'FIXED', label: '页面固定竞价' },
+  { value: 'ADGROUP_DEFAULT', label: '使用广告组默认竞价' }
+];
+
+/** 由开始时间 + 每天次数推算出当天的各个执行时刻（间隔按 24/m 小时平均分配） */
+export function schedulePoints(startTime, timesPerDay) {
+  const parts = String(startTime || '06:00').split(':');
+  const h = Number(parts[0]) || 0;
+  const m = Number(parts[1]) || 0;
+  const n = Math.max(1, Math.min(4, Number(timesPerDay) || 1));
+  const stepMin = 1440 / n;
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    let total = Math.round(h * 60 + m + i * stepMin);
+    total = ((total % 1440) + 1440) % 1440;
+    pts.push(String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0'));
+  }
+  return pts.sort();
+}
+
+/** 把大白话定时的表单值转成 Quartz 6 段 cron（秒 分 时 日 月 周） */
+export function buildScheduleCron(s) {
+  if (s.scheduleType === 'INTERVAL_HOURS') {
+    const n = Math.max(1, Math.min(23, Number(s.intervalHours) || 6));
+    return n === 1 ? '0 0 * * * ?' : ('0 0 */' + n + ' * * ?');
+  }
+  const d = Math.max(1, Math.min(30, Number(s.everyDays) || 1));
+  const m = Math.max(1, Math.min(4, Number(s.timesPerDay) || 1));
+  const start = s.startTime || '06:00';
+  const mm = String(Number(String(start).split(':')[1] || 0));
+  const hours = Array.from(new Set(schedulePoints(start, m).map(p => String(Number(p.split(':')[0])))))
+    .sort((a, b) => Number(a) - Number(b)).join(',');
+  return '0 ' + mm + ' ' + hours + ' ' + (d === 1 ? '*' : ('1/' + d)) + ' * ?';
+}
+
+/** 规则配置 → 大白话计划说明 */
+export function describeSchedule(s) {
+  if (!s) return '';
+  if (s.scheduleType === 'INTERVAL_HOURS') {
+    const n = Number(s.intervalHours) || 6;
+    return '每 ' + n + ' 小时执行一次';
+  }
+  if (s.scheduleType === 'DAYS_TIMES') {
+    const d = Number(s.everyDays) || 1;
+    const m = Number(s.timesPerDay) || 1;
+    return '每 ' + d + ' 天执行 ' + m + ' 次（每天 ' + schedulePoints(s.startTime, m).join('、') + '）';
+  }
+  return '';
+}
+
+/** 旧规则只有 cron 字段时的大白话回退说明（常见形态） */
+export function describeCron(cron) {
+  const c = String(cron || '').trim();
+  if (!c) return '';
+  let m = c.match(/^0\s+0\s+\*\/(\d+)\s+\*\s+\*\s+\?$/);
+  if (m) return '每 ' + m[1] + ' 小时执行一次';
+  m = c.match(/^0\s+(\d+)\s+([\d,]+)\s+1\/(\d+)\s+\*\s+\?$/);
+  if (m) {
+    const times = m[2].split(',').map(h => String(h).padStart(2, '0') + ':' + String(m[1]).padStart(2, '0'));
+    return '每 ' + m[3] + ' 天执行 ' + times.length + ' 次（每天 ' + times.join('、') + '）';
+  }
+  m = c.match(/^0\s+(\d+)\s+([\d,]+)\s+\*\s+\*\s+\?$/);
+  if (m) {
+    const times = m[2].split(',').map(h => String(h).padStart(2, '0') + ':' + String(m[1]).padStart(2, '0'));
+    return '每天执行 ' + times.length + ' 次（每天 ' + times.join('、') + '）';
+  }
+  m = c.match(/^0\s+0\s+(\d+)\s+\*\s+\*\s+\?$/);
+  if (m) return '每天 ' + String(m[1]).padStart(2, '0') + ':00 执行 1 次';
+  return '每天按计划执行（' + c + '）';
+}
+
+/** 旧规则编辑回显：从 cron 反推可编辑的大白话字段，无法识别时回退每天 06:00 一次 */
+export function scheduleFromCron(cron) {
+  const c = String(cron || '').trim();
+  let m = c.match(/^0\s+0\s+\*\/(\d+)\s+\*\s+\*\s+\?$/);
+  if (m) return { scheduleType: 'INTERVAL_HOURS', intervalHours: Number(m[1]), everyDays: 1, timesPerDay: 1, startTime: '06:00' };
+  m = c.match(/^0\s+(\d+)\s+([\d,]+)\s+1\/(\d+)\s+\*\s+\?$/);
+  if (m) {
+    const hs = m[2].split(',').map(Number).sort((a, b) => a - b);
+    return { scheduleType: 'DAYS_TIMES', intervalHours: 6, everyDays: Number(m[3]), timesPerDay: hs.length,
+      startTime: String(hs[0]).padStart(2, '0') + ':' + String(m[1]).padStart(2, '0') };
+  }
+  m = c.match(/^0\s+(\d+)\s+([\d,]+)\s+\*\s+\*\s+\?$/);
+  if (m) {
+    const hs = m[2].split(',').map(Number).sort((a, b) => a - b);
+    return { scheduleType: 'DAYS_TIMES', intervalHours: 6, everyDays: 1, timesPerDay: hs.length,
+      startTime: String(hs[0]).padStart(2, '0') + ':' + String(m[1]).padStart(2, '0') };
+  }
+  m = c.match(/^0\s+0\s+(\d+)\s+\*\s+\*\s+\?$/);
+  if (m) return { scheduleType: 'DAYS_TIMES', intervalHours: 6, everyDays: 1, timesPerDay: 1,
+    startTime: String(m[1]).padStart(2, '0') + ':00' };
+  return { scheduleType: 'DAYS_TIMES', intervalHours: 6, everyDays: 1, timesPerDay: 1, startTime: '06:00' };
+}
