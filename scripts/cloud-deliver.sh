@@ -40,6 +40,8 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Python 探测：优先 3.11（沙箱/服务器既有版本），新机器无 3.11 时回退 python3
+PYTHON_BIN="${PYTHON_BIN:-$(command -v python3.11 || command -v python3 || true)}"
 CFG="/opt/aec/config"
 PAT_FILE="$CFG/github-pat"
 SSH_ENV_FILE="$CFG/ssh.env"
@@ -77,9 +79,10 @@ load_ssh() {
   export AEC_SSH_HOST AEC_SSH_USER AEC_SSH_PORT AEC_SSH_PASS
 }
 ssh_exec() {
+  [ -n "$PYTHON_BIN" ] || fail "未找到 python3 / python3.11"
   case "${1:-}" in
-    test|put|run) python3.11 "$REPO/scripts/ssh_run.py" "$@" ;;
-    *)            python3.11 "$REPO/scripts/ssh_run.py" run "$@" ;;
+    test|put|run) "$PYTHON_BIN" "$REPO/scripts/ssh_run.py" "$@" ;;
+    *)            "$PYTHON_BIN" "$REPO/scripts/ssh_run.py" run "$@" ;;
   esac
 }
 git_remote_with_pat() {
@@ -93,11 +96,23 @@ stage_preflight() {
   local rc=0
   command -v git >/dev/null && echo "  [OK] git" || { echo "  [FAIL] git"; rc=1; }
   command -v mvn >/dev/null && echo "  [OK] mvn" || { echo "  [FAIL] mvn"; rc=1; }
-  command -v node >/dev/null && echo "  [OK] node $(node -v)" || { echo "  [FAIL] node"; rc=1; }
-  command -v pnpm >/dev/null && echo "  [OK] pnpm $(pnpm -v)" || { echo "  [FAIL] pnpm"; rc=1; }
-  [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] && echo "  [OK] JDK17 $JAVA_HOME" \
-    || echo "  [WARN] JAVA_HOME 未设（build 阶段会尝试探测）"
-  python3.11 -c 'import paramiko' 2>/dev/null && echo "  [OK] paramiko" || { echo "  [FAIL] paramiko"; rc=1; }
+  if command -v pnpm >/dev/null; then
+    local pv; pv="$(pnpm -v 2>/dev/null || echo 0)"
+    if [ "${pv%%.*}" -ge 12 ] 2>/dev/null; then echo "  [OK] pnpm $pv"
+    else echo "  [FAIL] pnpm $pv（需要 pnpm 12，仓库使用 pnpm-workspace allowBuilds/overrides）"; rc=1; fi
+  else echo "  [FAIL] pnpm（需要 pnpm 12）"; rc=1; fi
+  if command -v node >/dev/null; then
+    local nv; nv="$(node -v | sed 's/^v//')"
+    if [ "${nv%%.*}" -ge 22 ] 2>/dev/null; then echo "  [OK] node v$nv"
+    else echo "  [FAIL] node v$nv（需要 Node 22）"; rc=1; fi
+  else echo "  [FAIL] node（需要 Node 22）"; rc=1; fi
+  local jh; jh="$(detect_java_home 2>/dev/null || true)"
+  if [ -n "$jh" ] && [ -x "$jh/bin/javac" ]; then echo "  [OK] JDK $("$jh/bin/java" -version 2>&1 | head -1 | sed -E 's/.*version "([^"]+)".*/\1/') $jh"
+  else echo "  [FAIL] 未找到 JDK17（设置 JAVA_HOME）"; rc=1; fi
+  if [ -n "$PYTHON_BIN" ]; then
+    "$PYTHON_BIN" -c 'import paramiko' 2>/dev/null && echo "  [OK] $PYTHON_BIN + paramiko" \
+      || { echo "  [FAIL] 缺少 paramiko：$PYTHON_BIN -m pip install paramiko"; rc=1; }
+  else echo "  [FAIL] 未找到 python3（需 python3 + paramiko）"; rc=1; fi
   # 静态问题扫描（失败仅告警，交由人工确认，不阻断）
   bash "$REPO/scripts/preflight-audit.sh" "$REPO" >/tmp/aec-preflight-audit.log 2>&1 \
     && echo "  [OK] preflight-audit 静态扫描" \
@@ -140,8 +155,10 @@ detect_java_home() {
   local d
   d="$(ls -1d /root/.sdkman/candidates/java/*-tem 2>/dev/null | sort | tail -1)"
   [ -n "$d" ] && { echo "$d"; return; }
-  [ -x /usr/lib/jvm/java-17-openjdk-amd64/bin/javac ] && { echo /usr/lib/jvm/java-17-openjdk-amd64; return; }
-  fail "未找到 JDK17，请设置 JAVA_HOME"
+  for d in /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/java-17-openjdk /usr/lib/jvm/java-17-openjdk-*; do
+    [ -x "$d/bin/javac" ] && { echo "$d"; return; }
+  done
+  fail "未找到 JDK17，请设置 JAVA_HOME（例如 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64）"
 }
 
 stage_build() {

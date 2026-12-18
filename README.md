@@ -65,7 +65,7 @@ bash scripts/cloud-deliver.sh all --apply
 
 部署顺序：本地合并远端 → commit/push → 本地预构建 → 传包 → 服务器接收。
 
-环境要求：本地需 **JDK 17**、Maven、Node 22 + pnpm；生产服务器只需 Docker + Compose v2、数据库已初始化（无需 JDK/Maven/Node 参与编译）。
+环境要求：本地需 **JDK 17**、Maven、Node 22 + **pnpm 12**、Python 3 + `paramiko`（新机器完整步骤见 `docs/deployment/新电脑部署上手指南.md`）；生产服务器只需 Docker + Compose v2、数据库已初始化（无需 JDK/Maven/Node 参与编译）。
 
 ```bash
 # 0. clone（仓库地址小写 aec → 大写 AEC，旧地址 /aec.git 已迁移会 502）
