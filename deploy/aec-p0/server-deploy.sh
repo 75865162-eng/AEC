@@ -625,7 +625,9 @@ fi
 
 # 10) 版本保留清理：只保留最近 KEEP_RELEASES 个版本，正在运行的版本不删
 log "[cleanup] 清理旧版本（保留最近 $KEEP_RELEASES 个）"
-find "$RELEASES" -mindepth 1 -maxdepth 1 -type d | sort -r | awk -v keep="$KEEP_RELEASES" 'NR>keep' | while read -r old; do
+# 按版本目录修改时间(即部署时间)倒序保留，避免按 SHA 字典序误删"上一部署版本"（回滚依赖它）
+find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -nr \
+  | awk -v keep="$KEEP_RELEASES" 'NR>keep {sub(/^[^ ]+ /,""); print}' | while read -r old; do
   [ "$(readlink -f "$CURRENT")" = "$(readlink -f "$old")" ] && continue
   in_use=false
   if [ "$USE_SYSTEMD" -eq 1 ]; then
