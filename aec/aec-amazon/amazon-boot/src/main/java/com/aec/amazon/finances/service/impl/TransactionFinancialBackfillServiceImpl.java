@@ -7,6 +7,7 @@ import com.aec.amazon.finances.mapper.TransactionReportMapper;
 import com.aec.amazon.finances.pojo.entity.AmazonSettlementOpen;
 import com.aec.amazon.finances.pojo.entity.TransactionReport;
 import com.aec.amazon.finances.service.ITransactionFinancialBackfillService;
+import com.aec.common.ThreadSafeSimpleDateFormat;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.stereotype.Service;
 
@@ -35,7 +36,7 @@ public class TransactionFinancialBackfillServiceImpl implements ITransactionFina
     @Resource
     IAmazonAuthorityService amazonAuthorityService;
 
-    private static final SimpleDateFormat DAY_FMT = new SimpleDateFormat("yyyy-MM-dd");
+    private static final SimpleDateFormat DAY_FMT = new ThreadSafeSimpleDateFormat("yyyy-MM-dd");
 
     /** ftype -> 宽表列。未列出的合法 ftype 计入 other，避免金额丢失。 */
     private static final Map<String, String> FEE_TO_COL = new HashMap<String, String>();
