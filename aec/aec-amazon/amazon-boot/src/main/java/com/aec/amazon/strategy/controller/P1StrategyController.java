@@ -82,6 +82,12 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.recalculate(dryRun));
     }
 
+    @ApiOperation("定时重算库存健康+标签（GET，强制写库，供Quartz调度）")
+    @GetMapping("/recalculate-scheduled")
+    public Result<Map<String, Object>> recalculateScheduled() {
+        return Result.success(p1StrategyService.recalculate(false));
+    }
+
     @ApiOperation("查询需求预测")
     @GetMapping("/forecasts")
     public Result<List<ProductDemandForecast>> forecasts(
