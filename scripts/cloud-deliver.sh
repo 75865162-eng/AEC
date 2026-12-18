@@ -154,6 +154,14 @@ stage_build() {
            --allow-build @parcel/watcher --allow-build core-js --allow-build esbuild \
       && NODE_OPTIONS="--max-old-space-size=6144" pnpm run build ) \
     || fail "前端构建失败"
+  # vite 构建会刷新 public/version.json（前端版本戳）；build-release.sh 要求工作区干净，
+  # 且发布包 manifest 记录构建时 HEAD，故在此把版本戳提交为独立提交，保证产物可追溯。
+  if ! git -C "$REPO" diff --quiet -- aec/aec-ui/public/version.json 2>/dev/null; then
+    git -C "$REPO" add aec/aec-ui/public/version.json
+    git -C "$REPO" commit -m "chore(ui): 刷新前端版本戳 $(date '+%Y%m%d-%H%M%S')" >/dev/null \
+      || fail "提交前端版本戳失败"
+    log "  [ui] 已提交版本戳: $(git -C "$REPO" rev-parse --short HEAD)"
+  fi
   log "  [release] build-release.sh"
   bash "$REPO/scripts/build-release.sh" || fail "发布包构建失败"
   local tar; tar="$(ls -1t "$REPO"/artifacts/release-*.tar.gz 2>/dev/null | head -1)"
