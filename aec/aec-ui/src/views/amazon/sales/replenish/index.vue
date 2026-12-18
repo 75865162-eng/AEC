@@ -96,15 +96,15 @@
 					<el-tooltip placement="top" popper-class="formula-tip-popper">
 						<template #content>
 							<div class="formula-tip">
-								<div><b>【到货月预估月销量】</b>（可手工反推）</div>
+								<div><b>【到货窗口预估月销量】</b>（已包含淡旺季；可手工反推）</div>
 								<div>① 基准月销量 B = 近30天销量（列“30日销量”，不含广告增量）</div>
-								<div>② 当前月档位 Ct = 当前自然月权重（W1~W12，10~100，100=中性；未维护默认10）</div>
-								<div>③ 到货月档位 Tt = 到货月权重，到货月=今天 + 总补货周期 leadDays（生产+国内+头程+清关+FBA入仓各段之和）</div>
-								<div>④ <b>预估月销量 = B × 档位比 R</b>，其中 <b>R = Tt ÷ Ct</b>（保留 2 位小数）</div>
-								<div>⑤ 影响因子 F = <b>1 + (R − 1) × 强度</b>（强度=补货规则→影响因子页“影响强度”，0~100% 对应系数 0~1，默认 0%）</div>
-								<div>⑥ 生效日均 = 加权日均 × F；建议补货量 = ⌈生效日均 × (总补货周期 + 目标覆盖天数)⌉ − 库存位置（再按 MOQ/包装取整）</div>
-								<div><b>例</b>：B=100 件，Ct=10，Tt=20 → R=20÷10=2，预估月销量=100×2=200 件；若强度=20% → F=1+(2−1)×0.2=1.2 → 加权日均×1.2 参与补货量</div>
-								<div><b>不生效（R=1、F=1，按原销量不调整）</b>：影响因子开关关闭 / 强度=0 / 档位缺失或≤0 / 近30天销量≤0</div>
+								<div>② 月季节指数 f_m = clamp(w_m ÷ w̄, 0.5, 2.0)：w_m=该月权重（W1~W12，10~100，100=中性），w̄=已配置月份权重均值；未配置月按中性 1</div>
+								<div>③ 到货窗口均值 S = 从到货日（今天 + 总补货周期 leadDays）起、目标覆盖天数内逐日 f_m 的平均值</div>
+								<div>④ 季节系数 <b>S_eff = 1 + (S − 1) × 强度λ</b>（影响强度 0~100%，生产 80%；低基数=近30天销量&lt;30 或 上架≤30天 时 λ 折半；开关关闭/强度0/无权重 → S_eff=1）</div>
+								<div>⑤ <b>预估月销量 = B × S_eff</b>（已含淡旺季窗口与强度；历史系数不重复乘在本列）</div>
+								<div>⑥ 历史系数 histCoef 是独立一层（见右侧“历史系数”列）：最终日均 = 加权日均 × S_eff × histCoef；建议补货量完整公式见“建议补货量”表头问号</div>
+								<div><b>例</b>：B=100 件，到货窗口 S=1.20，强度 80% → S_eff=1+(1.2−1)×0.8=1.16 → 预估月销量=100×1.16=116 件</div>
+								<div><b>不生效（S_eff=1，按近30天销量不调整）</b>：影响因子开关关闭 / 强度=0 / 无季节权重 / 近30天销量≤0</div>
 							</div>
 						</template>
 						<el-icon><QuestionFilled /></el-icon>
@@ -127,7 +127,7 @@
 								<div>① 历史指数 = 去年同窗口(到货月及后2月)日均销量 ÷ 去年全年日均销量（销量取自 t_orders_summary_month，参考年=到货年度-1）</div>
 								<div>② 系统指数 = 窗口月权重日历天数加权均值 ÷ 全年权重日历天数加权均值</div>
 								<div>③ <b>histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)</b>（α=补货规则→历史权重页“影响权重”，0~50%，默认20%）</div>
-								<div>④ 最终预测日均 = 加权日均 × 影响因子 F × histCoef</div>
+								<div>④ 最终日均 = 加权日均 × 季节系数 S_eff × histCoef；历史系数作为权重乘入最终日均，直接影响建议补货量</div>
 								<div><b>不生效（1.00）</b>：历史权重开关关闭 / α=0 / 去年同窗口三个月销量缺失或为0 / SKU/站点/店铺不匹配</div>
 							</div>
 						</template>
@@ -168,7 +168,29 @@
 				<template #default="scope">{{ scope.row.leadDays || '-' }}天 / {{ scope.row.routeType === 2 ? '海外中转' : '国内直发' }}</template>
 			</el-table-column>
 			<!-- G 补货建议 -->
-			<el-table-column v-if="col('suggest')" prop="finalQty" label="建议补货量" width="110" align="right" sortable="custom">
+			<el-table-column v-if="col('suggest')" prop="finalQty" label="建议补货量" width="124" align="right" sortable="custom">
+				<template #header>
+					<span>建议补货量</span>
+					<el-tooltip placement="top" popper-class="formula-tip-popper">
+						<template #content>
+							<div class="formula-tip">
+								<div><b>【最终建议补货量 finalQty】</b>（列表显示值；可手工反推）</div>
+								<div>① 加权日均 D = 0.2×(近30天÷30) + 0.3×(近15天÷15) + 0.5×(近7天÷7)（默认公式，见“加权日均”列；店铺自定义日销公式时按配置公式；新品按上架天数缩短窗口）</div>
+								<div>② 季节系数 S_eff = 到货窗口淡旺季系数（f_m=clamp(w_m÷w̄,0.5,2.0)；S=到货日起覆盖窗口逐日 f_m 均值；S_eff=1+(S−1)×强度，低基数λ折半；公式详见“预估月销量”问号）</div>
+								<div>③ 历史系数 histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)（去年同窗口销量权重；详见“历史系数”问号）</div>
+								<div>④ <b>最终日均 = D × S_eff × histCoef</b></div>
+								<div>⑤ <b>目标库存 = ⌈最终日均 × (总补货周期 + 目标覆盖天数 + 安全库存天数)⌉</b>（三个天数均取命中补货规则：补货总周期=采购+国内+头程+仓储/接收各段之和、目标覆盖天数、安全库存天数 safe_days）</div>
+								<div>⑥ <b>库存位置 = max(0, FBA可用 + FBA在途(W+S+R) − FBA预留)</b>（海外仓/国内仓/采购在途不计入，避免重复抵扣）</div>
+								<div>⑦ <b>未取整建议 = max(0, 目标库存 − 库存位置)</b>（落库 suggest_qty）</div>
+								<div>⑧ <b>列表最终量 = 按 MOQ 与包装倍数向上取整</b>：未取整建议≤0 → 0；否则 ceil(max(未取整建议, MOQ) ÷ 包装倍数) × 包装倍数（落库 final_qty）</div>
+								<div><b>例</b>：D=2.00，S_eff=1.15，histCoef=1.05 → 最终日均=2.00×1.15×1.05=2.415；补货周期33+覆盖30+安全10=73天 → 目标库存=⌈2.415×73⌉=177；库存位置=60 → 未取整建议=117；MOQ=1、包装=1 → 最终 117 件</div>
+								<div><b>清库存红线</b>：命中 C_CLEAR / F_CLEARANCE 标签 → 目标库存=0、建议补货量强制=0（任何系数不可覆盖）</div>
+								<div><b>不生成建议</b>：新品（上架&lt;7天）或 7/15/30天销量全为0 或 最终日均≤0 → 显示“数据不足/0”</div>
+							</div>
+						</template>
+						<el-icon><QuestionFilled /></el-icon>
+					</el-tooltip>
+				</template>
 				<template #default="scope"><span class="text-blue">{{ scope.row.finalQty == null ? (scope.row.dataEnough ? '0' : '数据不足') : scope.row.finalQty }}</span></template>
 			</el-table-column>
 			<el-table-column v-if="col('priority')" label="优先级" width="110" align="center">

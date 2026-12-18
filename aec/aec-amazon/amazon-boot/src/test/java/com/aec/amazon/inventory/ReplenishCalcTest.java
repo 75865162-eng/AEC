@@ -19,6 +19,7 @@ import com.aec.amazon.inventory.pojo.vo.ReplenishCalcSourceVo;
 import com.aec.amazon.inventory.pojo.vo.ReplenishResultVo;
 import com.aec.amazon.inventory.service.impl.ReplenishCalcServiceImpl;
 import com.aec.amazon.strategy.engine.HistorySeasonEngine;
+import com.aec.amazon.replenish3.engine.SeasonFactorEngine;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -40,7 +41,7 @@ class ReplenishCalcTest {
         calcMapper = Mockito.mock(ReplenishCalcMapper.class);
         resultMapper = Mockito.mock(ReplenishResultMapper.class);
         formulaService = Mockito.mock(IDaysalesFormulaService.class);
-        service = new ReplenishCalcServiceImpl(calcMapper, resultMapper, formulaService, new HistorySeasonEngine());
+        service = new ReplenishCalcServiceImpl(calcMapper, resultMapper, formulaService, new HistorySeasonEngine(), new SeasonFactorEngine());
     }
 
     /** 默认规则（无产品/渠道覆盖），模拟 selectRules 返回 */
@@ -304,17 +305,19 @@ class ReplenishCalcTest {
         return m;
     }
 
-    @Test @DisplayName("场景18 淡旺季-档位比与影响因子公式生效")
+    @Test @DisplayName("场景18 淡旺季-到货窗口季节系数生效")
     void s18_seasonFactorApplied() {
-        // 当前月档位100, 到货月档位50 => 档位比=0.5; 近30天290 => 预估145; 强度1 => 因子0.5
+        // 当前月档位100, 到货月50, 其余月10：全年均值(100+50+10*10)/12=20.8333
+        // f_到货月=clamp(50/20.8333,0.5,2.0)=2.0；次月 f=clamp(10/20.8333,0.5,2.0)=0.5
+        // 到货窗口30天跨到货月/次月(约12/18天)：S=(2.0*12+0.5*18)/30=1.10；强度1 => S_eff=1.10
         ReplenishCalcSourceVo s = src(0, 0, 290, 0);
         s.setWorkbookDetail(workbookWithTiers(100, 50));
         ReplenishResultVo r = service.calculateOne(s, defaultRules(), noFormula(), "1", seasonCfg(true, 1.0));
         assertEquals(290, r.getBaseMonthSales().intValue(), "基准月销量=近30天销量");
         assertEquals(100, r.getCurrentMonthTier().intValue());
         assertEquals(50, r.getTargetMonthTier().intValue());
-        assertEquals(0.5, r.getSeasonFactor().doubleValue(), 0.0001, "影响因子=1+(0.5-1)*1=0.5");
-        assertEquals(145, r.getForecastMonthSales().intValue(), "预估月销量=290*0.5=145");
+        assertEquals(1.1, r.getSeasonFactor().doubleValue(), 0.01, "到货窗口季节系数≈1.10");
+        assertEquals(319, r.getForecastMonthSales().intValue(), 1, "预估月销量=290×1.10≈319");
     }
 
     @Test @DisplayName("场景19 淡旺季-关闭开关时因子=1零影响")

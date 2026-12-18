@@ -55,9 +55,9 @@ public class ReplenishResultVo {
     private Integer targetMonthTier;
     /** 淡旺季：本次应用强度快照 */
     private BigDecimal seasonIntensity;
-    /** 淡旺季：影响因子=1+(档位比-1)×强度 */
+    /** 淡旺季：到货窗口季节系数 S_eff=1+(S-1)×强度（S=窗口逐日 f_m 均值，与 P3 同口径） */
     private BigDecimal seasonFactor;
-    /** 淡旺季：到货月预估月销量=近30天销量×档位比 */
+    /** 淡旺季：到货窗口预估月销量=近30天销量×S_eff */
     private BigDecimal forecastMonthSales;
 
     private Integer fbaAvailable;

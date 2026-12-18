@@ -147,6 +147,13 @@
       店铺边界：通过 t_amazon_auth.amazonAuthId 关联 shop_id，防跨店串数据。
       purchase_date 为月首日期；quantity 为月销量。
     -->
+    <!-- 清库存红线：C_CLEAR / F_CLEARANCE（与 P3 同一标签表口径） -->
+    <select id="selectClearanceTags" resultType="java.util.HashMap">
+        SELECT sku, marketplaceid, tag_code
+        FROM product_strategy_tags
+        WHERE tag_code IN ('C_CLEAR', 'F_CLEARANCE')
+    </select>
+
     <select id="selectLastYearMonthlySales" resultType="java.util.HashMap">
         SELECT h.sku, h.`asin`, h.marketplaceid, h.purchase_date, h.quantity
         FROM t_orders_summary_month h

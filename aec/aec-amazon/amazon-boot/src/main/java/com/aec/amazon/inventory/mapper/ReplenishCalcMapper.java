@@ -49,4 +49,10 @@ public interface ReplenishCalcMapper {
     List<Map<String, Object>> selectLastYearMonthlySales(@Param("shopid") String shopid,
                                                           @Param("startMonth") String startMonth,
                                                           @Param("endMonth") String endMonth);
+
+    /**
+     * 查清库存红线标签（C_CLEAR / F_CLEARANCE），供 P0 补货建议强制建议量=0。
+     * 返回 sku/marketplaceid/tag_code，按 sku+站点匹配。
+     */
+    List<Map<String, Object>> selectClearanceTags();
 }
