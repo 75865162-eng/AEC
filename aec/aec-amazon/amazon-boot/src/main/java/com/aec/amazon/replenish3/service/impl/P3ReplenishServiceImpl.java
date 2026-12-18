@@ -160,9 +160,9 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             String phase = adviceEngine.seasonPhase(targetMonth, weightOf);
             Integer targetWeight = weightOf.apply(targetMonth);
 
-            // 淡旺季权重比 R（唯一定义 SeasonWeightRatio：上限2.0，低基数只降不升；开关关闭→1）
+            // 淡旺季权重比 R（唯一定义 SeasonWeightRatio：系数1~10倍，低于1按1、高于10按10；开关关闭→1）
             int[] w12 = parseWeights(fw);
-            double weightRatio = seasonEnabled ? SeasonWeightRatio.ratio(w12, monthOf(today), targetMonth, lowBase) : 1.0;
+            double weightRatio = seasonEnabled ? SeasonWeightRatio.ratio(w12, monthOf(today), targetMonth) : 1.0;
 
             // 基准 30 天需求 = 加权日均(店铺日销公式) × 30 × 淡旺季权重比 R；广告增量当前恒 0（不与历史总销量重复）
             BigDecimal natural = null;
@@ -289,7 +289,6 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
         BigDecimal avgSales = toDec(hit.get("avgSales"));
         Integer salesMonth = toInt(hit.get("salesMonth"));
         boolean dataEnough = isTrue(hit.get("dataEnough"));
-        boolean lowBaseSim = salesMonth == null || salesMonth < 30 || !dataEnough;
         Date todaySim = new Date();
         Integer leadSim = toInt(hit.get("leadDays"));
         int targetMonthSim = monthOf(plusDays(todaySim, leadSim == null ? 0 : leadSim));
@@ -307,7 +306,7 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
         }
         Map<String, Object> cfgSim = mapper.selectReplenishConfig(str(hit.get("shopid")));
         boolean seasonOnSim = isTrue(cfgSim == null ? null : cfgSim.get("season_enabled"));
-        double ratioSim = seasonOnSim ? SeasonWeightRatio.ratio(parseWeights(wSim), monthOf(todaySim), targetMonthSim, lowBaseSim) : 1.0;
+        double ratioSim = seasonOnSim ? SeasonWeightRatio.ratio(parseWeights(wSim), monthOf(todaySim), targetMonthSim) : 1.0;
         BigDecimal base = null;
         if (dataEnough && avgSales != null && avgSales.compareTo(BigDecimal.ZERO) > 0) {
             base = avgSales.multiply(BigDecimal.valueOf(30)).multiply(BigDecimal.valueOf(ratioSim))

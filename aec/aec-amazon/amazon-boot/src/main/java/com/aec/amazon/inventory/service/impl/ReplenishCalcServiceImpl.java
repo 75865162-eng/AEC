@@ -47,7 +47,7 @@ import lombok.RequiredArgsConstructor;
  *  - 补货总周期 leadDays 按实际物流路径，两条路径不叠加：
  *    路径1 国内直发FBA = 采购 + 国内处理 + 头程 + FBA接收
  *    路径2 海外仓中转 = 采购 + 国内处理 + 头程(国内->海外仓) + 海外仓处理 + FBA接收
- *  - 淡旺季权重比 R：到货月权重 ÷ 当前月权重（SeasonWeightRatio；上限2.0，低基数只降不升；开关关闭/无权重→1）
+ *  - 淡旺季权重比 R：到货月权重 ÷ 当前月权重（SeasonWeightRatio；系数1~10倍，低于1按1、高于10按10；开关关闭/无权重→1）
  *  - 历史系数 histCoef：去年同窗口叠加层（HistorySeasonEngine，见 P2）
  *  - 最终日均 effAvg = avgSales × R × histCoef
  *  - 预估月销量 forecastMonthSales = 近30天销量 × R
@@ -388,16 +388,16 @@ public class ReplenishCalcServiceImpl {
         Date arriveDate = plusDays(today, leadDays);
         r.setArriveDate(arriveDate);
 
-        // ---- 淡旺季权重比 R（v2：取消季节系数/到货窗口层，只靠淡旺季权重直达）----
-        // R = 到货月权重 ÷ 当前月权重（上限2.0，低基数只降不升）；预估月销量 = 近30天销量 × R。
+        // ---- 淡旺季权重比 R（v3：取消季节系数/到货窗口层，只靠淡旺季权重直达）----
+        // R = 到货月权重 ÷ 当前月权重（系数1~10倍，低于1按1、高于10按10）；预估月销量 = 近30天销量 × R。
+        // 例：当前月权重10、近30天销量50、到货月权重50 => R=5 => 预估月销量250。
         // 开关关闭/无权重/档位<=0/近30天销量<=0 => R=1，对补货量零影响。
         // 季节来源按 season_source 选择——W12=统一权重表(默认)，WORKBOOK=旧工作簿档位(回退)
         int[] w12 = (ctx != null && "W12".equals(ctx.seasonSource))
                 ? ctx.weightByAsin.get(nvl(src.getAsin(), src.getSku())) : null;
-        boolean lowBase = s30 < 30 || isNewProduct(src.getOpenDate(), 30);
         SeasonInfo season = (w12 != null)
-                ? resolveSeasonByWeights(w12, s30, today, arriveDate, coverTarget, seasonCfg, lowBase)
-                : resolveSeason(src.getWorkbookDetail(), s30, today, arriveDate, coverTarget, seasonCfg, lowBase);
+                ? resolveSeasonByWeights(w12, s30, today, arriveDate, coverTarget, seasonCfg)
+                : resolveSeason(src.getWorkbookDetail(), s30, today, arriveDate, coverTarget, seasonCfg);
         r.setBaseMonthSales(season.baseSales);
         r.setCurrentMonthTier(season.currentTier);
         r.setTargetMonthTier(season.targetTier);
@@ -523,38 +523,38 @@ public class ReplenishCalcServiceImpl {
     /**
      * 解析商品详情工作簿的旺季 12 月档位矩阵，计算淡旺季权重比。
      * - 基准月销量 = 近30天销量(s30)；当前月 = 今天月份；目标月 = 到货月份。
-     * - 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（上限2.0，低基数只降不升）。
+     * - 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（系数1~10倍，低于1按1、高于10按10）。
      * - 预估月销量 = 基准 × R。
      * 任何缺失(配置关闭/无档位/当前档位<=0)均返回 factor=1，对现有补货量零影响。
      */
     private SeasonInfo resolveSeason(String workbookDetail, int baseSales, Date today, Date arriveDate,
-                                     int coverDays, Map<String, Object> seasonCfg, boolean lowBase) {
+                                     int coverDays, Map<String, Object> seasonCfg) {
         SeasonInfo s = new SeasonInfo();
         s.baseSales = BigDecimal.valueOf(baseSales);
         s.intensity = BigDecimal.valueOf(seasonIntensityOf(seasonCfg)).setScale(2, RoundingMode.HALF_UP);
         int[] weights = (workbookDetail == null || workbookDetail.isEmpty())
                 ? null : parsePeakSeasonWeights(workbookDetail);
-        return calcSeasonFromWeights(weights, baseSales, today, arriveDate, coverDays, seasonCfg, lowBase, s);
+        return calcSeasonFromWeights(weights, baseSales, today, arriveDate, coverDays, seasonCfg, s);
     }
 
     /** P1：按 W1~W12 权重表（asin 关联）计算季节因子，公式与工作簿路径完全一致。 */
     private SeasonInfo resolveSeasonByWeights(int[] weights, int baseSales, Date today, Date arriveDate,
-                                              int coverDays, Map<String, Object> seasonCfg, boolean lowBase) {
+                                              int coverDays, Map<String, Object> seasonCfg) {
         SeasonInfo s = new SeasonInfo();
         s.baseSales = BigDecimal.valueOf(baseSales);
         s.intensity = BigDecimal.ZERO;
-        return calcSeasonFromWeights(weights, baseSales, today, arriveDate, coverDays, seasonCfg, lowBase, s);
+        return calcSeasonFromWeights(weights, baseSales, today, arriveDate, coverDays, seasonCfg, s);
     }
 
     /**
-     * 两条淡旺季路径共用核心计算（v2 权重比直达，口径与 P3 统一）：
-     * - 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（SeasonWeightRatio：上限2.0，低基数只降不升）；
+     * 两条淡旺季路径共用核心计算（v3 权重比直达，口径与 P3 统一）：
+     * - 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（SeasonWeightRatio：系数1~10倍，低于1按1、高于10按10）；
      * - 预估月销量 = 近30天销量 × R；最终日均 = 加权日均 × R × 历史系数；
      * - 开关关闭/无权重/档位<=0/近30天销量<=0 → R=1（零影响）。
      * 注：season_intensity 保留落库快照，但已不参与计算（季节系数/影响强度已取消）。
      */
     private SeasonInfo calcSeasonFromWeights(int[] weights, int baseSales, Date today, Date arriveDate,
-                                             int coverDays, Map<String, Object> seasonCfg, boolean lowBase,
+                                             int coverDays, Map<String, Object> seasonCfg,
                                              SeasonInfo s) {
         s.intensity = BigDecimal.valueOf(seasonIntensityOf(seasonCfg)).setScale(2, RoundingMode.HALF_UP);
         boolean enabled = seasonCfg != null && boolVal(seasonCfg.get("season_enabled"));
@@ -564,7 +564,7 @@ public class ReplenishCalcServiceImpl {
         s.currentTier = weights[currentMonth - 1];
         s.targetTier = weights[targetMonth - 1];
         if (s.currentTier == null || s.currentTier <= 0 || s.targetTier == null || s.targetTier <= 0) return s;
-        double ratio = SeasonWeightRatio.ratio(weights, currentMonth, targetMonth, lowBase);
+        double ratio = SeasonWeightRatio.ratio(weights, currentMonth, targetMonth);
         s.factor = ratio;
         s.forecast = baseSales * ratio;
         if (s.factor <= 0) s.factor = 0.0001;

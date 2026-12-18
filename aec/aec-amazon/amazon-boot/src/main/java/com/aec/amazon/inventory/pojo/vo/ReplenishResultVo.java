@@ -56,7 +56,7 @@ public class ReplenishResultVo {
     private Integer targetMonthTier;
     /** 淡旺季：本次应用强度快照 */
     private BigDecimal seasonIntensity;
-    /** 淡旺季：权重比 R=到货月权重÷当前月权重（上限2.0，低基数只降不升；开关关闭/无权重→1） */
+    /** 淡旺季：权重比 R=到货月权重÷当前月权重（系数1~10倍，低于1按1、高于10按10；开关关闭/无权重→1） */
     private BigDecimal seasonFactor;
     /** 淡旺季：预估月销量=近30天销量×R */
     private BigDecimal forecastMonthSales;

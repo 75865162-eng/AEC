@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 需求预测置信度单测（v1.3.0 口径：只衡量输入数据完备度）：
  *   - 当前窗口齐备 + 历史同窗口三月齐全 → HIGH
  *   - 历史缺任一月 / 未取得 → MEDIUM（不报 NEEDS_DATA、不改 forecast）
- *   - 无目标权重 → LOW；低基数只标 lowBaseRisk 并限制放大，不再把置信度打成 LOW
+ *   - 无目标权重 → LOW；低基数只标 lowBaseRisk（权重系数仍按 1~10 倍），不再把置信度打成 LOW
  *   - 无有效月销量基准 → NEEDS_DATA（没有预测，不是低置信度）
  */
 public class ForecastHistoryConfidenceTest {
@@ -63,16 +63,17 @@ public class ForecastHistoryConfidenceTest {
         f.setSalesMonth(10); // < 30 → 低基数
         engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true); // 历史齐全
         assertEquals(DemandForecastEngine.CONF_HIGH, f.getConfidence(),
-                "低基数是独立风险标记，数据完备仍应 HIGH（禁止放大由 lowBaseRisk 控制）");
+                "低基数是独立风险标记，数据完备仍应 HIGH");
         assertTrue(Boolean.TRUE.equals(f.getLowBaseRisk()));
-        // 低基数仍必须阻止权重放大：targetWeight=200 时 natural 不得被放大
+        // 权重用法统一：低基数不拦截权重系数，targetWeight/baseWeight 仍按 1~10 倍计算
         ProductDemandForecast g = new ProductDemandForecast();
         g.setSalesMonth(10);
         g.setMode(DemandForecastEngine.MODE_BASE_MONTH);
-        g.setTargetWeight(BigDecimal.valueOf(200));
+        g.setTargetWeight(BigDecimal.valueOf(50));
+        g.setBaseWeight(BigDecimal.valueOf(10));
         engine.evaluate(g, null, 11, false, false, BigDecimal.ZERO, true);
-        assertEquals(0, g.getNaturalForecast().compareTo(new BigDecimal("10.00")),
-                "低基数时权重系数恒为1，不放大");
+        assertEquals(0, g.getNaturalForecast().compareTo(new BigDecimal("50.00")),
+                "低基数时权重仍按 50÷10=5 倍计算：基准需求10×5=50");
     }
 
     @Test

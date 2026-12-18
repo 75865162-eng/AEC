@@ -16,12 +16,14 @@ import java.math.RoundingMode;
  *     <br>基准月对比 BASE_MONTH：Forecast = 基准需求 × (目标月权重 / 基准月权重)
  *     <br>全年标准化 YEAR_NORMALIZED：Forecast_m = 基准需求 × (W_m / W_base)，W_base=全年均权重</li>
  *   <li>基准需求经趋势、生命周期、供货约束修正后的值（本引擎接收已修正的基准需求）。</li>
- *   <li>低基数保护：基准销量极低(&lt;阈值)或断货/新品导致的人为低基数，触发 LOW_CONFIDENCE +
- *     lowBaseRisk 标记，禁止按权重放大，须人工确认——杜绝 166×10=1660 的误备货。</li>
+ *   <li>权重系数口径：与 P0/P3 统一为权重比直达，系数范围 1~10 倍（目标月权重 ÷ 基准月权重，
+ *     &lt;1 按 1 计、&gt;10 按 10 计；无权重/权重≤0 → 1）。</li>
+ *   <li>低基数风险：基准销量极低(&lt;阈值)或断货/新品导致的人为低基数仅标记 lowBaseRisk，
+ *     不改变权重系数（权重仍按 1~10 倍计算），须人工确认。</li>
  *   <li>置信度三级（v1.3.0 起只衡量输入数据完备度，与销量规模/低基数风险解耦）：
  *     HIGH(当前 7/15 天窗口齐备 且 去年同窗口三月销量齐全)、MEDIUM(窗口/去年同窗口缺任一项)、
  *     LOW(缺失关键输入：无目标月季节权重)；NEEDS_DATA(近30天销量缺失或为0，不生成预测，
- *     不再记为 LOW)。低基数风险由 lowBaseRisk 单独标记，只限制放大，不改变置信度。</li>
+ *     不再记为 LOW)。低基数风险由 lowBaseRisk 单独标记，权重仍按 1~10 倍计算，不改变置信度。</li>
  *   <li>总需求 = 自然需求预测 + 广告增量预测；广告增量由调用方传入(广告归因不重复计入历史总量)。</li>
  *   <li>缺失输出 NEEDS_DATA，窗口预测留 NULL，不补零。</li>
  * </ol>
@@ -32,8 +34,9 @@ public class DemandForecastEngine {
     /**
      * 引擎版本。v1.1.0 起 forecast60/90 口径统一为"沿用 forecast30、不线性放大"
      * （任务书 D6/3.6 冻结口径，2026-12-12）。v1.0.0 为旧版按月×2/×3外推，仅历史数据保留。
+     * v1.4.0 起权重系数与 P0/P3 统一为 1~10 倍（低基数仅标记风险，不拦截权重）。
      */
-    public static final String CALC_VERSION = "v1.3.0-p1-forecast-confidence-split";
+    public static final String CALC_VERSION = "v1.4.0-p1-weight-ratio-1-10";
 
     public static final String MODE_BASE_MONTH = "BASE_MONTH";
     public static final String MODE_YEAR_NORMALIZED = "YEAR_NORMALIZED";
@@ -44,8 +47,9 @@ public class DemandForecastEngine {
     /** 无有效月销量基准，不生成预测：不是“低置信度”，而是没有预测 */
     public static final String CONF_NEEDS_DATA = "NEEDS_DATA";
 
-    static final int LOW_BASE_SALES = 30;      // 月销 < 30 视为低基数 → 禁止放大
-    static final BigDecimal MAX_AMPLIFY = new BigDecimal("2.0"); // 单次预测最大放大倍数(风控)
+    static final int LOW_BASE_SALES = 30;      // 月销 < 30 视为低基数 → 标记风险
+    static final BigDecimal MIN_WEIGHT_RATIO = new BigDecimal("1.0");  // 权重系数下限
+    static final BigDecimal MAX_WEIGHT_RATIO = new BigDecimal("10.0"); // 权重系数上限
 
     /**
      * 计算需求预测，就地填充 f 的预测输出字段，返回同一实例。
@@ -78,7 +82,7 @@ public class DemandForecastEngine {
         BigDecimal dailyFrom30 = BigDecimal.valueOf(monthSales).divide(BigDecimal.valueOf(30), 4, RoundingMode.HALF_UP);
         BigDecimal baseDemand = normalizeBase(f, dailyFrom30);
 
-        // ---- 低基数保护：人为低基数禁止按权重放大 ----
+        // ---- 低基数风险：独立标记，不拦截权重系数 ----
         boolean lowBase = monthSales < LOW_BASE_SALES || lifecycleLowBase || stockoutLowBase;
         f.setLowBaseRisk(lowBase);
 
@@ -105,14 +109,9 @@ public class DemandForecastEngine {
             }
         }
 
-        // 低基数 or 风控：夹逼放大倍数到 [1, MAX_AMPLIFY]，禁止权重把低基数放大几十倍
-        if (lowBase) {
-            if (factor.compareTo(BigDecimal.ONE) > 0) factor = BigDecimal.ONE; // 低基数完全不放大
-        } else if (factor.compareTo(MAX_AMPLIFY) > 0) {
-            factor = MAX_AMPLIFY;
-        } else if (factor.compareTo(BigDecimal.ZERO) < 0) {
-            factor = BigDecimal.ZERO;
-        }
+        // 权重系数统一夹逼到 [1, 10] 倍：低于1按1、高于10按10（与 P0/P3 SeasonWeightRatio 一致）
+        if (factor.compareTo(MIN_WEIGHT_RATIO) < 0) factor = MIN_WEIGHT_RATIO;
+        else if (factor.compareTo(MAX_WEIGHT_RATIO) > 0) factor = MAX_WEIGHT_RATIO;
 
         // ---- 趋势修正 ----
         f.setTrend(detectTrend(f));
@@ -140,7 +139,7 @@ public class DemandForecastEngine {
         f.setDataEnough(!lowBase && f.getSalesFifteen() != null && f.getSalesSeven() != null);
         if (lowBase) {
             f.setReason((stockoutLowBase ? "断货" : lifecycleLowBase ? "新品/无历史" : "低基数")
-                    + "导致低基数,禁止按权重放大,须人工确认");
+                    + "导致低基数风险,权重仍按1~10倍计算,须人工确认");
         }
         return f;
     }
@@ -188,7 +187,7 @@ public class DemandForecastEngine {
      *     <li>去年同窗口(目标月+后2月)销量缺任一月/未取得 → MEDIUM；</li>
      *     <li>以上全部齐备 → HIGH。</li>
      *   </ol>
-     * 低基数风险（月销&lt;30/新品/断货）由 lowBaseRisk 独立标记并限制放大，不再把置信度打成 LOW；
+     * 低基数风险（月销&lt;30/新品/断货）由 lowBaseRisk 独立标记，权重系数仍按 1~10 倍，不再把置信度打成 LOW；
      * 无月销量基准时由 {@link #markNeedsData} 标记 NEEDS_DATA（没有预测，而非低置信度）。
      */
     private String confidence(ProductDemandForecast f, boolean noTargetWeight,
