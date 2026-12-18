@@ -295,7 +295,7 @@ export default {
 		return {
 			// 表头问号说明：字段来源 + 计算公式 + 业务含义（与后端引擎口径一致）
 			tips: {
-				forecast30: '【30天总需求】公式 = 自然需求 × 场景系数（保守×0.85 / 基准×1 / 增长×1.15，任何场景上限1.30；低基数或置信度LOW时场景系数恒为1不放大，增长退化为基准）。自然需求 = P0加权日均 × 30 × 淡旺季权重比 R（R=到货月权重÷当前月权重，权重W1~W12 10~100，系数1~10倍，低于1按1、高于10按10）；广告增量恒为0。注意：逐日模拟/建议补货还会再乘「历史同期系数 histCoef」，R已在自然需求中乘入、不再重复。含义：未来30天预计总销量，与P0补货建议同一需求基数。来源：场景引擎 v1.1.0 + P0融合口径。',
+				forecast30: '【30天总需求】公式 = 自然需求 × 场景系数（保守×0.85 / 基准×1 / 增长×1.15，任何场景上限1.30；低基数或置信度LOW时场景系数恒为1不放大，增长退化为基准）。自然需求 = P0加权日均 × 30 × 淡旺季权重比 R（R=到货月权重÷当前月权重，权重W1~W12 10~100，系数1~10倍，低于1按1、高于10按10）；广告增量恒为0。旧版7/15/30固定加权基准(0.3/0.3/0.4)已停用，仅在诊断面板保留只读参考，不参与计算。注意：逐日模拟/建议补货还会再乘「历史同期系数 histCoef」，R已在自然需求中乘入、不再重复。含义：未来30天预计总销量，与P0补货建议同一需求基数。来源：场景引擎 v1.1.0 + P0融合口径。',
 				natural30: '【自然需求】本列 = P0加权日均(店铺日销公式：7日50%+15日30%+30日20%) × 30 × 淡旺季权重比 R × 场景系数。R = 到货月权重 ÷ 当前月权重（权重W1~W12 10~100，系数1~10倍，低于1按1、高于10按10；影响因子开关关闭/任一月权重缺失或≤0→1）。例：P0加权日均1.67（折月≈50件）、当月权重10、到货月权重50 → R=5 → 自然需求1.67×30×5≈250件。仅当补货结果 data_enough=1 且加权日均>0 时生成，否则整行 NEEDS_DATA。不含广告增量。来源：P0补货建议加权日均 + 淡旺季权重比直达。',
 				adIncremental30: '【广告增量】当前口径恒为0：P3不再叠加广告归因，避免与历史总销量重复计算；总需求由 P0加权日均 × 淡旺季权重比 R × 场景系数 驱动。字段保留，后续接入时保守=0、基准=原值、增长×1.15，低基数/低置信度不提升。来源：场景引擎 v1.1.0。',
 				confidence: '【置信度】衡量预测输入数据的完备度（不按销量规模判 LOW）：HIGH=近7/15天销量窗口齐备、目标月权重已配置 且 去年同窗口（到货年度上一年的到货月及后2月，如 2026-12 补 2027年1~3月货→取2026-01/02/03）3个月销量齐全；MEDIUM=缺近7/15天窗口 或 去年同窗口缺任一月/为0；LOW=缺关键输入（无目标月季节权重）；NEEDS_DATA=无有效P0加权日均(avg_sales) / P0 data_enough=0 / 需求预测无记录，不生成预测（不是低置信度）。低基数风险由“低基数风险”列独立标记（权重比仍按1~10倍，P3场景系数受限），不改变置信度。点击单元格内问号可看诊断与补录方向。来源：需求预测引擎 v1.5.0。',
@@ -305,8 +305,8 @@ export default {
 				latestShipDate: '【最晚发货日】公式=预计断货日 − 补货总周期；预计断货日优先取逐日模拟首次断货日，否则取补货结果的预计断货日(stockout_date)；总周期=补货结果 lead_days（采购+国内处理+头程+FBA接收；海外中转路径另加海外仓处理，分段相加不重复）；无断货日或周期为空显示“--”。含义：为不断货最晚必须发货的日期。来源：补货建议引擎 v1.1.0。',
 				seasonPhase: '【旺季阶段】按“到货月”(到货日所在月)及前后月权重 W1~W12(10~100) 判定：权重≥70视为旺季；当月非旺且下月旺=旺季前(提前备货)、当月旺=旺季中、上月旺且当月回落=旺季后、其余=常态；到货月权重缺失=数据不足；相邻月权重缺失按中性100处理。数量影响统一按淡旺季权重比 R=到货月权重÷当前月权重 乘入自然需求（见建议补货说明）。来源：补货建议引擎 v1.1.0。',
 				alertType: '【预警】双向预警，断货优先于冗余：STOCKOUT=逐日模拟库存转负（含首次断货日）；OVERSTOCK=模拟期末库存 > 目标覆盖总量×3.5（目标覆盖总量=模拟日均×30×3个月），或命中清库存标签强制建议量=0；NEEDS_DATA=无有效自然需求/销量基准，不臆造补货量；NONE=模拟期内健康。来源：逐日模拟引擎 v1.0.0。',
-				avgSalesP1: '【P0加权日均】需求预测唯一基数 = 补货结果 avg_sales（店铺日销公式：默认近7天÷7×0.5 + 近15天÷15×0.3 + 近30天÷30×0.2，可按店铺配置）。缺失或≤0、或补货结果 data_enough=0 → 整行 NEEDS_DATA，不补零。来源：P0补货引擎 v1.1.0。',
-				forecast30P1: '【30天预测】唯一口径 = 自然需求 + 广告增量（广告增量当前固定0）。自然需求 = P0加权日均(avg_sales) × 30 × 权重比 R；R = 目标月权重 ÷ 当前月权重（权重W1~W12，10~100；系数1~10倍，低于1按1、高于10按10；目标月权重缺失/≤0 则系数=1并判LOW）。forecast60/90沿用30天值。无有效P0加权日均或 data_enough=0 时显示“--”(NEEDS_DATA，不补零)。来源：需求预测引擎 v1.5.0。',
+				avgSalesP1: '【P0加权日均】需求预测唯一基数 = 补货结果 avg_sales（店铺日销公式：默认近7天÷7×0.5 + 近15天÷15×0.3 + 近30天÷30×0.2，可按店铺配置）。它替代了旧版预测引擎额外做的 7/15/30 固定加权基准（7日日均×0.3 + 15日日均×0.3 + 30日日均×0.4）；近7/15/30天原始销量仍保留，继续用于趋势、低基数与置信度校验，旧公式在诊断面板作为只读参考对照保留（不参与计算）。缺失或≤0、或补货结果 data_enough=0 → 整行 NEEDS_DATA，不补零。来源：P0补货引擎 v1.1.0。',
+				forecast30P1: '【30天预测】唯一口径 = 自然需求 + 广告增量（广告增量当前固定0）。自然需求 = P0加权日均(avg_sales) × 30 × 权重比 R；R = 目标月权重 ÷ 当前月权重（权重W1~W12，10~100；系数1~10倍，低于1按1、高于10按10；目标月权重缺失/≤0 则系数=1并判LOW）。旧版7/15/30固定加权基准(0.3/0.3/0.4)已停用，仅在置信度诊断保留只读参考对照，不参与计算。forecast60/90沿用30天值。无有效P0加权日均或 data_enough=0 时显示“--”(NEEDS_DATA，不补零)。来源：需求预测引擎 v1.5.0。',
 				natural30P1: '【自然需求】唯一口径 = P0加权日均(avg_sales) × 30 × 权重比 R。R = 目标月权重 ÷ 当前月权重，权重W1~W12 10~100，系数1~10倍（低于1按1、高于10按10；任一月缺失/≤0 → R=1）。与P0补货建议、P3三场景同一需求基数；不含广告归因。例：P0加权日均1.67、当前月权重10、到货月权重50 → R=5 → 自然需求1.67×30×5≈250.5。来源：需求预测引擎 v1.5.0。',
 				adIncrementalP1: '【广告增量】当前口径固定输出0：尚未接入广告增量模型，不与历史总销量重复相加；故30天预测=自然需求。字段保留，后续接入后再参与合计。来源：需求预测引擎 v1.5.0。',
 				forecast90: '【90天预测】当前口径为沿用30天预测（forecast90=forecast30），不做×2/×3线性外推；90~180天的跨月需求由补货页逐日模拟(simulationDays=90~180)独立驱动。来源：需求预测引擎 v1.5.0。',
@@ -505,6 +505,12 @@ export default {
 		buildDiagDataItems(f) {
 			const has = v => v !== null && v !== undefined;
 			const disp = v => has(v) ? String(v) : '缺失';
+			// 旧版预测引擎 7/15/30 固定加权基准日均（7日×0.3 + 15日×0.3 + 30日×0.4），仅诊断参考，不参与任何计算
+			const s7v = has(f.salesSeven) ? Number(f.salesSeven) : NaN;
+			const s15v = has(f.salesFifteen) ? Number(f.salesFifteen) : NaN;
+			const s30v = has(f.salesMonth) ? Number(f.salesMonth) : NaN;
+			const legacyDaily = [s7v, s15v, s30v].every(n => Number.isFinite(n) && n >= 0)
+				? (s7v / 7 * 0.3 + s15v / 15 * 0.3 + s30v / 30 * 0.4) : null;
 			// 去年同窗口(目标月+后2月)三月销量：置信度增强项，缺失不报错但降置信度
 			const refMonths = String(f.histRefMonths || '').split(',').map(s => s.trim()).filter(Boolean);
 			const qty = (() => { try { return f.histMonthQty ? JSON.parse(f.histMonthQty) : {}; } catch (e) { return {}; } })();
@@ -524,6 +530,10 @@ export default {
 				...histItems,
 				{ label: 'P0加权日均(avg_sales)', value: disp(f.avgSales), missing: !has(f.avgSales) || Number(f.avgSales) <= 0,
 				  role: '需求预测唯一基数：自然需求 = avg_sales × 30 × 权重比R；缺失或≤0则整行 NEEDS_DATA', source: '补货结果 t_replenish_result.avg_sales（店铺日销公式：7日50%+15日30%+30日20%，未取整）' },
+				{ label: '旧版7/15/30加权日均(参考)', value: legacyDaily != null ? legacyDaily.toFixed(2) : '窗口不全不可算',
+				  missing: legacyDaily == null,
+				  role: '仅参考对照（已停用，不参与预测/补货计算）：旧版 v1.4 基准 = 7日日均×0.3 + 15日日均×0.3 + 30日日均×0.4',
+				  source: '由上方近7/15/30天销量实时折算；当前唯一基数改用 P0加权日均（店铺日销公式，默认7日50%+15日30%+30日20%）' },
 				{ label: 'P0数据充足(data_enough)', value: f.dataEnough === true ? '是' : f.dataEnough === false ? '否' : '缺失',
 				  missing: f.dataEnough === null || f.dataEnough === undefined,
 				  role: 'P0是否足够生成建议；false则整行 NEEDS_DATA（与P0补货建议一致）', source: '补货结果 t_replenish_result.data_enough' },
@@ -582,6 +592,19 @@ export default {
 			}
 			if (f.dataEnough === false && !f.lowBaseRisk && !isNeeds) {
 				out.push('【数据不足信号】补货结果 data_enough=0 → 请核对销量同步与库存状态后重算。');
+			}
+			// 旧版7/15/30固定加权日均参考对比（只读，不参与预测）
+			const s7c = has(f.salesSeven) ? Number(f.salesSeven) : NaN;
+			const s15c = has(f.salesFifteen) ? Number(f.salesFifteen) : NaN;
+			const s30c = has(f.salesMonth) ? Number(f.salesMonth) : NaN;
+			if ([s7c, s15c, s30c].every(n => Number.isFinite(n) && n >= 0)) {
+				const legacy = s7c / 7 * 0.3 + s15c / 15 * 0.3 + s30c / 30 * 0.4;
+				const cur = has(f.avgSales) ? Number(f.avgSales) : null;
+				const diff = cur != null && legacy > 0 ? ((cur - legacy) / legacy * 100) : null;
+				out.push('【公式参考对照】旧版7/15/30固定加权日均(0.3/0.3/0.4)=' + legacy.toFixed(2)
+					+ (cur != null ? '，当前P0加权日均(店铺日销公式，默认7日50%+15日30%+30日20%)=' + cur.toFixed(2) : '')
+					+ (diff != null && Number.isFinite(diff) ? '（当前较旧版' + (diff >= 0 ? '+' : '') + diff.toFixed(1) + '%）' : '')
+					+ '；旧公式已停用，仅保留参考对照，不参与预测。');
 			}
 			if (!out.length) {
 				out.push('置信度为 ' + confLabel(f.confidence) + '，未识别到明确缺失项，判定依据：' + (f.reason || '无') + '。可结合上方数据窗口核对具体字段。');
