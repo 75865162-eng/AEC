@@ -148,8 +148,10 @@ stage_build() {
   export PATH="$JAVA_HOME/bin:$PATH"
   log "  JAVA_HOME=$JAVA_HOME"
   log "  [ui] pnpm install + build"
+  # pnpm v12 默认拒绝未审批的依赖构建脚本；仅放行锁文件内必需的 3 个（不修改 package.json）
   ( cd "$REPO/aec/aec-ui" \
       && NODE_OPTIONS="--max-old-space-size=6144" pnpm install --frozen-lockfile \
+           --allow-build @parcel/watcher --allow-build core-js --allow-build esbuild \
       && NODE_OPTIONS="--max-old-space-size=6144" pnpm run build ) \
     || fail "前端构建失败"
   log "  [release] build-release.sh"
