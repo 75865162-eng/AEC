@@ -233,7 +233,12 @@ public abstract class ReportServiceImpl  implements IReportService {
 					  if(record!=null&&record.getTreatnumber()!=null) {
 						  record.setTreatnumber(record.getTreatnumber()+1);
 					  }
-					  if(mmlog==null||StrUtil.isEmpty(mmlog)||(!mmlog.contains("error") && !mmlog.contains("校验失败"))) {
+					  // 失败判定不能大小写敏感（如 "### Error updating database"），且异常栈也算失败；
+					  // 否则解析入库失败会被误标 success，后续既不会重试也看不出数据缺失（补录被静默吞掉）。
+					  String lowerLog = mmlog == null ? "" : mmlog.toLowerCase();
+					  boolean treatFailed = lowerLog.contains("error") || lowerLog.contains("exception")
+							  || (mmlog != null && (mmlog.contains("校验失败") || mmlog.contains("插入报错")));
+					  if (!treatFailed) {
 						  record.setReportProcessingStatus("success");
 						  record.setIsrun(false);
 						  record.setIsnewest(false);

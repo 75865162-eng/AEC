@@ -2,6 +2,8 @@ package com.aec.common.service.impl;
 
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
@@ -23,15 +25,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.aec.common.mapper.QuartzTaskLogMapper;
 import com.aec.common.mapper.QuartzTaskMapper;
 import com.aec.common.pojo.entity.QuartzJobsVO;
 import com.aec.common.pojo.entity.QuartzTask;
+import com.aec.common.pojo.entity.QuartzTaskLog;
 import com.aec.common.service.SystemSchedulerService;
+import com.aec.util.SpringUtil;
+import lombok.extern.slf4j.Slf4j;
 
 import cn.hutool.core.util.StrUtil;
 
 import org.springframework.beans.factory.annotation.Value;
 
+@Slf4j
 @Service
 public class SystemSchedulerServiceImpl implements SystemSchedulerService {
     @Autowired
@@ -196,6 +203,93 @@ public class SystemSchedulerServiceImpl implements SystemSchedulerService {
 		} catch (Exception e) {
 			System.err.println("[refreshTask] syncExistingTaskCron failed name=" + item.getName() + ": " + e.getMessage());
 		}
+    }
+
+    /**
+     * 补跑今日错过的每日单次任务。
+     *
+     * <p>背景：admin 因程序/配置问题崩溃或部署窗口期间，Quartz(RAMJobStore) 不会补发已错过的
+     * 每日任务（如 05:00 的日报请求），导致当天数据缺拉且没有自动补偿。这里在 admin 进程内
+     * 周期检查：对「每天固定时刻执行一次」的任务，若今天该时刻已过去、今天日志表中没有任何
+     * 执行记录（SUCCESS/FAILED/ERROR），则通过 Quartz triggerJob 立即补触发一次——
+     * 复用 QuartzTaskFactory 的分布式锁、HTTP 调用和日志记录。
+     *
+     * <p>只补错失 8 小时内的任务（避免夜间重启把凌晨任务又全部补跑一遍），
+     * 且同一任务同一天以日志表记录为准，不会重复补跑。
+     */
+    @Override
+    public List<String> catchUpMissedDailyTasks() {
+        List<String> fired = new ArrayList<>();
+        try {
+            Date now = new Date();
+            Calendar dayStart = Calendar.getInstance();
+            dayStart.setTime(now);
+            dayStart.set(Calendar.HOUR_OF_DAY, 0);
+            dayStart.set(Calendar.MINUTE, 0);
+            dayStart.set(Calendar.SECOND, 0);
+            dayStart.set(Calendar.MILLISECOND, 0);
+
+            Scheduler scheduler = schedulerFactory.getScheduler();
+            QuartzTaskLogMapper logMapper = SpringUtil.getBean(QuartzTaskLogMapper.class);
+            List<QuartzTask> tasks = quartzTaskMapper.selectList(new QueryWrapper<QuartzTask>().eq("isdelete", 0));
+            if (tasks == null) return fired;
+            // 按触发时刻升序：先订单请求、再库存/结算等，保持与日常执行相同的先后顺序
+            tasks.sort((a, b) -> {
+                int[] ca = parseDailySingleCron(a.getCron());
+                int[] cb = parseDailySingleCron(b.getCron());
+                if (ca == null || cb == null) return 0;
+                return (ca[0] * 60 + ca[1]) - (cb[0] * 60 + cb[1]);
+            });
+            for (QuartzTask task : tasks) {
+                int[] hm = parseDailySingleCron(task.getCron());
+                if (hm == null) continue;
+                Calendar fireAt = Calendar.getInstance();
+                fireAt.setTime(now);
+                fireAt.set(Calendar.HOUR_OF_DAY, hm[0]);
+                fireAt.set(Calendar.MINUTE, hm[1]);
+                fireAt.set(Calendar.SECOND, 0);
+                fireAt.set(Calendar.MILLISECOND, 0);
+                long diff = now.getTime() - fireAt.getTimeInMillis();
+                if (diff < 2 * 60 * 1000L) continue;          // 未到点或刚过点，交给正常调度
+                if (diff > 8 * 3600 * 1000L) continue;        // 只补 8 小时内错过的任务
+                JobKey jobKey = JobKey.jobKey(task.getName(), task.getFgroup());
+                if (!scheduler.checkExists(jobKey)) continue; // 当前实例不负责该任务
+                if (logMapper == null) continue;
+                Long todayCount = logMapper.selectCount(new QueryWrapper<QuartzTaskLog>()
+                        .eq("task_name", task.getName())
+                        .ge("start_time", dayStart.getTime())
+                        .in("status", Arrays.asList("SUCCESS", "FAILED", "ERROR")));
+                if (todayCount != null && todayCount > 0) continue;
+                scheduler.triggerJob(jobKey);
+                fired.add(task.getName());
+                log.warn("[scheduler-catchup] 补触发今日错过的每日任务: {} cron={} 已过{}分钟",
+                        task.getName(), task.getCron(), diff / 60000);
+                try {
+                    Thread.sleep(1500);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            log.error("[scheduler-catchup] catchUpMissedDailyTasks failed", e);
+        }
+        return fired;
+    }
+
+    /** 解析「每天固定一次」的 6 段 cron（如 "0 0 5 * * ?"）；不是则返回 null */
+    private static int[] parseDailySingleCron(String cron) {
+        if (StrUtil.isBlank(cron)) return null;
+        String[] p = cron.trim().split("\\s+");
+        if (p.length != 6) return null;
+        if (!"0".equals(p[0])) return null;
+        if (!p[1].matches("\\d{1,2}") || !p[2].matches("\\d{1,2}")) return null;
+        if (!"*".equals(p[3]) || !"*".equals(p[4])) return null;
+        if (!"*".equals(p[5]) && !"?".equals(p[5])) return null;
+        int h = Integer.parseInt(p[2]);
+        int m = Integer.parseInt(p[1]);
+        if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+        return new int[]{h, m};
     }
 
     @Override
