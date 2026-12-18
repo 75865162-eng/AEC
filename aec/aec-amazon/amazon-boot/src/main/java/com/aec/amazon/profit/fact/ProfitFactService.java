@@ -194,9 +194,9 @@ public class ProfitFactService {
                 + " order_status, is_canceled, is_removed, is_multichannel, is_pending, quantity, item_price, item_tax, "
                 + " shipping_price, shipping_tax, gift_wrap_price, gift_wrap_tax, item_promotion_discount, ship_promotion_discount, currency, calc_version) "
                 + "SELECT r.id, r.amazonAuthId, IFNULL(r.marketplaceId,''), a.shop_id, r.amazon_order_id, r.sku, r.asin, DATE(r.purchase_date), r.purchase_date, "
-                + " r.order_status, CASE WHEN r.order_status='Cancelled' THEN 1 ELSE 0 END, 0, "
+                + " r.order_status, CASE WHEN r.order_status IN ('Cancelled','Canceled') THEN 1 ELSE 0 END, 0, "
                 + " CASE WHEN r.sales_channel LIKE 'Non-Amazon%' THEN 1 ELSE 0 END, "
-                + " CASE WHEN r.order_status='Pending' THEN 1 ELSE 0 END, "
+                + " CASE WHEN r.order_status IN ('Pending','PendingAvailability') THEN 1 ELSE 0 END, "
                 + " IFNULL(r.quantity,0), IFNULL(r.item_price,0), IFNULL(r.item_tax,0), IFNULL(r.shipping_price,0), IFNULL(r.shipping_tax,0), "
                 + " IFNULL(r.gift_wrap_price,0), IFNULL(r.gift_wrap_tax,0), IFNULL(r.item_promotion_discount,0), IFNULL(r.ship_promotion_discount,0), r.currency, ? "
                 + "FROM t_orders_report r LEFT JOIN t_amazon_auth a ON a.id = r.amazonAuthId "
@@ -211,7 +211,7 @@ public class ProfitFactService {
                 + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, MAX(asin), "
                 + " COUNT(DISTINCT CASE WHEN is_canceled=0 AND is_multichannel=0 THEN amazon_order_id END), "
                 + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 THEN quantity ELSE 0 END),0), "
-                + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 THEN item_price ELSE 0 END),0), 0 "
+                + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 AND is_pending=0 THEN item_price ELSE 0 END),0), 0 "
                 + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? "
                 + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku", begin, end);
         // 退款量：退货报表去重数量（按退款日 return_date 归属；不按 9 类金额行 SUM）
@@ -418,6 +418,24 @@ public class ProfitFactService {
                 + "WHERE f.order_stat_date BETWEEN ? AND ? AND d.formula_field = 'refundPrice' "
                 + " AND f.sku IS NOT NULL AND f.sku <> '' AND f.attribution_level IN ('G0','G1','G2') "
                 + "GROUP BY f.order_stat_date, f.amazon_auth_id, f.marketplace_id, f.sku", begin, end);
+        // 4.5) 结算覆盖计数：应结算订单数（非取消/多渠道/Pending） vs 已结算订单数（结算 Order 费用行去重）
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'billable_order_num', "
+                + " COUNT(DISTINCT CASE WHEN is_canceled=0 AND is_multichannel=0 AND is_pending=0 THEN amazon_order_id END), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku", begin, end);
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'pending_order_num', "
+                + " COUNT(DISTINCT CASE WHEN is_canceled=0 AND is_multichannel=0 AND is_pending=1 THEN amazon_order_id END), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku", begin, end);
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku, 'settled_order_num', "
+                + " COUNT(DISTINCT f.amazon_order_id), 'SETTLED', NOW() "
+                + "FROM fact_fee_line f WHERE f.stat_date BETWEEN ? AND ? AND f.source_type='SETTLEMENT' "
+                + " AND f.fee_code IN ('SALE_PRICE','AMAZON_COMMISSION','AMAZON_COMMISSION_1','FBA_FULFILLMENT_FEE','FBA_FULFILLMENT_FEE_1') "
+                + " AND f.sku IS NOT NULL AND f.sku <> '' AND f.attribution_level IN ('G0','G1','G2') "
+                + "GROUP BY f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku", begin, end);
         // 5) 结算覆盖标记：该 SKU-日存在结算费用行 → 1（无标记则 profit 返回 NULL，不补零）
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
                 + "SELECT f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku, 'settlement_flag', COUNT(*), 'SETTLED', NOW() "
@@ -599,7 +617,8 @@ public class ProfitFactService {
         try {
             BigDecimal fact = jdbc.queryForObject("SELECT IFNULL(SUM(sale_amount),0) FROM fact_order_asin_day WHERE stat_date BETWEEN ? AND ?", BigDecimal.class, b, e);
             BigDecimal src = jdbc.queryForObject("SELECT IFNULL(SUM(IFNULL(r.item_price,0)),0) FROM t_orders_report r "
-                    + "WHERE DATE(r.purchase_date) BETWEEN ? AND ? AND r.sku NOT LIKE 'amzn.%' AND IFNULL(r.order_status,'') <> 'Cancelled' "
+                    + "WHERE DATE(r.purchase_date) BETWEEN ? AND ? AND r.sku NOT LIKE 'amzn.%' "
+                    + "AND IFNULL(r.order_status,'') NOT IN ('Cancelled','Canceled','Pending','PendingAvailability') "
                     + "AND IFNULL(r.sales_channel,'') NOT LIKE 'Non-Amazon%' AND r.sku IS NOT NULL AND r.sku<>''", BigDecimal.class, b, e);
             BigDecimal diff = fact.subtract(src).abs();
             return chk("02", "销售额 vs 订单报表(stat_date)", diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL", fact, src, "差值=" + diff);
@@ -632,9 +651,11 @@ public class ProfitFactService {
     private Map<String, Object> check05(LocalDate b, LocalDate e) {
         try {
             BigDecimal rn = jdbc.queryForObject("SELECT IFNULL(SUM(refund_num),0) FROM fact_order_asin_day WHERE stat_date BETWEEN ? AND ?", BigDecimal.class, b, e);
+            BigDecimal src = jdbc.queryForObject("SELECT IFNULL(SUM(IFNULL(rr.quantity,0)),0) FROM t_amz_returns_report rr LEFT JOIN t_marketplace m ON m.marketplaceId=rr.marketplaceid WHERE DATE(rr.return_date) BETWEEN ? AND ? AND rr.sku NOT LIKE 'amzn.%'", BigDecimal.class, b, e);
             Long events = jdbc.queryForObject("SELECT COUNT(DISTINCT CONCAT(order_id,'#',sku)) FROM t_amz_settlement_report WHERE transaction_type='Refund' AND posted_date BETWEEN ? AND ?", Long.class, b, e);
             if (rn == null || rn.signum() == 0) return chk("05", "退款量去重", "SKIP", 0, events, "区间无退货报表数据（退货报表起始 2026-10-10）；结算退款事件=" + events);
-            return chk("05", "退款量去重", "PASS", rn, events, "退款量=退货报表去重quantity=" + rn + "；结算退款事件(去重订单+SKU)=" + events + "；9 类金额行不计入数量");
+            boolean ok = src != null && rn.subtract(src).abs().compareTo(new BigDecimal("0.01")) <= 0;
+            return chk("05", "退款量去重", ok ? "PASS" : "FAIL", rn, src, "退款量=退货报表去重quantity=" + rn + "；结算 Refund 行 quantity_purchased 为 NULL 无法按事件计数，故以退货报表去重quantity为准（结算退款事件去重订单+SKU=" + events + "）");
         } catch (Exception ex) { return chk("05", "退款量去重", "SKIP", null, null, ex.getMessage()); }
     }
 
@@ -717,7 +738,7 @@ public class ProfitFactService {
     private Map<String, Object> check12(LocalDate b, LocalDate e) {
         try {
             Long canceled = jdbc.queryForObject("SELECT COUNT(*) FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=1", Long.class, b, e);
-            BigDecimal inSale = jdbc.queryForObject("SELECT IFNULL(SUM(CASE WHEN is_canceled=1 THEN item_price*quantity ELSE 0 END),0) FROM fact_order_item WHERE stat_date BETWEEN ? AND ?", BigDecimal.class, b, e);
+            BigDecimal inSale = jdbc.queryForObject("SELECT IFNULL(SUM(CASE WHEN is_canceled=1 THEN item_price ELSE 0 END),0) FROM fact_order_item WHERE stat_date BETWEEN ? AND ?", BigDecimal.class, b, e);
             boolean ok = inSale != null && inSale.signum() == 0;
             return chk("12", "取消单剔除", ok ? "PASS" : "FAIL", canceled, inSale, "取消单 " + canceled + " 行已标记且未计入任何销售额/订单量/销量");
         } catch (Exception ex) { return chk("12", "取消单剔除", "SKIP", null, null, ex.getMessage()); }

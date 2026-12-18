@@ -1269,21 +1269,21 @@
 	<select id="selectSalesPeriodAgg" resultType="java.util.Map">
 		select
 			os.sku as sku,
-			os.marketplaceid as marketplaceid,
-			os.amazonAuthId as amazonAuthId,
-			sum(case when os.purchase_date &gt;= #{param.beginDate} and os.purchase_date &lt;= #{param.endDate}
-				then ifnull(os.quantity,0) else 0 end) as curQty,
-			sum(case when os.purchase_date &gt;= #{param.beginDate} and os.purchase_date &lt;= #{param.endDate}
-				then ifnull(os.ordersum,0) else 0 end) as curOrders,
-			sum(case when os.purchase_date &gt;= #{param.beginDate} and os.purchase_date &lt;= #{param.endDate}
-				then ifnull(os.orderprice,0) else 0 end) as curAmount,
-			sum(case when os.purchase_date &gt;= #{param.compareBegin} and os.purchase_date &lt;= #{param.compareEnd}
-				then ifnull(os.quantity,0) else 0 end) as cmpQty,
-			sum(case when os.purchase_date &gt;= #{param.compareBegin} and os.purchase_date &lt;= #{param.compareEnd}
-				then ifnull(os.ordersum,0) else 0 end) as cmpOrders,
-			sum(case when os.purchase_date &gt;= #{param.compareBegin} and os.purchase_date &lt;= #{param.compareEnd}
-				then ifnull(os.orderprice,0) else 0 end) as cmpAmount
-		from t_orders_summary os
+			os.marketplace_id as marketplaceid,
+			os.amazon_auth_id as amazonAuthId,
+			sum(case when os.stat_date &gt;= #{param.beginDate} and os.stat_date &lt;= #{param.endDate}
+				then ifnull(os.sale_num,0) else 0 end) as curQty,
+			sum(case when os.stat_date &gt;= #{param.beginDate} and os.stat_date &lt;= #{param.endDate}
+				then ifnull(os.order_num,0) else 0 end) as curOrders,
+			sum(case when os.stat_date &gt;= #{param.beginDate} and os.stat_date &lt;= #{param.endDate}
+				then ifnull(os.sale_amount,0) else 0 end) as curAmount,
+			sum(case when os.stat_date &gt;= #{param.compareBegin} and os.stat_date &lt;= #{param.compareEnd}
+				then ifnull(os.sale_num,0) else 0 end) as cmpQty,
+			sum(case when os.stat_date &gt;= #{param.compareBegin} and os.stat_date &lt;= #{param.compareEnd}
+				then ifnull(os.order_num,0) else 0 end) as cmpOrders,
+			sum(case when os.stat_date &gt;= #{param.compareBegin} and os.stat_date &lt;= #{param.compareEnd}
+				then ifnull(os.sale_amount,0) else 0 end) as cmpAmount
+		from fact_order_asin_day os
 		where 1=1
 		<if test="param.skuList != null and param.skuList.size() > 0">
 			and os.sku in
@@ -1292,14 +1292,14 @@
 			</foreach>
 		</if>
 		<if test="param.marketplaceid != null and param.marketplaceid != ''">
-			and os.marketplaceid = #{param.marketplaceid}
+			and os.marketplace_id = #{param.marketplaceid}
 		</if>
 		<if test="param.amazonAuthId != null and param.amazonAuthId != ''">
-			and os.amazonAuthId = #{param.amazonAuthId}
+			and os.amazon_auth_id = #{param.amazonAuthId}
 		</if>
-		and (os.purchase_date between #{param.beginDate} and #{param.endDate}
-		     or os.purchase_date between #{param.compareBegin} and #{param.compareEnd})
-		group by os.sku, os.marketplaceid, os.amazonAuthId
+		and (os.stat_date between #{param.beginDate} and #{param.endDate}
+		     or os.stat_date between #{param.compareBegin} and #{param.compareEnd})
+		group by os.sku, os.marketplace_id, os.amazon_auth_id
 	</select>
 
 </mapper>
