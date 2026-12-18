@@ -66,7 +66,7 @@
 						<template #default="{ row }">{{ num(row.naturalForecast30) }}</template>
 					</el-table-column>
 					<el-table-column width="90" align="right">
-						<template #header><tip-head label="广告增量" :tip="tips.adIncrementalP1" /></template>
+						<template #header><tip-head label="广告增量" :tip="tips.adIncremental30" /></template>
 						<template #default="{ row }">{{ num(row.adIncremental30) }}</template>
 					</el-table-column>
 					<el-table-column width="110">
