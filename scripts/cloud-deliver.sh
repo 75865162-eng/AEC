@@ -15,6 +15,7 @@
 #     transfer   传 tar.gz + .sha256 到服务器 incoming
 #     deploy     服务器 dry-run 校验；--apply 时执行实际切换
 #     accept     服务器 acceptance.sh 验收（默认轻量；CHECK_FULL=1 走 --full）
+#     clean      清理服务器 incoming 历史发布包（保留最近 N 个，默认 3；回滚不依赖 incoming）
 #     status     只读查看本地/GitHub/服务器三端版本、服务活跃与回滚点
 #     all        依次 sync -> build -> push -> transfer -> deploy -> accept
 #
@@ -53,7 +54,7 @@ STAGE="all"
 for a in "$@"; do
   case "$a" in
     --apply) APPLY=1 ;;
-    preflight|sync|build|push|transfer|deploy|accept|status|all) STAGE="$a" ;;
+    preflight|sync|build|push|transfer|deploy|accept|clean|status|all) STAGE="$a" ;;
     -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) fail "未知参数: $a" ;;
   esac
@@ -226,6 +227,17 @@ stage_deploy() {
   ssh_exec "sudo -n bash /opt/aec/current/deploy/aec-p0/deploy-release.sh $INCOMING/$base --apply" \
     || fail "服务器部署失败（deploy-release 会按设计回滚）"
   log "  [OK] 部署完成"
+  # 部署成功后清理 incoming 历史包（保留最近 N 个；回滚用 /opt/aec/releases 版本目录与 backups，不依赖 incoming）
+  stage_clean
+}
+
+stage_clean() {
+  log "=== clean: 清理服务器 incoming 历史发布包（保留最近 ${INCOMING_KEEP:-3} 个） ==="
+  load_ssh
+  local keep="${INCOMING_KEEP:-3}"
+  local out
+  out="$(ssh_exec "cd $INCOMING 2>/dev/null || exit 0; ls -1t release-*.tar.gz 2>/dev/null | tail -n +$((keep+1)) | while IFS= read -r f; do sudo -n rm -f -- \"\$f\" \"\$f.sha256\" 2>/dev/null || rm -f -- \"\$f\" \"\$f.sha256\" 2>/dev/null; done; find $INCOMING -maxdepth 1 -type d -name 'release-*' -mmin +60 -exec sudo -n rm -rf {} + 2>/dev/null || true; echo \"[cleanup] incoming: \$(du -sh $INCOMING 2>/dev/null | cut -f1) / \$(ls -1 $INCOMING 2>/dev/null | wc -l) 项；保留最近 $keep 个包\"" 2>&1)"
+  echo "$out" | tail -3
 }
 
 stage_status() {
@@ -264,6 +276,7 @@ case "$STAGE" in
   transfer)  stage_transfer ;;
   deploy)    stage_deploy ;;
   accept)    stage_accept ;;
+  clean)     stage_clean ;;
   status)    stage_status ;;
   all)
     stage_sync

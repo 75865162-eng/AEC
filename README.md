@@ -51,7 +51,8 @@ bash scripts/cloud-deliver.sh all
 # 3) 确认无误后真正交付：push + 生产切换 + 验收，并校验 push 后 0/0 同步
 bash scripts/cloud-deliver.sh all --apply
 
-# 也可单阶段执行排错：sync | build | push | transfer | deploy | accept | status
+# 也可单阶段执行排错：sync | build | push | transfer | deploy | accept | clean | status
+#   clean：部署成功后自动清理服务器 incoming 历史包（保留最近 3 个）；也可单独执行清旧包
 #   push/deploy 默认 dry-run，只有带 --apply 才写 GitHub / 切生产
 #   CHECK_FULL=1 让 accept 走 130 页逐页验收
 ```
