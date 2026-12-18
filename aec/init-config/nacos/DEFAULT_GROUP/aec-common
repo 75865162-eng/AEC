@@ -20,3 +20,11 @@ management.endpoints.web.exposure.include=health,info,prometheus
 management.endpoint.health.show-details=never
 management.endpoint.health.probes.enabled=true
 management.metrics.tags.application=${spring.application.name}
+# P1-08 修复：生产 spring.mail 为占位账号，SMTP 认证失败导致 MailHealthIndicator DOWN，
+# 进而整体 health=DOWN 触发滚动重启误判回滚。邮件探测对业务无意义，直接禁用。
+management.health.mail.enabled=false
+
+# P1-08 修复 springfox(Swagger2) 与 Spring Boot 3.3 不兼容：引入 actuator 后
+# DocumentationPluginsBootstrapper 遍历 handler 时 PatternsRequestCondition 为 null 抛 NPE。
+# 生产 security.swagger-docs-enabled=false 本就不开放文档，直接关闭自动启动。
+springfox.documentation.auto-startup=false
