@@ -1151,7 +1151,7 @@ public class ProfitFactService {
         BigDecimal salePrice = jdbc.queryForObject(
                 "SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='salePrice'", BigDecimal.class, begin, end);
         if (salePrice == null) salePrice = BigDecimal.ZERO;
-        // 无销售额行费用：行级按手册不计算利润(profit=NULL)，店铺级汇总仍承担该费用；单列披露，便于与列表毛利润合计勾稽
+        // 无销售额行费用净额：费用行已按 28 项公式计入行毛利润（profit 为负），此处仅作披露口径
         BigDecimal noSaleFee = jdbc.queryForObject(
                 "SELECT IFNULL(SUM(x.fee),0) FROM (SELECT f.sku, f.marketplace_id, f.amazon_auth_id, "
                 + " SUM(CASE WHEN f.metric='salePrice' THEN f.value ELSE 0 END) sp, "
