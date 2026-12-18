@@ -43,14 +43,15 @@
 ## 三、授权与执行边界
 
 用户已授予的执行权限：
-- 代码修改、commit、push：任务完成后直接执行。部署走预构建发布包链路（见第零章）：本地沙箱 / CI 编译 → 传包 → 服务器 `deploy-release.sh` 接收，服务器零编译。
-- 服务器部署和真实环境操作：直接执行。
+- 代码修改、commit、push：每个任务完成后默认直接执行（只 commit + push，不部署）。
+- 部署：仅在用户当次明确要求时执行；部署走预构建发布包链路（见第零章）：本地沙箱 / CI 编译 → 传包 → 服务器 `deploy-release.sh` 接收，服务器零编译。
+- 真实环境操作（非部署）：直接执行。
 - 生产数据库写操作、清缓存、补同步、写数据、执行 SQL：在授权范围内直接执行。
 - 产品方向、业务规则和架构取舍：由用户最终决定，不擅自拍板。
 
 红线：
-1. 部署前必须先获取远端最新代码，合并并保留双方修改，再推送、部署。
-2. 不能把本地测试通过等同于生产验收通过，必须部署完前端可查可复现。
+1. 任务完成默认只 commit + push（先合并远端并保留双方修改再推送），不默认部署；仅用户当次明确要求部署时才执行部署，且部署前必须先获取远端最新代码合并并保留双方修改，再推送、部署。
+2. 涉及部署时，不能把本地测试通过等同于生产验收通过，部署后必须前端可查可复现。
 3. **框架主版本升级（如 Boot2→Boot3、javax→jakarta）必须同步核对所有 ORM/通用 Mapper 依赖的主版本兼容性。** Boot3 只认 jakarta.persistence；tk.mybatis 4.0.2 / mapper-spring-boot-starter 2.0.3 只读 javax.persistence，升级后实体 @Table/@Column 读不到，会按类名/属性名推导错表名列名（如 amz_adv_request、treatstatus），selectByExample 静默失败、数据停更。广告链路 2026-12-03 停更即此因，根治为升级 mapper 到 5.0.2（内部改 jakarta、基于 Boot3.3）并改用 tk 原生 `@MapperScan`（`tk.mybatis.spring.annotation.MapperScan`）。**禁止用兼容视图/手写 XML 逐个绕行**——治标且会遗漏。验证 ORM 问题必须看服务 stderr（systemd `StandardError` 指向的版本目录 `*.err.log`），不能只看接口 200。
 4. **通用 Mapper 批量写入 XML 严禁 `REPLACE INTO ... ON DUPLICATE KEY UPDATE` 混用。** MySQL 中 `REPLACE INTO`（先删后插）与 `ON DUPLICATE KEY UPDATE`（冲突更新）互斥，拼在一起必抛 `BadSqlGrammarException`（报 `near 'ON DUPLICATE KEY UPDATE ...'`）。唯一正确写法是 `INSERT INTO ... VALUES (...) ON DUPLICATE KEY UPDATE ...`。fa6910d9(2026-12-06) 曾把 27 个 mapper 的 `INSERT INTO` 批量误改为 `replace into`，导致广告报表（sp/sd/hsa 各维度 rpt2 表）自 12-02 起全部入库失败，`t_amz_advert_report_summary` 日/周/月汇总停更。**批量替换 SQL 关键字后必须逐块校验语法互斥性**，并检查 `*.err.log` 有无 `BadSqlGrammarException`。另：`treatReport` 里 catch 后仅 `printStackTrace()` 仍返回 success 是"假成功"反模式——下载状态标记 success 不等于数据入库，验收必须回到第零章第 8 条"查库时间推进"。
 5. **广告报表数据链路分层与验证入口**：请求表 `t_amz_adv_report_request`（status PENDING→COMPLETED、treat_status）→ READ 下载解析写入维度原始表 `t_amz_adv_rpt2_*`（sp/sd/hsa）→ `refreshSDByDay`/`refreshSPByDay` 聚合到 `t_amz_advert_report_summary`（日明细/汇总）→ `refreshSummary` 生成 `_week`/`_month`。验收须逐层查 `MAX(bydate)`：`t_amz_advert_report`（无写入调用点，历史恒 0 行，是废弃表，不要用它做验收）；前端产品明细实际读 `t_amz_advert_report_summary` 与 `findProductSaleOrder`（查 rpt2 原始表）。补数：修好入库后对 `fileSize>22` 且 COMPLETED 的历史请求逐条 `readReportById?id=<reportId>` 重下（location 为 1 小时签名 URL，过期需重新 `requestReport` 生成新鲜报告），再 `refreshSummaryAll` 聚合。
@@ -66,11 +67,14 @@
 
 ## 五、审计与生产验收
 
-必须遵循完整闭环：
+默认任务闭环（只到 commit + push，不部署）：
 
-**审计现有代码 → 定位根因 → 最小修改 → 同类问题全盘排查 → 本地验证 → 合并远端 → commit/push → 部署 →前端可查可复现 → 充分等待 → 服务器端验收。**
+**审计现有代码 → 定位根因 → 最小修改 → 同类问题全盘排查 → 本地验证 → 合并远端 → commit/push。**
 
-未达到目标：
+仅当用户当次明确要求部署时，追加：
+**部署 → 前端可查可复现 → 充分等待 → 服务器端验收。**
+
+需要部署验证但未达到目标时：
 立即诊断、修复、重新部署、重新执行、重新验收，循环直到达标。
 
 涉及数据的功能，必须逐页检查：
@@ -81,7 +85,7 @@
 5. 图表、统计、聚合是否正确。
 6. 新增和历史数据是否都能自动持续更新。
 
-发现同类问题必须主动全盘排查，不能等用户部署后再发现。
+发现同类问题必须主动全盘排查，不能等用户发现后再处理。
 
 ## 六、授权与数据规则
 
@@ -101,7 +105,7 @@
 4. 服务器凭据只能通过安全配置管理使用，不得写入源码、CI、普通日志或公开文档。
 5. 如需用户决策，清楚列出选项、优缺点和风险，交由用户决定。
 
-**最终原则：最小改动、充分复用、自动运行、数据真实、授权清晰、生产闭环。以服务器真实结果作为最终交付标准。**
+**最终原则：最小改动、充分复用、自动运行、数据真实、授权清晰。每个任务完成默认只 commit 和 push，不默认部署；仅在用户明确要求部署时以服务器真实结果作为验收标准。**
 
 ## 八、全站显示默认规则（2026-12-13 新增，以后所有任务必须先遵守）
 
