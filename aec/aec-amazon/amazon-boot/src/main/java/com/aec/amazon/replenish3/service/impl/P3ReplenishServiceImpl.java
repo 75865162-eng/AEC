@@ -54,8 +54,8 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
     }
 
     @Override
-    public List<Map<String, Object>> countByAlert() {
-        return mapper.countByAlert();
+    public List<Map<String, Object>> countByAlert(String scenario) {
+        return mapper.countByAlert(scenario);
     }
 
     @Override
