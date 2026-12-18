@@ -48,28 +48,28 @@
 				</el-form>
 
 				<el-table :data="rows" border stripe size="small" v-loading="loading" height="calc(100vh - 430px)" @row-click="onRowClick">
-					<el-table-column label="ASIN" width="180" fixed="left" prop="asin" sortable>
+					<el-table-column label="ASIN" width="160" fixed="left" prop="asin" sortable>
 						<template #default="{ row }"><SkuImageCell :row="row" :sku="row.asin || row.sku" /></template>
 					</el-table-column>
-					<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+					<el-table-column label="站点" width="108" prop="marketplaceid" sortable>
 						<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
 					</el-table-column>
-					<el-table-column label="场景" width="110">
+					<el-table-column label="场景" width="70">
 						<template #default="{ row }"><el-tag size="small" :type="scenarioTag(row.scenario)">{{ scenarioName(row.scenario) }}</el-tag></template>
 					</el-table-column>
-					<el-table-column width="110" align="right">
+					<el-table-column width="92" align="right">
 						<template #header><tip-head label="30天总需求" :tip="tips.forecast30" /></template>
 						<template #default="{ row }">{{ num(row.forecast30) }}</template>
 					</el-table-column>
-					<el-table-column width="90" align="right">
+					<el-table-column width="80" align="right">
 						<template #header><tip-head label="自然" :tip="tips.natural30" /></template>
 						<template #default="{ row }">{{ num(row.naturalForecast30) }}</template>
 					</el-table-column>
-					<el-table-column width="90" align="right">
+					<el-table-column width="80" align="right">
 						<template #header><tip-head label="广告增量" :tip="tips.adIncremental30" /></template>
 						<template #default="{ row }">{{ num(row.adIncremental30) }}</template>
 					</el-table-column>
-					<el-table-column width="110">
+					<el-table-column width="82">
 						<template #header><tip-head label="置信度" :tip="tips.confidence" /></template>
 						<template #default="{ row }">
 							<span class="conf-cell" @click.stop="openConfidenceDiagnosis(row)">
@@ -78,31 +78,31 @@
 							</span>
 						</template>
 					</el-table-column>
-					<el-table-column width="110">
+					<el-table-column width="82">
 						<template #header><tip-head label="首次断货" :tip="tips.firstStockoutDay" /></template>
 						<template #default="{ row }">{{ row.firstStockoutDay == null ? '模拟期内不断' : ('第' + row.firstStockoutDay + '天') }}</template>
 					</el-table-column>
-					<el-table-column width="90" align="right">
+					<el-table-column width="78" align="right">
 						<template #header><tip-head label="缺口量" :tip="tips.gapQty" /></template>
 						<template #default="{ row }">{{ num(row.gapQty) }}</template>
 					</el-table-column>
-					<el-table-column width="100" align="right">
+					<el-table-column width="82" align="right">
 						<template #header><tip-head label="建议补货" :tip="tips.suggestQty" /></template>
 						<template #default="{ row }">{{ row.suggestQty == null ? '--' : row.suggestQty }}</template>
 					</el-table-column>
-					<el-table-column width="120">
+					<el-table-column width="102">
 						<template #header><tip-head label="最晚发货日" :tip="tips.latestShipDate" /></template>
 						<template #default="{ row }">{{ fmtDay(row.latestShipDate) }}</template>
 					</el-table-column>
-					<el-table-column width="120">
+					<el-table-column width="98">
 						<template #header><tip-head label="旺季阶段" :tip="tips.seasonPhase" /></template>
 						<template #default="{ row }">{{ phaseName(row.seasonPhase) }}</template>
 					</el-table-column>
-					<el-table-column width="120">
+					<el-table-column width="76">
 						<template #header><tip-head label="预警" :tip="tips.alertType" /></template>
 						<template #default="{ row }"><el-tag size="small" :type="alertTagType(row.alertType)">{{ alertLabel(row.alertType) }}</el-tag></template>
 					</el-table-column>
-					<el-table-column prop="reason" label="说明" min-width="200" show-overflow-tooltip />
+					<el-table-column prop="reason" label="说明" min-width="120" show-overflow-tooltip />
 				</el-table>
 
 				<el-drawer :title="'逐日模拟推演 - ' + curAsin" v-model="drawerVisible" size="55%" v-if="curAsin">
@@ -162,38 +162,38 @@
 				</div>
 
 				<el-table :data="fcRows" border stripe size="small" v-loading="fcLoading" height="calc(100vh - 470px)">
-					<el-table-column label="ASIN" width="180" fixed prop="asin" sortable>
+					<el-table-column label="ASIN" width="160" fixed prop="asin" sortable>
 						<template #default="{ row }"><SkuImageCell :row="row" :sku="row.asin || row.sku" /></template>
 					</el-table-column>
-					<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+					<el-table-column label="站点" width="108" prop="marketplaceid" sortable>
 						<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
 					</el-table-column>
-					<el-table-column label="近7天" width="90" align="right" prop="salesSeven" sortable>
+					<el-table-column label="近7天" width="76" align="right" prop="salesSeven" sortable>
 						<template #default="{ row }">{{ row.salesSeven ?? '--' }}</template>
 					</el-table-column>
-					<el-table-column label="近15天" width="90" align="right" prop="salesFifteen" sortable>
+					<el-table-column label="近15天" width="76" align="right" prop="salesFifteen" sortable>
 						<template #default="{ row }">{{ row.salesFifteen ?? '--' }}</template>
 					</el-table-column>
-					<el-table-column label="近30天" width="90" align="right" prop="salesMonth" sortable>
+					<el-table-column label="近30天" width="76" align="right" prop="salesMonth" sortable>
 						<template #default="{ row }">{{ row.salesMonth ?? '--' }}</template>
 					</el-table-column>
-					<el-table-column width="110" align="right" prop="forecast30" sortable>
+					<el-table-column width="90" align="right" prop="forecast30" sortable>
 						<template #header><tip-head label="30天预测" :tip="tips.forecast30P1" /></template>
 						<template #default="{ row }">{{ num(row.forecast30) }}</template>
 					</el-table-column>
-					<el-table-column width="110" align="right" prop="forecast90" sortable>
+					<el-table-column width="90" align="right" prop="forecast90" sortable>
 						<template #header><tip-head label="90天预测" :tip="tips.forecast90" /></template>
 						<template #default="{ row }">{{ num(row.forecast90) }}</template>
 					</el-table-column>
-					<el-table-column width="110" align="right" prop="naturalForecast" sortable>
+					<el-table-column width="88" align="right" prop="naturalForecast" sortable>
 						<template #header><tip-head label="自然需求" :tip="tips.natural30P1" /></template>
 						<template #default="{ row }">{{ num(row.naturalForecast) }}</template>
 					</el-table-column>
-					<el-table-column width="110" align="right" prop="adIncremental" sortable>
+					<el-table-column width="88" align="right" prop="adIncremental" sortable>
 						<template #header><tip-head label="广告增量" :tip="tips.adIncrementalP1" /></template>
 						<template #default="{ row }">{{ num(row.adIncremental) }}</template>
 					</el-table-column>
-					<el-table-column width="130" prop="confidence" sortable>
+					<el-table-column width="92" prop="confidence" sortable>
 						<template #header><tip-head label="置信度" :tip="tips.confidence" /></template>
 						<template #default="{ row }">
 							<span class="conf-cell" @click.stop="openConfidenceDiagnosis(row)">
@@ -202,19 +202,19 @@
 							</span>
 						</template>
 					</el-table-column>
-					<el-table-column width="80" prop="trend" sortable>
+					<el-table-column width="68" prop="trend" sortable>
 						<template #header><tip-head label="趋势" :tip="tips.trend" /></template>
 						<template #default="{ row }">{{ trendIcon(row.trend) }}</template>
 					</el-table-column>
-					<el-table-column width="100" prop="lowBaseRisk" sortable>
+					<el-table-column width="86" prop="lowBaseRisk" sortable>
 						<template #header><tip-head label="低基数风险" :tip="tips.lowBaseRisk" /></template>
 						<template #default="{ row }">
 							<el-tag v-if="row.lowBaseRisk" type="danger" size="small">禁止放大</el-tag>
 							<span v-else>--</span>
 						</template>
 					</el-table-column>
-					<el-table-column prop="formulaVersion" label="公式版本" width="150" sortable />
-					<el-table-column label="说明" min-width="180">
+					<el-table-column prop="formulaVersion" label="公式版本" width="128" sortable />
+					<el-table-column label="说明" min-width="130">
 						<template #default="{ row }">
 							<el-tooltip :content="row.reason || '数据充分'" placement="top"><span class="reason-cell">{{ row.reason || '--' }}</span></el-tooltip>
 						</template>
