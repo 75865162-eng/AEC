@@ -271,12 +271,13 @@ public class AmzAdvKeywordsServiceImpl extends BaseService<AmzAdvKeywords>implem
 				    JSONObject item=error.getJSONObject(i);
 				    errormsg=errormsg+item.toJSONString();
 				}
+			// 批量接口可能部分成功、部分报错：先落成功条目的操作日志，避免因报错丢掉成功记录
+			amzAdvOperateLogService.insertList(operateLogList);
 			if(StrUtil.isNotBlank(errormsg)) {
 				BaseException exception = new BaseException(errormsg);
 				exception.setCode("ERROR");
 				throw exception;
 			}
-			amzAdvOperateLogService.insertList(operateLogList);
 			return list;
 		} else {
 			throw new BaseException("关键词创建失败！");

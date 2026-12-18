@@ -84,12 +84,19 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     private static final class Reason {
         static final String INVALID = "信息不全，无法加词";
         static final String ADDED = "已加过";
-        static final String DUP = "词组已满/已存在";
+        static final String DUP = "广告组已存在该关键词";
+        static final String DUP_AMAZON = "亚马逊已存在该关键词";
+        static final String ADGROUP_FULL = "广告组关键词数量已达上限（1000）";
+        static final String AUTO_CAMPAIGN = "自动广告活动不支持手动加词";
+        static final String KEYWORD_INVALID = "关键词格式不符合亚马逊要求";
         static final String BATCH = "本批重复";
         static final String WRITE_FAILED = "写入失败，请稍后重试";
         static final String OK = "符合条件";
         private Reason() {}
     }
+
+    /** 亚马逊 SP 手动关键词每广告组上限 */
+    private static final int SP_MAX_KEYWORDS_PER_ADGROUP = 1000;
 
     @Override
     public List<AutoKeywordRule> listRules(String profileid, String ruleState) {
@@ -215,13 +222,14 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         ScanResult scan = scanCandidates(rule);
         List<Map<String, Object>> candidates = scan.matched;
 
-        int added = 0, skipped = 0;
+        int added = 0, skipped = 0, failed = 0;
         String writeError = null;
         Date execTime = new Date();
         JSONArray toCreate = new JSONArray();
         List<AutoKeywordLog> pendingLogs = new ArrayList<AutoKeywordLog>();
         // 本批次内部去重（同一 queryid 聚合后唯一，但防御）
         java.util.Set<String> batchSeen = new java.util.HashSet<String>();
+        Map<BigInteger, Integer> adgroupCountCache = new HashMap<BigInteger, Integer>();
 
         for (Map<String, Object> row : candidates) {
             if (added + toCreate.size() >= maxAdd) break;
@@ -233,6 +241,20 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 continue;
             }
             queryText = queryText.trim();
+            // 自动投放活动没有手动关键词位；关键词文本不符合亚马逊规则的一律跳过，避免整批失败
+            if (isAutoCampaignRow(row)) {
+                writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, calcAcos(row),
+                        "SKIP_INVALID", Reason.AUTO_CAMPAIGN, execTime);
+                skipped++;
+                continue;
+            }
+            String fmtErr = keywordFormatError(queryText);
+            if (fmtErr != null) {
+                writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, calcAcos(row),
+                        "SKIP_INVALID", fmtErr, execTime);
+                skipped++;
+                continue;
+            }
 
             // ACOS 仅用于日志展示，达标与否已由条件组 DSL 精筛决定
             BigDecimal cost = toDec(row.get("cost"));
@@ -256,6 +278,13 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText, matchType) > 0) {
                 writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
                         "SKIP_DUP", Reason.DUP, execTime);
+                skipped++;
+                continue;
+            }
+            // 去重3：广告组关键词已达亚马逊 1000 条上限，提前跳过，避免整批写入报错
+            if (adgroupKeywordCount(rule.getProfileid(), adgroupid, adgroupCountCache) >= SP_MAX_KEYWORDS_PER_ADGROUP) {
+                writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
+                        "SKIP_INVALID", Reason.ADGROUP_FULL, execTime);
                 skipped++;
                 continue;
             }
@@ -317,24 +346,22 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                         lg.setReason((realWrite ? "定时执行候选词：" : "手动执行扫描：") + "点击" + lg.getClicks()
                                 + " 转化" + lg.getConversions()
                                 + " ACOS" + (lg.getAcos() == null ? "N/A" : pct(lg.getAcos())));
-                        upsertManualAudit(lg, "ADDED");
+                        auditWriter.writeAudits(Collections.singletonList(lg), "ADDED");
                     }
                     added = toCreate.size();
                     log.info("[auto-keyword] 规则{}真实写入完成，候选{}个，realWrite={}", ruleId, added, realWrite);
                 } catch (Exception ex) {
-                    // 写入失败：逐条记 FAILED，不伪造成功。
-                    // 关键：不再抛异常，避免 @Transactional 回滚把 FAILED 审计日志一起吞掉；
-                    // 错误随返回值 error 字段带回，供定时任务汇总与页面右上角展示。
-                    writeError = truncate(String.valueOf(ex.getMessage()), 500);
-                    log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, writeError, ex);
-                    String failReason = shortWriteError(ex);
-                    for (AutoKeywordLog lg : pendingLogs) {
-                        // P0 表达层：失败原因用简短中文短句，不回显异常对象/JSON；
-                        // 技术明细仍由 writeError 经返回值 error 字段与服务端日志记录。
-                        lg.setReason(failReason);
-                    }
-                    // 独立事务写 FAILED，确保失败日志不被主事务回滚吞掉（页面右上角告警依赖此记录）
-                    auditWriter.writeAudits(pendingLogs, "FAILED");
+                    // 批量接口可能部分成功/部分失败：逐条按实际结果落审计（成功 ADDED、已存在 SKIP_DUP、
+                    // 其余 FAILED），不再把整批都记 FAILED；也不抛异常，避免外层事务回滚审计日志。
+                    log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId,
+                            truncate(String.valueOf(ex.getMessage()), 500), ex);
+                    Map<String, Integer> reasonCounts = new LinkedHashMap<String, Integer>();
+                    int[] counts = reconcileWriteFailure(rule, pendingLogs, ex,
+                            (realWrite ? "定时执行候选词：" : "手动执行扫描："), reasonCounts);
+                    added += counts[0];
+                    failed += counts[1];
+                    skipped += counts[2];
+                    writeError = buildOutcomeSummary(added, failed, reasonCounts, skipped);
                 }
             }
         }
@@ -355,6 +382,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         res.put("scanned", scan.scanned);
         res.put("candidates", candidates.size());
         res.put("added", added);
+        res.put("failed", failed);
         res.put("preview", preview);
         res.put("skipped", skipped);
         res.put("execTime", execTime);
@@ -377,13 +405,12 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         List<Map<String, Object>> views = new ArrayList<Map<String, Object>>();
         Map<String, Integer> counts = new HashMap<String, Integer>();
         java.util.Set<String> batchSeen = new java.util.HashSet<String>();
+        Map<BigInteger, Integer> adgroupCountCache = new HashMap<BigInteger, Integer>();
         for (Map<String, Object> row : rows) {
             Map<String, Object> view = candidateView(rule, row);
-            String status = classifyCandidate(rule, row, batchSeen, view);
+            String status = classifyCandidate(rule, row, batchSeen, view, adgroupCountCache);
             view.put("status", status);
-            String reason = ("SKIP_INVALID".equals(status) && "N/A".equals(String.valueOf(view.get("bid"))))
-                    ? "广告组未设置默认竞价" : statusReason(status, view);
-            view.put("reason", reason);
+            view.put("reason", statusReason(status, view));
             counts.put(status, (counts.get(status) == null ? 0 : counts.get(status)) + 1);
             views.add(view);
         }
@@ -412,8 +439,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
      * 全局 dryRun 仅约束定时 executeRule/executeAll，不影响手动勾选执行。
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> executeCandidates(Long ruleId, List<String> candidateKeys, UserInfo operator) {
+        // 不包裹 @Transactional：远程亚马逊批量写入可能部分成功/部分失败，且失败时抛异常；
+        // 若整方法在同一事务里，catch 中写入的 FAILED 审计日志会被回滚吞掉（页面看不到失败记录）。
         AutoKeywordRule rule = getEnabledRule(ruleId);
         if (candidateKeys == null || candidateKeys.isEmpty()) throw new BaseException("请先勾选候选词");
         int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
@@ -425,10 +453,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         java.util.Set<String> wanted = new java.util.LinkedHashSet<String>(candidateKeys);
         List<Map<String, Object>> rows = scanCandidates(rule).matched;
         java.util.Set<String> batchSeen = new java.util.HashSet<String>();
+        Map<BigInteger, Integer> adgroupCountCache = new HashMap<BigInteger, Integer>();
         Map<String, Map<String, Object>> eligibleByKey = new java.util.LinkedHashMap<String, Map<String, Object>>();
         for (Map<String, Object> row : rows) {
             Map<String, Object> view = candidateView(rule, row);
-            String status = classifyCandidate(rule, row, batchSeen, view);
+            String status = classifyCandidate(rule, row, batchSeen, view, adgroupCountCache);
             if ("ELIGIBLE".equals(status)) {
                 eligibleByKey.put(String.valueOf(view.get("candidateKey")), view);
             }
@@ -445,13 +474,14 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             pendingLogs.add(buildLog(view, rule, execTime));
         }
 
-        int added = 0;
+        int added = 0, failed = 0;
+        Map<String, Integer> reasonCounts = new LinkedHashMap<String, Integer>();
         if (toCreate.size() > 0) {
             try {
                 amzAdvKeywordsService.amzCreateKeywords(user, String.valueOf(rule.getProfileid()), toCreate);
                 for (AutoKeywordLog lg : pendingLogs) {
                     lg.setReason("手动执行候选词：" + lg.getReason());
-                    upsertManualAudit(lg, "ADDED");
+                    auditWriter.writeAudits(Collections.singletonList(lg), "ADDED");
                 }
                 added = toCreate.size();
                 AutoKeywordRule upd = new AutoKeywordRule();
@@ -459,13 +489,18 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 upd.setLastRunTime(execTime);
                 ruleMapper.updateByPrimaryKeySelective(upd);
             } catch (Exception ex) {
-                log.error("[auto-keyword] 规则{}手动执行候选词失败: {}", ruleId, ex.getMessage(), ex);
-                String failReason = shortWriteError(ex);
-                for (AutoKeywordLog lg : pendingLogs) {
-                    lg.setReason(failReason); // P0：短句，不回显异常/JSON
-                    upsertManualAudit(lg, "FAILED");
+                log.error("[auto-keyword] 规则{}手动执行候选词失败: {}", ruleId,
+                        truncate(String.valueOf(ex.getMessage()), 500), ex);
+                int[] counts = reconcileWriteFailure(rule, pendingLogs, ex, "手动执行候选词：", reasonCounts);
+                added = counts[0];
+                failed = counts[1];
+                skipped += counts[2];
+                if (added > 0) {
+                    AutoKeywordRule upd = new AutoKeywordRule();
+                    upd.setId(ruleId);
+                    upd.setLastRunTime(execTime);
+                    ruleMapper.updateByPrimaryKeySelective(upd);
                 }
-                throw new BaseException(failReason);
             }
         }
 
@@ -475,9 +510,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         res.put("ruleId", ruleId);
         res.put("requested", wanted.size());
         res.put("added", added);
+        res.put("failed", failed);
         res.put("preview", 0);
-        res.put("skipped", skipped + (wanted.size() - toCreate.size()));
+        res.put("skipped", skipped);
         res.put("execTime", execTime);
+        res.put("message", buildOutcomeSummary(added, failed, reasonCounts, skipped));
         return res;
     }
 
@@ -534,6 +571,31 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 continue;
             }
             String matchType = normalizeMatchType(lg.getMatchType(), true);
+            // 关键词格式/自动广告活动/广告组上限前置校验：不再无谓调用亚马逊
+            String fmtErr = keywordFormatError(queryText);
+            if (fmtErr != null) {
+                failed++;
+                lg.setAction("FAILED");
+                lg.setReason(fmtErr);
+                lg.setExecTime(new Date());
+                auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                detail.put("result", "FAILED");
+                detail.put("reason", fmtErr);
+                details.add(detail);
+                continue;
+            }
+            String targetingType = ruleMapper.selectCampaignTargetingType(lg.getProfileid(), lg.getCampaignid());
+            if ("AUTO".equalsIgnoreCase(targetingType)) {
+                failed++;
+                lg.setAction("FAILED");
+                lg.setReason(Reason.AUTO_CAMPAIGN);
+                lg.setExecTime(new Date());
+                auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                detail.put("result", "FAILED");
+                detail.put("reason", Reason.AUTO_CAMPAIGN);
+                details.add(detail);
+                continue;
+            }
             // 本地关键词表已存在同名同匹配：不重复写 Amazon，日志转为 SKIP_DUP
             if (ruleMapper.countExistingKeyword(lg.getProfileid(), lg.getAdgroupid(), queryText, matchType) > 0) {
                 skipped++;
@@ -543,6 +605,17 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 auditWriter.writeAudits(Collections.singletonList(lg), "SKIP_DUP");
                 detail.put("result", "SKIPPED");
                 detail.put("reason", Reason.DUP);
+                details.add(detail);
+                continue;
+            }
+            if (ruleMapper.countKeywordsInAdgroup(lg.getProfileid(), lg.getAdgroupid()) >= SP_MAX_KEYWORDS_PER_ADGROUP) {
+                failed++;
+                lg.setAction("FAILED");
+                lg.setReason(Reason.ADGROUP_FULL);
+                lg.setExecTime(new Date());
+                auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                detail.put("result", "FAILED");
+                detail.put("reason", Reason.ADGROUP_FULL);
                 details.add(detail);
                 continue;
             }
@@ -571,16 +644,26 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 detail.put("result", "ADDED");
                 detail.put("reason", "再次执行成功");
             } catch (Exception ex) {
-                failed++;
-                String failReason = shortWriteError(ex);
+                String failReason = mapErrorMessage(ex.getMessage());
                 log.error("[auto-keyword] 规则{}再次执行失败 logId={}: {}", lg.getRuleId(), id,
                         truncate(String.valueOf(ex.getMessage()), 500), ex);
-                lg.setAction("FAILED");
-                lg.setReason(failReason);
-                lg.setExecTime(new Date());
-                auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
-                detail.put("result", "FAILED");
-                detail.put("reason", failReason);
+                if (Reason.DUP_AMAZON.equals(failReason)) {
+                    skipped++;
+                    lg.setAction("SKIP_DUP");
+                    lg.setReason(Reason.DUP_AMAZON);
+                    lg.setExecTime(new Date());
+                    auditWriter.writeAudits(Collections.singletonList(lg), "SKIP_DUP");
+                    detail.put("result", "SKIPPED");
+                    detail.put("reason", Reason.DUP_AMAZON);
+                } else {
+                    failed++;
+                    lg.setAction("FAILED");
+                    lg.setReason(failReason);
+                    lg.setExecTime(new Date());
+                    auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                    detail.put("result", "FAILED");
+                    detail.put("reason", failReason);
+                }
             }
             details.add(detail);
         }
@@ -666,6 +749,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 agg.meta.put("campaignid", row.get("campaignid"));
                 agg.meta.put("adgroupid", row.get("adgroupid"));
                 agg.meta.put("campaignName", row.get("campaignName"));
+                agg.meta.put("campaignTargetingType", row.get("campaignTargetingType"));
                 agg.meta.put("adgroupName", row.get("adgroupName"));
                 agg.meta.put("adgroupDefaultBid", row.get("adgroupDefaultBid"));
                 grouped.put(key, agg);
@@ -765,6 +849,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         BigInteger campaignid = toBigInt(row.get("campaignid"));
         BigInteger adgroupid = toBigInt(row.get("adgroupid"));
         String queryText = str(row.get("queryText"));
+        if (queryText != null) queryText = queryText.trim();
         String key = (queryid == null ? "q-" + queryText : String.valueOf(queryid))
                 + "|" + (campaignid == null ? "" : String.valueOf(campaignid))
                 + "|" + (adgroupid == null ? "" : String.valueOf(adgroupid));
@@ -794,30 +879,52 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         return view;
     }
 
-    /** 候选状态判定，与 executeRule 的阈值、去重口径保持一致 */
+    /** 候选状态判定，与 executeRule 的格式、上限、去重口径保持一致 */
     private String classifyCandidate(AutoKeywordRule rule, Map<String, Object> row,
-                                     java.util.Set<String> batchSeen, Map<String, Object> view) {
+                                     java.util.Set<String> batchSeen, Map<String, Object> view,
+                                     Map<BigInteger, Integer> adgroupCountCache) {
         String queryText = str(view.get("queryText"));
         BigInteger campaignid = toBigInt(row.get("campaignid"));
         BigInteger adgroupid = toBigInt(row.get("adgroupid"));
         BigInteger queryid = toBigInt(row.get("queryid"));
         if (queryText == null || queryText.trim().isEmpty() || campaignid == null || adgroupid == null) {
+            view.put("invalidReason", Reason.INVALID);
+            return "SKIP_INVALID";
+        }
+        queryText = queryText.trim();
+        if (isAutoCampaignRow(row)) {
+            view.put("invalidReason", Reason.AUTO_CAMPAIGN);
+            return "SKIP_INVALID";
+        }
+        String fmtErr = keywordFormatError(queryText);
+        if (fmtErr != null) {
+            view.put("invalidReason", fmtErr);
             return "SKIP_INVALID";
         }
         // 广告组默认竞价模式下读不到广告组默认竞价：不写入，标记为信息不全
-        if ("N/A".equals(String.valueOf(view.get("bid")))) return "SKIP_INVALID";
-        // 阈值/ACOS 已在 scanCandidates 由条件组 DSL 精筛，此处只做去重判定
+        if ("N/A".equals(String.valueOf(view.get("bid")))) {
+            view.put("invalidReason", "广告组未设置默认竞价");
+            return "SKIP_INVALID";
+        }
+        // 阈值/ACOS 已在 scanCandidates 由条件组 DSL 精筛，此处只做去重与上限判定
         String matchType = normalizeMatchType(rule.getMatchType(), true);
         if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid, matchType) > 0) return "SKIP_ADDED";
-        if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText.trim(), matchType) > 0) {
+        if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText, matchType) > 0) {
             return "SKIP_DUP";
+        }
+        if (adgroupKeywordCount(rule.getProfileid(), adgroupid, adgroupCountCache) >= SP_MAX_KEYWORDS_PER_ADGROUP) {
+            view.put("invalidReason", Reason.ADGROUP_FULL);
+            return "SKIP_INVALID";
         }
         if (!batchSeen.add(String.valueOf(view.get("candidateKey")))) return "SKIP_BATCH";
         return "ELIGIBLE";
     }
 
     private String statusReason(String status, Map<String, Object> view) {
-        if ("SKIP_INVALID".equals(status)) return Reason.INVALID;
+        if ("SKIP_INVALID".equals(status)) {
+            Object r = view.get("invalidReason");
+            return r == null || String.valueOf(r).trim().isEmpty() ? Reason.INVALID : String.valueOf(r);
+        }
         if ("SKIP_ADDED".equals(status)) return Reason.ADDED;
         if ("SKIP_DUP".equals(status)) return Reason.DUP;
         if ("SKIP_BATCH".equals(status)) return Reason.BATCH;
@@ -1013,16 +1120,192 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     // ---------- 工具 ----------
+
+    /** 亚马逊 SP 关键词规则：≤80字符，仅允许字母/数字/空格/连字符/撇号，禁止双引号、逗号、&、URL 等特殊字符 */
+    private static String keywordFormatError(String text) {
+        if (text == null || text.trim().isEmpty()) return Reason.INVALID;
+        String t = text.trim();
+        if (t.length() > 80) return "关键词超过80字符";
+        if (t.contains("  ")) return "关键词包含多余空格";
+        for (int i = 0; i < t.length(); i++) {
+            char ch = t.charAt(i);
+            if (Character.isLetterOrDigit(ch) || ch == ' ' || ch == '-' || ch == '\'') continue;
+            return Reason.KEYWORD_INVALID;
+        }
+        return null;
+    }
+
+    private static boolean isAutoCampaignRow(Map<String, Object> row) {
+        return "AUTO".equalsIgnoreCase(str(row.get("campaignTargetingType")));
+    }
+
+    private int adgroupKeywordCount(BigInteger profileid, BigInteger adgroupid, Map<BigInteger, Integer> cache) {
+        if (profileid == null || adgroupid == null) return 0;
+        Integer c = cache == null ? null : cache.get(adgroupid);
+        if (c == null) {
+            c = ruleMapper.countKeywordsInAdgroup(profileid, adgroupid);
+            if (cache != null) cache.put(adgroupid, c == null ? 0 : c);
+        }
+        return c == null ? 0 : c;
+    }
+
+    /**
+     * 批量写入异常后按每条实际结果收敛审计与计数：
+     *  - 亚马逊批量响应中未返回错误的下标 = 已成功写入，记 ADDED；
+     *  - 返回 already exists = 广告组已存在，记 SKIP_DUP，不算失败；
+     *  - 其余按错误消息映射为明确原因记 FAILED；
+     *  - 非批量响应（网络/鉴权/前置校验失败）整批按原因记 FAILED，不误判成功。
+     * 返回 [added, failed, skipped]。
+     */
+    private int[] reconcileWriteFailure(AutoKeywordRule rule, List<AutoKeywordLog> pendingLogs, Exception ex,
+                                        String successPrefix, Map<String, Integer> reasonCounts) {
+        Map<Integer, String> perIndex = parseBulkErrorMessages(ex);
+        boolean bulkResponse = !perIndex.isEmpty();
+        String fallback = shortWriteError(ex);
+        int added = 0, failed = 0, skipped = 0;
+        for (int i = 0; i < pendingLogs.size(); i++) {
+            AutoKeywordLog lg = pendingLogs.get(i);
+            if (bulkResponse && perIndex.get(i) == null) {
+                added++;
+                lg.setReason(successPrefix + lg.getReason());
+                auditWriter.writeAudits(Collections.singletonList(lg), "ADDED");
+                continue;
+            }
+            String msg = bulkResponse ? perIndex.get(i) : null;
+            String reason = bulkResponse ? mapErrorMessage(msg) : fallback;
+            if (Reason.DUP_AMAZON.equals(reason)) {
+                // 非批量响应（如 amzCreateKeywords 本地重复前置校验）只把本地确实已存在的记 SKIP_DUP，
+                // 同批其他未写入的词仍记 FAILED，避免并发重复时把整批误判为已存在。
+                boolean existsNow = true;
+                if (!bulkResponse) {
+                    existsNow = false;
+                    try {
+                        existsNow = ruleMapper.countExistingKeyword(lg.getProfileid(), lg.getAdgroupid(),
+                                lg.getKeywordText(), lg.getMatchType()) > 0;
+                    } catch (Exception ignore) {}
+                }
+                if (existsNow) {
+                    skipped++;
+                    lg.setReason(Reason.DUP_AMAZON);
+                    auditWriter.writeAudits(Collections.singletonList(lg), "SKIP_DUP");
+                } else {
+                    failed++;
+                    String r = Reason.WRITE_FAILED;
+                    lg.setReason(r);
+                    auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                    if (reasonCounts != null) {
+                        Integer old = reasonCounts.get(r);
+                        reasonCounts.put(r, old == null ? 1 : old + 1);
+                    }
+                }
+            } else {
+                failed++;
+                lg.setReason(reason);
+                auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                if (reasonCounts != null) {
+                    Integer old = reasonCounts.get(reason);
+                    reasonCounts.put(reason, old == null ? 1 : old + 1);
+                }
+            }
+        }
+        return new int[]{added, failed, skipped};
+    }
+
+    /**
+     * 解析 amzCreateKeywords 批量错误消息（多个 JSON 对象直接拼接）为 index -> message。
+     * 解析失败返回空 Map，由调用方按整体失败处理，避免把失败误判成功。
+     */
+    private static Map<Integer, String> parseBulkErrorMessages(Throwable ex) {
+        Map<Integer, String> out = new LinkedHashMap<Integer, String>();
+        if (ex == null || ex.getMessage() == null) return out;
+        String s = ex.getMessage();
+        int i = 0;
+        while (i < s.length()) {
+            int start = s.indexOf('{', i);
+            if (start < 0) break;
+            int depth = 0;
+            boolean inStr = false, esc = false;
+            int end = -1;
+            for (int j = start; j < s.length(); j++) {
+                char c = s.charAt(j);
+                if (inStr) {
+                    if (esc) esc = false;
+                    else if (c == '\\') esc = true;
+                    else if (c == '"') inStr = false;
+                } else {
+                    if (c == '"') inStr = true;
+                    else if (c == '{') depth++;
+                    else if (c == '}') {
+                        depth--;
+                        if (depth == 0) { end = j; break; }
+                    }
+                }
+            }
+            if (end < 0) return new LinkedHashMap<Integer, String>();
+            String obj = s.substring(start, end + 1);
+            try {
+                JSONObject o = JSON.parseObject(obj);
+                Integer idx = o.getInteger("index");
+                JSONArray errs = o.getJSONArray("errors");
+                if (idx != null && errs != null && !errs.isEmpty()) {
+                    JSONObject e = errs.getJSONObject(0);
+                    String msg = null;
+                    JSONObject ev = e.getJSONObject("errorValue");
+                    if (ev != null) {
+                        for (String k : ev.keySet()) {
+                            Object v = ev.get(k);
+                            if (v instanceof JSONObject) {
+                                Object m = ((JSONObject) v).get("message");
+                                if (m != null) { msg = String.valueOf(m); break; }
+                            }
+                        }
+                    }
+                    if (msg == null || msg.isEmpty()) msg = e.toJSONString();
+                    out.put(idx, msg);
+                } else if (idx != null) {
+                    out.put(idx, "UNKNOWN");
+                } else {
+                    // 批量错误对象缺少 index 时无法按条归属，按整批失败处理，避免误判成功
+                    return new LinkedHashMap<Integer, String>();
+                }
+            } catch (Exception parseEx) {
+                return new LinkedHashMap<Integer, String>();
+            }
+            i = end + 1;
+        }
+        return out;
+    }
+
+    private static String buildOutcomeSummary(int added, int failed, Map<String, Integer> reasonCounts, int skipped) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("成功 ").append(added).append(" 条，失败 ").append(failed).append(" 条");
+        if (skipped > 0) sb.append("，跳过 ").append(skipped).append(" 条");
+        if (reasonCounts != null && !reasonCounts.isEmpty()) {
+            sb.append("（");
+            boolean first = true;
+            for (Map.Entry<String, Integer> e : reasonCounts.entrySet()) {
+                if (!first) sb.append("；");
+                sb.append(e.getKey()).append(" ").append(e.getValue()).append(" 条");
+                first = false;
+            }
+            sb.append("）");
+        }
+        return sb.toString();
+    }
+
     /** 把亚马逊/接口异常收敛为运营可读的短原因，避免只显示笼统的“写入失败” */
     private static String shortWriteError(Throwable ex) {
-        String m = ex == null || ex.getMessage() == null ? "" : String.valueOf(ex.getMessage());
+        return mapErrorMessage(ex == null ? null : ex.getMessage());
+    }
+
+    private static String mapErrorMessage(String raw) {
+        if (raw == null) return Reason.WRITE_FAILED;
+        String m = String.valueOf(raw);
         String lower = m.toLowerCase();
-        if (lower.contains("exceeds the limit") || lower.contains("too_high")) {
-            return "广告组关键词数量已达上限";
-        }
-        if (lower.contains("already exists") || m.contains("已存在")) {
-            return "关键词已存在";
-        }
+        if (lower.contains("exceeds the limit") || lower.contains("too_high")) return Reason.ADGROUP_FULL;
+        if (lower.contains("already exists") || m.contains("已存在")) return Reason.DUP_AMAZON;
+        if (lower.contains("auto-targeting") || lower.contains("negative keywords")) return Reason.AUTO_CAMPAIGN;
+        if (lower.contains("keyword is invalid")) return Reason.KEYWORD_INVALID;
         if (lower.contains("unauthorized") || lower.contains("invalid_client")
                 || lower.contains("access denied") || lower.contains("401")) {
             return "授权失效，请重新授权";

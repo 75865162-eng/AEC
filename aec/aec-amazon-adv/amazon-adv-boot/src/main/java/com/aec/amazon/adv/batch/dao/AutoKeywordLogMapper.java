@@ -17,9 +17,10 @@ import com.aec.amazon.base.BaseMapper;
 @Mapper
 public interface AutoKeywordLogMapper extends BaseMapper<AutoKeywordLog> {
 
+    /** 已处理过的词：成功添加或已确认广告组内已存在（SKIP_DUP）都不再重复作为候选 */
     @Select("SELECT COUNT(*) FROM t_amz_adv_auto_keyword_log " +
             "WHERE profileid=#{profileid} AND adgroupid=#{adgroupid} AND queryid=#{queryid} " +
-            "AND match_type=#{matchType} AND action='ADDED'")
+            "AND match_type=#{matchType} AND action IN ('ADDED','SKIP_DUP')")
     int countAdded(@Param("profileid") BigInteger profileid,
                    @Param("adgroupid") BigInteger adgroupid,
                    @Param("queryid") BigInteger queryid,

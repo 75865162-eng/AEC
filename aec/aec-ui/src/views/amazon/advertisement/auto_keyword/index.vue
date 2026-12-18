@@ -609,7 +609,13 @@ function executeSelectedCandidates() {
     state.executingCandidates = true;
     autoKeywordApi.executeCandidates(state.candidateRule.id, state.selectedCandidateKeys).then(res => {
       const d = res.data || {};
-      ElMessage.success('手动写入完成：已向亚马逊广告组新增 ' + (d.added||0) + ' 个词，跳过 ' + (d.skipped||0) + ' 个');
+      const added = Number(d.added || 0), failed = Number(d.failed || 0), skipped = Number(d.skipped || 0);
+      if (failed > 0) {
+        ElMessage.warning('手动写入完成：' + (d.message || ('成功 ' + added + ' 个，失败 ' + failed + ' 个，跳过 ' + skipped + ' 个')));
+        loadFailures();
+      } else {
+        ElMessage.success('手动写入完成：已向亚马逊广告组新增 ' + added + ' 个词，跳过 ' + skipped + ' 个');
+      }
       runRule(state.candidateRule);
       handleQuery();
     }).catch(e => ElMessage.error('手动执行失败：' + (e.msg || e.message || '')))
@@ -694,7 +700,8 @@ function retryFailedLogs(ids) {
         failed += Number(d.failed || 0);
         skipped += Number(d.skipped || 0);
       }
-      ElMessage.success('再次执行完成：成功 ' + added + ' 个，失败 ' + failed + ' 个，跳过 ' + skipped + ' 个');
+      const msg = '再次执行完成：成功 ' + added + ' 个，失败 ' + failed + ' 个，跳过 ' + skipped + ' 个';
+      if (failed > 0) ElMessage.warning(msg); else ElMessage.success(msg);
     } catch (e) {
       ElMessage.error('再次执行失败：' + (e.msg || e.message || ''));
     } finally {
