@@ -47,6 +47,10 @@ public class AutoKeywordRule {
     @JsonSerialize(using = JsonBigIntergeSerializer.class)
     private BigInteger adgroupid;
 
+    /** 加词匹配方式：EXACT=精准匹配 / PHRASE=词组匹配 / BROAD=广泛匹配 */
+    @Column(name = "match_type")
+    private String matchType;
+
     @Column(name = "default_bid")
     private BigDecimal defaultBid;
 

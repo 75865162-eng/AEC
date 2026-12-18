@@ -20,7 +20,7 @@
         </el-button>
       </el-row>
       <el-alert type="warning" :closable="false" show-icon style="margin-top:8px"
-        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会真实新增 EXACT 关键词。系统每 5 分钟检查一次，规则到设定时间会自动真实写入；广告组已满等失败会记入右上角「失败告警」，点击可查看原因。" />
+        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会按规则设置的匹配方式（精准/词组/广泛）真实新增关键词。系统每 5 分钟检查一次，规则到设定时间会自动真实写入；广告组已满等失败会记入右上角「失败告警」，点击可查看原因。" />
     </div>
 
     <el-row>
@@ -38,6 +38,9 @@
               <span v-else>全部活动</span>
               <span v-if="s.row.adgroupid"> / {{ adgroupLabel(s.row.adgroupid) }}</span>
             </template>
+          </el-table-column>
+          <el-table-column label="匹配方式" width="100">
+            <template #default="s">{{ matchTypeLabel(s.row.matchType) }}</template>
           </el-table-column>
           <el-table-column prop="maxAddPerRun" label="单次上限" width="100" />
           <el-table-column label="定时" min-width="210" show-overflow-tooltip>
@@ -86,6 +89,16 @@
             placeholder="留空=活动下全部广告组" style="width:100%">
             <el-option v-for="item in state.adgroupOptions" :key="item.id" :label="item.label" :value="String(item.id)" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="匹配方式">
+          <div style="width:100%">
+            <el-radio-group v-model="state.form.matchType">
+              <el-radio v-for="m in MATCH_TYPES" :key="m.value" :value="m.value" :title="m.desc">{{ m.label }}</el-radio>
+            </el-radio-group>
+            <div style="font-size:12px;color:#909399;margin-top:4px">
+              {{ (MATCH_TYPES.find(m => m.value === state.form.matchType) || {}).desc || '' }}
+            </div>
+          </div>
         </el-form-item>
         <el-form-item label="快速模板">
           <div style="width:100%">
@@ -161,7 +174,7 @@
         :title="'规则「'+(state.candidateSummary.ruleName||'')+'」扫描完成：窗口内共扫描 '+(state.candidateSummary.scanned == null ? state.candidateSummary.candidates : state.candidateSummary.scanned)
           +' 个搜索词，命中条件 '+state.candidateSummary.candidates
           +' 个，其中可加 '+state.candidateSummary.eligible+' 个，跳过 '+state.candidateSummary.skipped
-          +' 个；勾选「可加」后手动执行会真实写入亚马逊对应广告组（EXACT）'" />
+          +' 个；勾选「可加」后手动执行会真实写入亚马逊对应广告组（'+((state.candidateSummary.rows && state.candidateSummary.rows[0] && state.candidateSummary.rows[0].matchTypeLabel) || '精准匹配')+'）'" />
       <el-table :data="state.candidates" size="small" border max-height="520"
         @selection-change="onCandidateSelectionChange">
         <el-table-column type="selection" width="50" :selectable="canSelectCandidate" />
@@ -216,7 +229,9 @@
         <el-table-column prop="execTime" label="执行时间" width="160" />
         <el-table-column prop="ruleId" label="规则" width="80" />
         <el-table-column prop="queryText" label="搜索词" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="matchType" label="匹配" width="80" />
+        <el-table-column label="匹配" width="90">
+          <template #default="s">{{ s.row.matchTypeLabel || matchTypeLabel(s.row.matchType) }}</template>
+        </el-table-column>
         <el-table-column prop="bid" label="竞价" width="80" />
         <el-table-column prop="clicks" label="点击" width="70" />
         <el-table-column prop="conversions" label="转化" width="70" />
@@ -258,7 +273,7 @@ import advertApi from '@/api/amazon/advertisement/report/advertApi.js';
 import advAdgroupApi from '@/api/amazon/advertisement/report/advAdgroupApi.js';
 import { formatSiteLabel } from '@/utils/index.js';
 import ConditionGroupEditor from './ConditionGroupEditor.vue';
-import { defaultDSL, isEmptyDSL, RULE_TEMPLATES, SCHEDULE_TYPES, schedulePoints, buildScheduleCron, describeSchedule, describeCron, scheduleFromCron } from './conditionDict.js';
+import { defaultDSL, isEmptyDSL, RULE_TEMPLATES, SCHEDULE_TYPES, MATCH_TYPES, matchTypeLabel, schedulePoints, buildScheduleCron, describeSchedule, describeCron, scheduleFromCron } from './conditionDict.js';
 
 const globalTable = ref();
 const state = reactive({
@@ -291,6 +306,7 @@ const state = reactive({
   selectedCandidateKeys: [],
   form: {
     ruleName: '', profileid: '', campaignid: '', adgroupid: '',
+    matchType: 'EXACT',
     bidMode: 'FIXED', defaultBid: 0.30, maxAddPerRun: 20,
     scheduleType: 'DAYS_TIMES', intervalHours: 6, everyDays: 1, timesPerDay: 1, startTime: '06:00',
     cron: '0 0 6 * * ?', enabled: true,
@@ -407,6 +423,7 @@ function resetForm() {
   state.editId = null;
   state.form = {
     ruleName: '', profileid: state.queryParams.profileid || '', campaignid: '', adgroupid: '',
+    matchType: 'EXACT',
     bidMode: 'FIXED', defaultBid: 0.30, maxAddPerRun: 20,
     scheduleType: 'DAYS_TIMES', intervalHours: 6, everyDays: 1, timesPerDay: 1, startTime: '06:00',
     cron: '0 0 6 * * ?', enabled: true,
@@ -447,6 +464,7 @@ function openEdit(row) {
     profileid: String(row.profileid || ''),
     campaignid: row.campaignid ? String(row.campaignid) : '',
     adgroupid: row.adgroupid ? String(row.adgroupid) : '',
+    matchType: row.matchType || 'EXACT',
     bidMode: row.bidMode || 'FIXED',
     defaultBid: row.defaultBid == null ? 0.30 : row.defaultBid,
     maxAddPerRun: row.maxAddPerRun || 20,
@@ -472,6 +490,7 @@ function submitRule() {
     profileid: state.form.profileid,
     campaignid: state.form.campaignid || null,
     adgroupid: state.form.adgroupid || null,
+    matchType: state.form.matchType || 'EXACT',
     bidMode: state.form.bidMode || 'FIXED',
     defaultBid: state.form.defaultBid,
     maxAddPerRun: state.form.maxAddPerRun,
@@ -533,7 +552,8 @@ function candidateStatusType(status) {
 }
 function executeSelectedCandidates() {
   if (!state.candidateRule || state.selectedCandidateKeys.length === 0) return;
-  const msg = '确认手动写入选中的 ' + state.selectedCandidateKeys.length + ' 个候选词？将向亚马逊对应广告组新增 EXACT 关键词。';
+  const mtLabel = (state.candidates.find(r => state.selectedCandidateKeys.indexOf(r.candidateKey) >= 0) || {}).matchTypeLabel || '精准匹配';
+  const msg = '确认手动写入选中的 ' + state.selectedCandidateKeys.length + ' 个候选词？将向亚马逊对应广告组新增「' + mtLabel + '」关键词。';
   ElMessageBox.confirm(msg, '高危操作确认', { type: 'warning', confirmButtonText: '确认写入', cancelButtonText: '取消' }).then(() => {
     state.executingCandidates = true;
     autoKeywordApi.executeCandidates(state.candidateRule.id, state.selectedCandidateKeys).then(res => {

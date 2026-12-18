@@ -219,6 +219,16 @@ export function summarizeDSL(dsl) {
   return out;
 }
 
+// ---------- 加词匹配方式 ----------
+export const MATCH_TYPES = [
+  { value: 'EXACT', label: '精准匹配', desc: '买家搜索词与关键词完全一致（或极其接近的变体）时展示' },
+  { value: 'PHRASE', label: '词组匹配', desc: '买家搜索词包含该词组或词序相近时展示' },
+  { value: 'BROAD', label: '广泛匹配', desc: '买家搜索词与该词相关（含近义词、拼写变体等）时展示' }
+];
+export function matchTypeLabel(v) {
+  return labelOf(MATCH_TYPES, v || 'EXACT');
+}
+
 // ---------- 定时计划（大白话）----------
 export const SCHEDULE_TYPES = [
   { value: 'DAYS_TIMES', label: '每隔多少天执行多少次' },

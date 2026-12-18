@@ -46,7 +46,7 @@ import tk.mybatis.mapper.entity.Example;
  *
  * 数据链：搜索词报表(近N天) JOIN 文本表 JOIN 归因表 → 按 queryid 聚合
  *        → 条件组精筛(DSL) → 双重去重(已有关键词 + 已加日志)
- *        → 复用 amzCreateKeywords 写 EXACT 词 → 写执行日志。
+ *        → 复用 amzCreateKeywords 按规则匹配方式写词(EXACT/PHRASE/BROAD) → 写执行日志。
  *
  * 安全护栏：
  *  - 每规则每次最多 maxAddPerRun 个词（默认20）
@@ -110,6 +110,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     @Transactional(rollbackFor = Exception.class)
     public AutoKeywordRule saveRule(AutoKeywordRule rule, UserInfo user) {
         Date now = new Date();
+        rule.setMatchType(normalizeMatchType(rule.getMatchType(), true));
         if (rule.getBidMode() == null || rule.getBidMode().trim().isEmpty()) rule.setBidMode("FIXED");
         if (rule.getScheduleType() != null && !rule.getScheduleType().trim().isEmpty()) {
             String cron = buildCronFromSchedule(rule);
@@ -204,6 +205,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         UserInfo user = (operator != null) ? operator : systemUser();
 
         int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
+        String matchType = normalizeMatchType(rule.getMatchType(), true);
 
         // 1. 扫描候选（全量扫描窗口内全部搜索词，不走 LIMIT 截断；统一走条件组 DSL 精筛）
         ScanResult scan = scanCandidates(rule);
@@ -241,13 +243,13 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 continue;
             }
 
-            // 去重1：日志表已加过
-            if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) {
+            // 去重1：日志表已加过（按同匹配方式判重，精准加过后仍可加词组/广泛）
+            if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid, matchType) > 0) {
                 skipped++;
                 continue;
             }
-            // 去重2：亚马逊关键词表已存在同名 EXACT
-            if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText, "EXACT") > 0) {
+            // 去重2：亚马逊关键词表已存在同名同匹配方式关键词
+            if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText, matchType) > 0) {
                 writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
                         "SKIP_DUP", Reason.DUP, execTime);
                 skipped++;
@@ -262,7 +264,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             // 构造创建参数（复用 amzCreateKeywords 的 JSON 契约）
             JSONObject kw = new JSONObject();
             kw.put("keywordtext", queryText);
-            kw.put("matchtype", "EXACT");
+            kw.put("matchtype", matchType);
             kw.put("bid", rowBid);
             kw.put("campaignid", campaignid);
             kw.put("adgroupid", adgroupid);
@@ -277,7 +279,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             lg.setCampaignid(campaignid);
             lg.setAdgroupid(adgroupid);
             lg.setKeywordText(queryText);
-            lg.setMatchType("EXACT");
+            lg.setMatchType(matchType);
             lg.setBid(rowBid);
             lg.setClicks(toInt(row.get("clicks")));
             lg.setCost(cost);
@@ -667,7 +669,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         view.put("bid", rowBid == null ? "N/A" : rowBid.toPlainString());
         view.put("adgroupDefaultBid", adgroupDefaultBid == null ? null : adgroupDefaultBid.toPlainString());
         view.put("bidMode", rule.getBidMode() == null ? "FIXED" : rule.getBidMode());
-        view.put("matchType", "EXACT");
+        String matchType = normalizeMatchType(rule.getMatchType(), true);
+        view.put("matchType", matchType);
+        view.put("matchTypeLabel", matchTypeLabel(matchType));
         return view;
     }
 
@@ -684,8 +688,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         // 广告组默认竞价模式下读不到广告组默认竞价：不写入，标记为信息不全
         if ("N/A".equals(String.valueOf(view.get("bid")))) return "SKIP_INVALID";
         // 阈值/ACOS 已在 scanCandidates 由条件组 DSL 精筛，此处只做去重判定
-        if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) return "SKIP_ADDED";
-        if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText.trim(), "EXACT") > 0) {
+        String matchType = normalizeMatchType(rule.getMatchType(), true);
+        if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid, matchType) > 0) return "SKIP_ADDED";
+        if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText.trim(), matchType) > 0) {
             return "SKIP_DUP";
         }
         if (!batchSeen.add(String.valueOf(view.get("candidateKey")))) return "SKIP_BATCH";
@@ -708,8 +713,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     private JSONObject buildKeyword(Map<String, Object> view, AutoKeywordRule rule) {
-        // 动作层解耦：本期固定 EXACT_ADD，未来扩展动作类型只需调整 resolve 入参来源
-        AutoKeywordAction action = AutoKeywordAction.resolve("EXACT_ADD");
+        // 动作层解耦：按规则匹配方式选择 EXACT_ADD / PHRASE_ADD / BROAD_ADD
+        String matchType = normalizeMatchType(rule.getMatchType(), true);
+        AutoKeywordAction action = AutoKeywordAction.resolve(matchType + "_ADD");
         return action.buildKeyword(view,
                 toBigInt(view.get("campaignid")),
                 toBigInt(view.get("adgroupid")),
@@ -725,7 +731,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         lg.setCampaignid(toBigInt(view.get("campaignid")));
         lg.setAdgroupid(toBigInt(view.get("adgroupid")));
         lg.setKeywordText(String.valueOf(view.get("queryText")));
-        lg.setMatchType("EXACT");
+        String matchType = normalizeMatchType(rule.getMatchType(), true);
+        lg.setMatchType(matchType);
         lg.setBid(new BigDecimal(String.valueOf(view.get("bid"))));
         lg.setClicks(toInt(view.get("clicks")));
         lg.setCost(toDec(view.get("cost")));
@@ -757,7 +764,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             lg.setCampaignid(campaignid);
             lg.setAdgroupid(adgroupid);
             lg.setKeywordText(queryText);
-            lg.setMatchType("EXACT");
+            lg.setMatchType(normalizeMatchType(rule.getMatchType(), true));
             lg.setClicks(toInt(row.get("clicks")));
             lg.setCost(toDec(row.get("cost")));
             lg.setSales(toDec(row.get("sales")));
@@ -782,6 +789,23 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     public void ensureScheduler() {
         // 定时任务通过 t_sys_quartz_task 统一注册（部署时初始化一条 jobPath 指向
         // /amazonadv/api/v1/autoKeyword/executeAll，每6小时一次），此处无需逐规则注册。
+    }
+
+    // ---------- 匹配方式 ----------
+
+    /** 规范匹配方式：EXACT=精准 / PHRASE=词组 / BROAD=广泛；空值默认 EXACT，非法值拒绝 */
+    private static String normalizeMatchType(String raw, boolean strict) {
+        if (raw == null || raw.trim().isEmpty()) return "EXACT";
+        String v = raw.trim().toUpperCase();
+        if ("EXACT".equals(v) || "PHRASE".equals(v) || "BROAD".equals(v)) return v;
+        if (strict) throw new BaseException("不支持的匹配方式：" + raw + "（仅支持 EXACT/PHRASE/BROAD）");
+        return "EXACT";
+    }
+
+    private static String matchTypeLabel(String matchType) {
+        if ("PHRASE".equals(matchType)) return "词组匹配";
+        if ("BROAD".equals(matchType)) return "广泛匹配";
+        return "精准匹配";
     }
 
     // ---------- 竞价与定时计划 ----------
