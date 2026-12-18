@@ -104,15 +104,19 @@ ensure_nginx_mounts() {
     fi
   fi
 
-  # 2) nginx.conf 源：必须是「文件」。空目录/缺失 → 移除后用真实配置覆盖。
-  if [ -n "$src_conf" ] && [ ! -f "$src_conf" ]; then
+  # 2) nginx.conf 源：必须是「文件」，且内容需随版本同步。
+  # 【2026-12-18 修复】此前仅在源缺失/非文件时重建，bind-mount 源固定在首次创建版本目录，
+  # 导致后续版本对 nginx.conf 的任何修改（如 proxy_hide_header）永远不会生效；改为每次比对内容并覆盖。
+  if [ -n "$src_conf" ]; then
     mkdir -p "$(dirname "$src_conf")" 2>/dev/null || true
-    sudo -n rm -rf "$src_conf" 2>/dev/null || rm -rf "$src_conf" 2>/dev/null || true
+    if [ ! -f "$src_conf" ]; then
+      sudo -n rm -rf "$src_conf" 2>/dev/null || rm -rf "$src_conf" 2>/dev/null || true
+    fi
     [ -z "$conf_src" ] && conf_src="/opt/aec/current/deploy/aec-p0/nginx.conf"
-    if [ -f "$conf_src" ]; then
+    if [ -f "$conf_src" ] && { [ ! -f "$src_conf" ] || ! cmp -s "$conf_src" "$src_conf" 2>/dev/null; }; then
       sudo -n cp -a "$conf_src" "$src_conf" 2>/dev/null || cp -a "$conf_src" "$src_conf" 2>/dev/null || true
-      log "[nginx自愈] nginx.conf 挂载源已重建：$src_conf <- $conf_src" >&2
-    else
+      log "[nginx自愈] nginx.conf 挂载源已同步：$src_conf <- $conf_src" >&2
+    elif [ ! -f "$conf_src" ]; then
       log "[nginx自愈] 警告：找不到 nginx.conf 源 $conf_src" >&2
     fi
   fi
