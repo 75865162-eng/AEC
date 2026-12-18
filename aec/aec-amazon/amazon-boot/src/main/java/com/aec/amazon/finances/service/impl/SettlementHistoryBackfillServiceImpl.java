@@ -122,6 +122,59 @@ public class SettlementHistoryBackfillServiceImpl implements ISettlementHistoryB
         return list.isEmpty() ? null : list.get(0);
     }
 
+    @Override
+    public Map<String, Object> convert(String authId, String cutoff) {
+        Map<String, Object> res = new LinkedHashMap<>();
+        String cut = (cutoff == null || cutoff.trim().isEmpty()) ? "2026-10-23" : cutoff.trim();
+        LocalDate cutDate;
+        try {
+            cutDate = LocalDate.parse(cut);
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("cutoff 格式需 yyyy-MM-dd");
+        }
+        Long authFilter = (authId == null || authId.trim().isEmpty()) ? null : Long.valueOf(authId.trim());
+        // 合成 settlement_id：0xF + group_id MD5 前15位十六进制，落在超大 unsigned 区间，与真实结算单号（~1e10）不冲突
+        String synthId = "CONV(CONCAT('F', SUBSTR(MD5(e.group_id), 1, 15)), 16, 10)";
+        int deleted;
+        if (authFilter == null) {
+            deleted = jdbc.update("DELETE FROM t_amz_settlement_report WHERE posted_date < ? AND settlement_id > 1000000000000000000", cutDate);
+        } else {
+            deleted = jdbc.update("DELETE FROM t_amz_settlement_report WHERE amazonAuthId=? AND posted_date < ? AND settlement_id > 1000000000000000000", authFilter, cutDate);
+        }
+        String insertSql = "INSERT INTO t_amz_settlement_report "
+                + "(id, settlement_id, currency, transaction_type, order_id, merchant_order_id, adjustment_id, shipment_id, marketplace_name, "
+                + " amount_type, amount_description, amount, fulfillment_id, posted_date, posted_date_time, posted_date_time_utc, "
+                + " order_item_code, merchant_order_item_id, merchant_adjustment_item_id, sku, quantity_purchased, promotion_id, amazonAuthId) "
+                + "SELECT uuid_short(), " + synthId + ", LEFT(e.currency,5), m.tx_type, LEFT(e.order_id,40), LEFT(e.order_id,40), '', '', LEFT(e.marketplace_name,40), "
+                + " LEFT(m.amount_type,40), LEFT(m.amount_description,100), e.amount, '', e.posted_date, e.posted_at_local, e.posted_at_utc, "
+                + " LEFT(e.order_item_id,16), '', '', LEFT(e.sku,50), e.quantity, '', e.amazon_auth_id "
+                + "FROM t_amz_settlement_history_event e "
+                + "JOIN t_amz_settlement_history_map m ON m.event_type=e.event_type AND m.component=e.component AND m.ftype=e.ftype "
+                + "WHERE e.posted_date < ? AND e.amount IS NOT NULL AND e.amount <> 0 "
+                + "  AND e.currency IN ('USD','CAD','MXN') AND IFNULL(e.marketplace_name,'') <> '' "
+                + "  AND IFNULL(m.tx_type,'') <> '' AND m.tx_type <> 'IGNORE' "
+                + (authFilter == null ? "" : "  AND e.amazon_auth_id = ? ");
+        int inserted = authFilter == null ? jdbc.update(insertSql, cutDate) : jdbc.update(insertSql, cutDate, authFilter);
+        // 未映射清单（仅统计应入账的 USD/CAD/MXN 事件），便于补齐映射表
+        String unmappedSql = "SELECT e.event_type, e.component, e.ftype, COUNT(*) c, ROUND(SUM(e.amount),2) s "
+                + "FROM t_amz_settlement_history_event e "
+                + "LEFT JOIN t_amz_settlement_history_map m ON m.event_type=e.event_type AND m.component=e.component AND m.ftype=e.ftype "
+                + "WHERE e.posted_date < ? AND e.amount IS NOT NULL AND e.amount <> 0 "
+                + "  AND e.currency IN ('USD','CAD','MXN') AND IFNULL(e.marketplace_name,'') <> '' "
+                + "  AND m.event_type IS NULL "
+                + (authFilter == null ? "" : "  AND e.amazon_auth_id = ? ")
+                + "GROUP BY e.event_type, e.component, e.ftype ORDER BY c DESC";
+        List<Map<String, Object>> unmapped = authFilter == null
+                ? jdbc.queryForList(unmappedSql, cutDate)
+                : jdbc.queryForList(unmappedSql, cutDate, authFilter);
+        res.put("cutoff", cut);
+        res.put("deleted", deleted);
+        res.put("inserted", inserted);
+        res.put("unmappedVariants", unmapped.size());
+        res.put("unmapped", unmapped);
+        return res;
+    }
+
     private Long latestJobId() {
         try {
             return jdbc.queryForObject("SELECT MAX(id) FROM t_amz_settlement_history_job", Long.class);
@@ -150,6 +203,8 @@ public class SettlementHistoryBackfillServiceImpl implements ISettlementHistoryB
             }
             OffsetDateTime startedAfter = OffsetDateTime.parse(begin.minusDays(45).toString() + "T00:00:00Z");
             OffsetDateTime startedBefore = OffsetDateTime.parse(end.plusDays(2).toString() + "T00:00:00Z");
+            OffsetDateTime nowUtc = OffsetDateTime.now(org.threeten.bp.ZoneOffset.UTC);
+            if (startedBefore.isAfter(nowUtc)) startedBefore = nowUtc;
 
             // 先枚举全部组，拿到总数便于展示进度
             Map<Long, List<FinancialEventGroup>> groupsByAuth = new LinkedHashMap<>();
@@ -514,8 +569,53 @@ public class SettlementHistoryBackfillServiceImpl implements ISettlementHistoryB
 
     private void extractShipmentLike(List<Object[]> out, long authId, String groupId, String evType, ShipmentEvent ev,
                                      LocalDateTime fallbackUtc) {
-        if (ev == null || ev.getShipmentItemList() == null) return;
-        for (ShipmentItem it : ev.getShipmentItemList()) {
+        if (ev == null) return;
+        // 事件级费用/收费（部分 Refund / 特殊调整只在事件级给出）
+        if (ev.getOrderChargeList() != null) {
+            for (ChargeComponent c : ev.getOrderChargeList()) {
+                add(out, authId, groupId, evType, "ItemPrice", c.getChargeType(), c.getChargeAmount(),
+                        ev.getAmazonOrderId(), null, null, null, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
+            }
+        }
+        if (ev.getOrderChargeAdjustmentList() != null) {
+            for (ChargeComponent c : ev.getOrderChargeAdjustmentList()) {
+                add(out, authId, groupId, evType, "ItemPrice", c.getChargeType(), c.getChargeAmount(),
+                        ev.getAmazonOrderId(), null, null, null, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
+            }
+        }
+        if (ev.getShipmentFeeList() != null) {
+            for (FeeComponent f : ev.getShipmentFeeList()) {
+                add(out, authId, groupId, evType, "ItemFees", f.getFeeType(), f.getFeeAmount(),
+                        ev.getAmazonOrderId(), null, null, null, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
+            }
+        }
+        if (ev.getShipmentFeeAdjustmentList() != null) {
+            for (FeeComponent f : ev.getShipmentFeeAdjustmentList()) {
+                add(out, authId, groupId, evType, "ItemFees", f.getFeeType(), f.getFeeAmount(),
+                        ev.getAmazonOrderId(), null, null, null, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
+            }
+        }
+        if (ev.getOrderFeeList() != null) {
+            for (FeeComponent f : ev.getOrderFeeList()) {
+                add(out, authId, groupId, evType, "ItemFees", f.getFeeType(), f.getFeeAmount(),
+                        ev.getAmazonOrderId(), null, null, null, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
+            }
+        }
+        if (ev.getOrderFeeAdjustmentList() != null) {
+            for (FeeComponent f : ev.getOrderFeeAdjustmentList()) {
+                add(out, authId, groupId, evType, "ItemFees", f.getFeeType(), f.getFeeAmount(),
+                        ev.getAmazonOrderId(), null, null, null, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
+            }
+        }
+        // 正常发货行使用 ShipmentItemList；退款/调整行使用 ShipmentItemAdjustmentList
+        extractShipmentItems(out, authId, groupId, evType, ev, ev.getShipmentItemList(), fallbackUtc);
+        extractShipmentItems(out, authId, groupId, evType, ev, ev.getShipmentItemAdjustmentList(), fallbackUtc);
+    }
+
+    private void extractShipmentItems(List<Object[]> out, long authId, String groupId, String evType, ShipmentEvent ev,
+                                      ShipmentItemList items, LocalDateTime fallbackUtc) {
+        if (items == null) return;
+        for (ShipmentItem it : items) {
             if (it == null) continue;
             String sku = it.getSellerSKU();
             String oiId = it.getOrderItemId() != null ? it.getOrderItemId() : it.getOrderAdjustmentItemId();
@@ -564,6 +664,14 @@ public class SettlementHistoryBackfillServiceImpl implements ISettlementHistoryB
                     add(out, authId, groupId, evType, "Promotion", p.getPromotionType(), p.getPromotionAmount(),
                             ev.getAmazonOrderId(), oiId, sku, qty, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
                 }
+            }
+            if (it.getCostOfPointsGranted() != null) {
+                add(out, authId, groupId, evType, "ItemFees", "CostOfPointsGranted", it.getCostOfPointsGranted(),
+                        ev.getAmazonOrderId(), oiId, sku, qty, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
+            }
+            if (it.getCostOfPointsReturned() != null) {
+                add(out, authId, groupId, evType, "ItemFees", "CostOfPointsReturned", it.getCostOfPointsReturned(),
+                        ev.getAmazonOrderId(), oiId, sku, qty, ev.getMarketplaceName(), null, ev.getPostedDate(), fallbackUtc);
             }
         }
     }
