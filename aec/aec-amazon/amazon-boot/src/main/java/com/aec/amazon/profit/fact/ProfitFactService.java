@@ -43,7 +43,7 @@ public class ProfitFactService {
 
     private static final Logger log = LoggerFactory.getLogger(ProfitFactService.class);
 
-    public static final String CALC_VERSION = "profit-fact-v2.2-saihu-73";
+    public static final String CALC_VERSION = "profit-fact-v2.3-saihu-73";
     public static final String FORMULA_VERSION = "formula-v1.1-saihu-28";
     public static final String DEFAULT_BEGIN = "2025-11-01";
 
@@ -641,21 +641,28 @@ public class ProfitFactService {
                 + " WHERE DATE(rr.return_date) BETWEEN ? AND ? AND rr.sku NOT LIKE 'amzn.%' "
                 + " GROUP BY COALESCE(oi.sd, DATE(rr.return_date)), aa.id, IFNULL(m.marketplaceId,''), rr.sku"
                 + ") x WHERE x.stat_date BETWEEN ? AND ?", begin, end, begin, end);
-        // 10) 广告销售额 adTotalSale / 广告订单量 adTotalOrderNum：SP 广告商品归因 7 天列（attributedSales7d / attributedUnitsOrdered7d）
+        // 10) 广告销售额 adTotalSale / 广告订单量 adTotalOrderNum：SP 广告商品归因 7 天总列
+        //     （spAdvertisedProduct：attributedSales7d / attributedUnitsOrdered7d，含同 SKU + 跨 SKU 归因）
+        //     来源：sp_productads_attributed（adId+bydate）→ t_amz_adv_productads 取广告 SKU/ASIN → profile → auth。
+        //     注意不能取 t_amz_adv_rpt2_sp_asins：该表为 spPurchasedProduct 跨 ASIN 明细（sales7d 恒 0，只有 salesOtherSku7d）。
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
-                + "SELECT a.bydate, aa.id, IFNULL(pf.marketplaceId,''), a.sku, 'adTotalSale', SUM(IFNULL(a.attributedSales7d,0)), 'SETTLED', NOW() "
-                + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_asins a "
-                + "JOIN db_amazon_adv.t_amz_adv_profile pf ON pf.id = a.profileid "
+                + "SELECT a.bydate, aa.id, IFNULL(pf.marketplaceId,''), pa.sku, 'adTotalSale', SUM(IFNULL(a.attributedSales7d,0)), 'SETTLED', NOW() "
+                + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_productads_attributed a "
+                + "JOIN db_amazon_adv.t_amz_adv_productads pa ON pa.adId = a.adId "
+                + "JOIN db_amazon_adv.t_amz_adv_profile pf ON pf.id = pa.profileid "
                 + "JOIN t_amazon_auth aa ON aa.sellerid = pf.sellerId "
-                + "WHERE a.bydate BETWEEN ? AND ? AND a.sku IS NOT NULL AND a.sku <> '' AND a.sku NOT LIKE 'amzn.%' "
-                + "GROUP BY a.bydate, aa.id, IFNULL(pf.marketplaceId,''), a.sku", begin, end);
+                + "WHERE a.bydate BETWEEN ? AND ? AND pa.sku IS NOT NULL AND pa.sku <> '' AND pa.sku NOT LIKE 'amzn.%' "
+                + "GROUP BY a.bydate, aa.id, IFNULL(pf.marketplaceId,''), pa.sku "
+                + "HAVING SUM(IFNULL(a.attributedSales7d,0)) <> 0", begin, end);
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
-                + "SELECT a.bydate, aa.id, IFNULL(pf.marketplaceId,''), a.sku, 'adTotalOrderNum', SUM(IFNULL(a.attributedUnitsOrdered7d,0)), 'SETTLED', NOW() "
-                + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_asins a "
-                + "JOIN db_amazon_adv.t_amz_adv_profile pf ON pf.id = a.profileid "
+                + "SELECT a.bydate, aa.id, IFNULL(pf.marketplaceId,''), pa.sku, 'adTotalOrderNum', SUM(IFNULL(a.attributedUnitsOrdered7d,0)), 'SETTLED', NOW() "
+                + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_productads_attributed a "
+                + "JOIN db_amazon_adv.t_amz_adv_productads pa ON pa.adId = a.adId "
+                + "JOIN db_amazon_adv.t_amz_adv_profile pf ON pf.id = pa.profileid "
                 + "JOIN t_amazon_auth aa ON aa.sellerid = pf.sellerId "
-                + "WHERE a.bydate BETWEEN ? AND ? AND a.sku IS NOT NULL AND a.sku <> '' AND a.sku NOT LIKE 'amzn.%' "
-                + "GROUP BY a.bydate, aa.id, IFNULL(pf.marketplaceId,''), a.sku", begin, end);
+                + "WHERE a.bydate BETWEEN ? AND ? AND pa.sku IS NOT NULL AND pa.sku <> '' AND pa.sku NOT LIKE 'amzn.%' "
+                + "GROUP BY a.bydate, aa.id, IFNULL(pf.marketplaceId,''), pa.sku "
+                + "HAVING SUM(IFNULL(a.attributedUnitsOrdered7d,0)) <> 0", begin, end);
         return n;
     }
 
