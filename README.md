@@ -39,8 +39,11 @@
 #    /opt/aec/config/ssh.env      (600, 导出 AEC_SSH_HOST/USER/PASS/PORT)
 #    也可直接用环境变量 AEC_GITHUB_PAT / AEC_SSH_* 注入
 
-# 1) 只读自检（工具链/凭据/PAT/SSH/同步状态），不改动任何东西
+# 1) 只读自检（工具链/凭据/PAT/SSH/服务器部署脚本与磁盘/同步状态），不改动任何东西
 bash scripts/cloud-deliver.sh preflight
+
+# 1.5) 三端状态一眼看：本地/GitHub/服务器版本、服务活跃、回滚点（只读）
+bash scripts/cloud-deliver.sh status
 
 # 2) 全流程预演：合并远端 -> 构建 -> 传包 -> 服务器 dry-run；不 push、不切换
 bash scripts/cloud-deliver.sh all
@@ -48,12 +51,12 @@ bash scripts/cloud-deliver.sh all
 # 3) 确认无误后真正交付：push + 生产切换 + 验收，并校验 push 后 0/0 同步
 bash scripts/cloud-deliver.sh all --apply
 
-# 也可单阶段执行排错：sync | build | push | transfer | deploy | accept
+# 也可单阶段执行排错：sync | build | push | transfer | deploy | accept | status
 #   push/deploy 默认 dry-run，只有带 --apply 才写 GitHub / 切生产
 #   CHECK_FULL=1 让 accept 走 130 页逐页验收
 ```
 
-阶段含义：`sync` 合并远端（保留双方，冲突即停）→ `build` 前端+thin 发布包 → `push` commit+push+校验 0/0 → `transfer` 传包 → `deploy` 服务器 dry-run/`--apply` 切换 → `accept` 服务器端验收。任一阶段失败即中止；发布包校验/备份/原子切换/回滚全部由生产端脚本保证。
+阶段含义：`sync` 合并远端（保留双方，冲突即停）→ `build` 前端+thin 发布包 → `push` commit+push+校验 0/0 → `transfer` 传包 → `deploy` 服务器 dry-run/`--apply` 切换 → `accept` 服务器端验收（含登录、Nacos 实例可见、版本/前端指纹对齐）。任一阶段失败即中止；发布包校验/备份/原子切换/回滚全部由生产端脚本保证。
 
 下面是各阶段的等价手工命令，便于理解脚本行为与排错。
 

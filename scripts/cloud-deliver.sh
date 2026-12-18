@@ -8,13 +8,14 @@
 # 用法:
 #   bash scripts/cloud-deliver.sh [阶段] [--apply]
 #   阶段（默认 all）:
-#     preflight  环境/凭据/端口自检，只读，不联网改动
+#     preflight  环境/凭据/服务器部署脚本自检，只读
 #     sync       git fetch + 合并远端 main（保留双方修改，冲突则停）
 #     build      前端 pnpm build + build-release.sh 构建 thin 发布包
 #     push       commit（若有改动）+ push（PAT 临时注入）+ 校验 0/0；默认 dry-run 只打印
 #     transfer   传 tar.gz + .sha256 到服务器 incoming
 #     deploy     服务器 dry-run 校验；--apply 时执行实际切换
 #     accept     服务器 acceptance.sh 验收（默认轻量；CHECK_FULL=1 走 --full）
+#     status     只读查看本地/GitHub/服务器三端版本、服务活跃与回滚点
 #     all        依次 sync -> build -> push -> transfer -> deploy -> accept
 #
 # 门禁（--apply）:
@@ -52,7 +53,7 @@ STAGE="all"
 for a in "$@"; do
   case "$a" in
     --apply) APPLY=1 ;;
-    preflight|sync|build|push|transfer|deploy|accept|all) STAGE="$a" ;;
+    preflight|sync|build|push|transfer|deploy|accept|status|all) STAGE="$a" ;;
     -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) fail "未知参数: $a" ;;
   esac
@@ -72,10 +73,15 @@ load_ssh() {
   : "${AEC_SSH_PASS:?缺少 AEC_SSH_PASS：设置环境变量或 $SSH_ENV_FILE}"
   export AEC_SSH_HOST AEC_SSH_USER AEC_SSH_PORT AEC_SSH_PASS
 }
-ssh_exec() { python3.11 "$REPO/scripts/ssh_run.py" "$@"; }
+ssh_exec() {
+  case "${1:-}" in
+    test|put|run) python3.11 "$REPO/scripts/ssh_run.py" "$@" ;;
+    *)            python3.11 "$REPO/scripts/ssh_run.py" run "$@" ;;
+  esac
+}
 git_remote_with_pat() {
   # token 临时注入 URL，不写入 git config；用完即弃
-  echo "https://x-access-token:${AEC_GITHUB_PAT}@github.com/75865162-eng/aec.git"
+  echo "https://x-access-token:${AEC_GITHUB_PAT}@github.com/75865162-eng/AEC.git"
 }
 
 # ---- 阶段实现 ----
@@ -103,6 +109,14 @@ stage_preflight() {
   [ "$code" = "200" ] && echo "  [OK] GitHub PAT 有效" || { echo "  [FAIL] GitHub PAT 无效(HTTP $code)"; rc=1; }
   load_ssh
   ssh_exec test >/dev/null 2>&1 && echo "  [OK] SSH 连通 $AEC_SSH_HOST" || { echo "  [FAIL] SSH 不通"; rc=1; }
+  # 服务器端部署脚本与磁盘（部署脚本随 current 版本目录分发，不在 /opt/aec/deploy 根下）
+  local srv_ok srv_df
+  srv_ok="$(ssh_exec 'for p in /opt/aec/current/deploy/aec-p0/deploy-release.sh /opt/aec/current/deploy/aec-p0/server-deploy.sh /opt/aec/current/deploy/aec-p0/acceptance.sh; do [ -f "$p" ] || { echo "MISSING $p"; exit 1; }; done; echo OK' 2>&1 | tail -1)"
+  if [ "$srv_ok" = "OK" ]; then echo "  [OK] 服务器部署脚本就绪"; else echo "  [FAIL] 服务器部署脚本缺失: $srv_ok"; rc=1; fi
+  srv_df="$(ssh_exec 'df -Pk /opt/aec | awk "NR==2{print \$4}"' 2>/dev/null | tail -1)"
+  case "$srv_df" in ''|*[!0-9]*) srv_df=0 ;; esac
+  echo "  [INFO] 服务器 /opt/aec 可用磁盘 $(( srv_df / 1024 / 1024 ))G（部署建议 ≥ 5G）"
+  [ "$srv_df" -ge 5242880 ] || { echo "  [FAIL] 服务器磁盘不足 5G"; rc=1; }
   echo "  [INFO] 远端同步: $(git -C "$REPO" rev-list --left-right --count HEAD...@{u} 2>/dev/null || echo 'n/a') (ahead/behind)"
   return $rc
 }
@@ -192,23 +206,37 @@ stage_deploy() {
   local base; base="$(cat /tmp/aec-release-name 2>/dev/null)"
   [ -n "$base" ] || fail "无发布包名，请先 transfer"
   log "  [dry-run] 校验+预检（不切换不重启）"
-  ssh_exec "cd /opt/aec && sudo -n bash deploy/aec-p0/deploy-release.sh $INCOMING/$base" \
+  ssh_exec "sudo -n bash /opt/aec/current/deploy/aec-p0/deploy-release.sh $INCOMING/$base" \
     || fail "服务器 dry-run 失败"
   if [ "$APPLY" -ne 1 ]; then
     log "  [DRY-RUN] 预检通过；未切换。带 --apply 执行实际部署"
     return 0
   fi
   log "  [apply] 实际切换 + 重启 + 自愈 + 验收"
-  ssh_exec "cd /opt/aec && sudo -n bash deploy/aec-p0/deploy-release.sh $INCOMING/$base --apply" \
+  ssh_exec "sudo -n bash /opt/aec/current/deploy/aec-p0/deploy-release.sh $INCOMING/$base --apply" \
     || fail "服务器部署失败（deploy-release 会按设计回滚）"
   log "  [OK] 部署完成"
+}
+
+stage_status() {
+  log "=== status: 本地 / GitHub / 服务器 三端状态（只读） ==="
+  load_ssh
+  local local_sha remote_sha
+  local_sha="$(git -C "$REPO" rev-parse --short=12 HEAD)"
+  remote_sha="$(git -C "$REPO" ls-remote origin "refs/heads/$SG_BRANCH" 2>/dev/null | awk '{print substr($1,1,12)}')"
+  echo "  local  : $local_sha  $(git -C "$REPO" log -1 --format='%s' | cut -c1-70)"
+  echo "  github : ${remote_sha:-查询失败}"
+  echo "  ahead/behind (local...origin): $(git -C "$REPO" rev-list --left-right --count HEAD...@{u} 2>/dev/null || echo 'n/a')"
+  [ -n "$(git -C "$REPO" status --porcelain)" ] && echo "  worktree: 有未提交改动" || echo "  worktree: 干净"
+  ssh_exec 'echo -n "  server : "; readlink -f /opt/aec/current; echo -n "  release: "; grep -oE "\"commit\": *\"[0-9a-f]{12}" /opt/aec/current/release.json 2>/dev/null | head -1 | cut -d"\"" -f4; echo -n "  services: "; systemctl is-active aec-gateway aec-admin aec-erp aec-amazon aec-amazon-adv aec-data aec-ai 2>/dev/null | tr "\n" " "; echo; echo -n "  releases: "; ls -t /opt/aec/releases 2>/dev/null | head -3 | tr "\n" " "; echo; echo -n "  incoming: "; ls /opt/aec/incoming 2>/dev/null | wc -l' 2>&1
+  echo "  [提示] 回滚点：服务器 /opt/aec/releases/<上一版本> + /opt/aec/backups/pre-deploy-*（切换前完整快照）"
 }
 
 stage_accept() {
   log "=== accept: 服务器端验收 ==="
   load_ssh
   local flag=""; [ "${CHECK_FULL:-0}" = "1" ] && flag="--full"
-  local out; out="$(ssh_exec "sudo -n bash /opt/aec/deploy/aec-p0/acceptance.sh $flag" 2>&1)"
+  local out; out="$(ssh_exec "sudo -n bash /opt/aec/current/deploy/aec-p0/acceptance.sh $flag" 2>&1)"
   echo "$out"
   local fails; fails="$(echo "$out" | grep -c '^RESULT|.*|FAIL|')"
   local pass; pass="$(echo "$out" | grep -c '^RESULT|.*|PASS|')"
@@ -226,6 +254,7 @@ case "$STAGE" in
   transfer)  stage_transfer ;;
   deploy)    stage_deploy ;;
   accept)    stage_accept ;;
+  status)    stage_status ;;
   all)
     stage_sync
     stage_build
