@@ -63,6 +63,11 @@ public class TransactionReportController {
 	}
 
 	/** 历史结算流水回补任务进度；id 为空返回最近一次任务。 */
+	@GetMapping("/settlementHistory/convert")
+	public Result<?> settlementHistoryConvert(String authId, String cutoff) {
+		return Result.success(settlementHistoryBackfillService.convert(authId, cutoff));
+	}
+
 	@GetMapping("/settlementHistory/job")
 	public Result<?> settlementHistoryJob(Long id) {
 		return Result.success(settlementHistoryBackfillService.jobStatus(id));

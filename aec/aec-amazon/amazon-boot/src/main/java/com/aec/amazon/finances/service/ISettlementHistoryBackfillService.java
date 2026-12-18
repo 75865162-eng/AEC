@@ -17,4 +17,7 @@ public interface ISettlementHistoryBackfillService {
 
     /** 查询任务进度；id 为空时返回最近一次任务。 */
     Map<String, Object> jobStatus(Long id);
+
+    /** 按映射表把 staging 事件转换为 t_amz_settlement_report 行（幂等；cutoff 为 yyyy-MM-dd，仅写入 posted_date < cutoff）。 */
+    Map<String, Object> convert(String authId, String cutoff);
 }
