@@ -561,7 +561,7 @@ export default {
 .stat-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .stat-bar .title { font-size: 16px; font-weight: bold; }
 .stat-bar.inner { margin: 8px 0; }
-.merge-tabs >>> .el-tabs__header { margin-bottom: 6px; }
+.merge-tabs :deep(.el-tabs__header) { margin-bottom: 6px; }
 .insight-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px; background: #f5f7fa; }
 .filter-bar { margin-bottom: 8px; }
 .tip { color: #909399; font-size: 12px; }

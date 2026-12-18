@@ -94,11 +94,6 @@
 		    <artifactId>common-redis</artifactId>
 		    <version>${aec.version}</version>
 		</dependency>
-			<dependency>
-		    <groupId>com.aec</groupId>
-		    <artifactId>common-swagger</artifactId>
-		    <version>${aec.version}</version>
-		</dependency>
 	</dependencies>
 
     <build>

@@ -16,8 +16,10 @@
 #     deploy     服务器 dry-run 校验；--apply 时执行实际切换
 #     accept     服务器 acceptance.sh 验收（默认轻量；CHECK_FULL=1 走 --full）
 #     clean      清理服务器 incoming 历史发布包（保留最近 N 个，默认 3；回滚不依赖 incoming）
+#     config-backup 生成服务器配置版本化快照（绑定当前 release SHA，脱敏清单留档到 deploy/state）
+#     rollback   回滚到上一 release（默认 dry-run 列出候选；带 --apply 执行，可 ROLLBACK_TARGET=<sha>）
 #     status     只读查看本地/GitHub/服务器三端版本、服务活跃与回滚点
-#     all        依次 sync -> build -> push -> transfer -> deploy -> accept
+#     all        依次 sync -> config-backup -> build -> push -> transfer -> deploy -> accept
 #
 # 门禁（--apply）:
 #   不带 --apply：push/deploy 只做预演与校验，不写 GitHub、不切生产。默认安全。
@@ -54,7 +56,7 @@ STAGE="all"
 for a in "$@"; do
   case "$a" in
     --apply) APPLY=1 ;;
-    preflight|sync|build|push|transfer|deploy|accept|clean|status|all) STAGE="$a" ;;
+    preflight|sync|build|push|transfer|deploy|accept|clean|config-backup|rollback|status|all) STAGE="$a" ;;
     -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) fail "未知参数: $a" ;;
   esac
@@ -240,6 +242,57 @@ stage_clean() {
   echo "$out" | tail -3
 }
 
+stage_config_backup() {
+  log "=== config-backup: 服务器配置版本化快照（绑定当前 release） ==="
+  load_ssh
+  # 脚本随当前版本分发；若 current 版本尚无该脚本（首次上线），临时上传到 incoming 执行
+  local remote_script="/opt/aec/current/deploy/aec-p0/config-snapshot.sh"
+  local have
+  have="$(ssh_exec "test -f $remote_script && echo yes || echo no" 2>/dev/null | tail -1)"
+  if [ "$have" != "yes" ]; then
+    ssh_exec put "$REPO/deploy/aec-p0/config-snapshot.sh" "$INCOMING/config-snapshot.sh" >/dev/null || fail "上传 config-snapshot.sh 失败"
+    remote_script="$INCOMING/config-snapshot.sh"
+  fi
+  local out; out="$(ssh_exec "sudo -n bash $remote_script ${CONFIG_SNAPSHOT_KEEP:-10}" 2>&1)"
+  local dir; dir="$(echo "$out" | sed -n 's/^SNAPSHOT_DIR=//p' | tail -1)"
+  [ -n "$dir" ] || { echo "$out" | tail -20; fail "配置快照失败"; }
+  log "  [OK] 快照目录: $dir"
+  # 脱敏 manifest 留档到仓库（不含任何明文配置值）
+  local mf; mf="$(echo "$out" | sed -n '/^MANIFEST_BEGIN$/,/^MANIFEST_END$/{/^MANIFEST_/d;p;}')"
+  if [ -n "$mf" ]; then
+    mkdir -p "$REPO/deploy/state/config-snapshots"
+    echo "$mf" > "$REPO/deploy/state/config-snapshots/latest.json"
+    if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 && ! git -C "$REPO" diff --quiet -- deploy/state/config-snapshots/latest.json 2>/dev/null; then
+      git -C "$REPO" add deploy/state/config-snapshots/latest.json
+      git -C "$REPO" commit -m "chore(config): 配置快照脱敏清单 $(date '+%Y%m%d-%H%M%S')" >/dev/null || true
+      log "  [OK] 已提交脱敏清单 $(git -C "$REPO" rev-parse --short HEAD)"
+    fi
+    log "  [OK] 脱敏清单位于 deploy/state/config-snapshots/latest.json（不含明文；明文快照仅存服务器 700 目录）"
+  fi
+}
+
+stage_rollback() {
+  log "=== rollback: 回滚到历史 release（默认 dry-run；--apply 执行） ==="
+  load_ssh
+  local remote_script="/opt/aec/current/deploy/aec-p0/rollback.sh"
+  local have
+  have="$(ssh_exec "test -f $remote_script && echo yes || echo no" 2>/dev/null | tail -1)"
+  [ "$have" = "yes" ] || fail "当前版本缺少 rollback.sh，无法回滚（需先部署含该脚本的版本）"
+  local args=""
+  [ -n "${ROLLBACK_TARGET:-}" ] && args="$ROLLBACK_TARGET"
+  if [ "$APPLY" -eq 1 ]; then
+    local out; out="$(ssh_exec "sudo -n bash $remote_script --apply $args" 2>&1)" || {
+      echo "$out" | tail -40; fail "回滚失败"; }
+    echo "$out" | grep -E '^\[.*\] (当前版本|回滚目标|回滚完成)|^\[rollback\]|^\[deploy\]|^\[switch\]|^\[health\]' | tail -30
+    log "  [OK] 回滚完成"
+  else
+    local out; out="$(ssh_exec "sudo -n bash $remote_script $args" 2>&1)" || {
+      echo "$out" | tail -20; fail "回滚预检失败"; }
+    echo "$out" | tail -25
+    log "  [DRY-RUN] 仅列出候选；带 --apply 执行实际回滚"
+  fi
+}
+
 stage_status() {
   log "=== status: 本地 / GitHub / 服务器 三端状态（只读） ==="
   load_ssh
@@ -277,9 +330,12 @@ case "$STAGE" in
   deploy)    stage_deploy ;;
   accept)    stage_accept ;;
   clean)     stage_clean ;;
+  config-backup) stage_config_backup ;;
+  rollback)  stage_rollback ;;
   status)    stage_status ;;
   all)
     stage_sync
+    stage_config_backup
     stage_build
     stage_push
     stage_transfer

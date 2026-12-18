@@ -51,13 +51,15 @@ bash scripts/cloud-deliver.sh all
 # 3) 确认无误后真正交付：push + 生产切换 + 验收，并校验 push 后 0/0 同步
 bash scripts/cloud-deliver.sh all --apply
 
-# 也可单阶段执行排错：sync | build | push | transfer | deploy | accept | clean | status
+# 也可单阶段执行排错：sync | build | config-backup | push | transfer | deploy | accept | clean | rollback | status
 #   clean：部署成功后自动清理服务器 incoming 历史包（保留最近 3 个）；也可单独执行清旧包
+#   config-backup：生成服务器配置版本化快照（绑定当前 release，脱敏清单入库 deploy/state/config-snapshots/latest.json）
+#   rollback：回滚到上一 release（默认 dry-run 列候选，--apply 执行；ROLLBACK_TARGET=<sha> 指定版本）
 #   push/deploy 默认 dry-run，只有带 --apply 才写 GitHub / 切生产
 #   CHECK_FULL=1 让 accept 走 130 页逐页验收
 ```
 
-阶段含义：`sync` 合并远端（保留双方，冲突即停）→ `build` 前端+thin 发布包 → `push` commit+push+校验 0/0 → `transfer` 传包 → `deploy` 服务器 dry-run/`--apply` 切换 → `accept` 服务器端验收（含登录、Nacos 实例可见、版本/前端指纹对齐）。任一阶段失败即中止；发布包校验/备份/原子切换/回滚全部由生产端脚本保证。
+阶段含义：`sync` 合并远端（保留双方，冲突即停）→ `config-backup` 服务器配置版本化快照 → `build` 前端+thin 发布包 → `push` commit+push+校验 0/0 → `transfer` 传包 → `deploy` 服务器 dry-run/`--apply` 切换 → `accept` 服务器端验收（含登录、Nacos 实例可见、版本/前端指纹对齐）。任一阶段失败即中止；发布包校验/备份/原子切换/回滚全部由生产端脚本保证。
 
 下面是各阶段的等价手工命令，便于理解脚本行为与排错。
 
