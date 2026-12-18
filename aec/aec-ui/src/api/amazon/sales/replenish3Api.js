@@ -7,8 +7,8 @@ function queryScenarios(params) {
 	return request.get('/amazon/api/v1/replenish3/scenarios', { params });
 }
 
-function countByAlert() {
-	return request.get('/amazon/api/v1/replenish3/count');
+function countByAlert(scenario) {
+	return request.get('/amazon/api/v1/replenish3/count', { params: { scenario } });
 }
 
 function recalculate(params) {

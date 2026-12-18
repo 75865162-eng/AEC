@@ -44,6 +44,6 @@ public interface P3ReplenishMapper extends BaseMapper<ProductReplenishScenario> 
     /** 幂等写三场景结果：唯一键 uk_sku_market_scenario */
     int upsertScenario(@Param("s") ProductReplenishScenario s);
 
-    /** 预警分布统计 */
-    List<Map<String, Object>> countByAlert();
+    /** 预警分布统计（按场景过滤：三场景行并存，不按 scenario 过滤会把同 SKU 计 3 次） */
+    List<Map<String, Object>> countByAlert(@Param("scenario") String scenario);
 }

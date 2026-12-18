@@ -140,6 +140,12 @@
 
     <!-- 统计三态/预警分布 -->
     <select id="countByAlert" resultType="java.util.HashMap">
-        SELECT alert_type AS alertType, COUNT(*) AS cnt FROM product_replenish_scenarios GROUP BY alert_type
+        SELECT alert_type AS alertType, COUNT(*) AS cnt FROM product_replenish_scenarios
+        <where>
+            <if test="scenario != null and scenario != ''">
+                scenario = #{scenario}
+            </if>
+        </where>
+        GROUP BY alert_type
     </select>
 </mapper>

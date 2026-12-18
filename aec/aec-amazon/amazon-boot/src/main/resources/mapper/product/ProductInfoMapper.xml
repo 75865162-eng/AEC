@@ -115,11 +115,16 @@
 					-- 当日销量改取实时订单明细表 t_amz_order_item（按 sku+站点+账号聚合 QuantityOrdered）。
 					-- 原 t_orders_summary 走"按订单日期报表"T+1，当天数据次日才回，导致今日销量长期缺失。
 					-- 实时 Orders API（每15min）落 t_amz_order_item，可拿到当日真实销量。
+					-- 日期轴=站点本地时间（手册口径）：t_amz_order_item.purchase_date 为站点本地时间，
+					-- 因此"今天"必须用站点时区换算（dim_marketplace_timezone.utc_offset_minutes），
+					-- 不能用 DB 的 CURDATE()/NOW()（生产 MySQL time_zone=SYSTEM=UTC，US 站点本地日期晚于 UTC 时恒为 0）。
 					LEFT JOIN (
 						SELECT rti.sku sku, rti.marketplaceId marketplaceid, rti.amazonAuthId amazonAuthId,
 						       SUM(rti.QuantityOrdered) salesTodayReal
 						FROM t_amz_order_item rti
-						WHERE rti.purchase_date &gt;= CURDATE() AND rti.purchase_date &lt; NOW()
+						LEFT JOIN dim_marketplace_timezone mtz ON mtz.marketplace_id = rti.marketplaceId
+						WHERE rti.purchase_date &gt;= DATE(TIMESTAMPADD(MINUTE, IFNULL(mtz.utc_offset_minutes, 0), UTC_TIMESTAMP()))
+						  AND rti.purchase_date &lt; TIMESTAMPADD(MINUTE, IFNULL(mtz.utc_offset_minutes, 0), UTC_TIMESTAMP())
 						GROUP BY rti.sku, rti.marketplaceId, rti.amazonAuthId
 					) rt ON rt.sku = orde.sku AND rt.marketplaceid = orde.marketplaceid AND rt.amazonAuthId = orde.amazonAuthId
 					WHERE orde.purchase_date &gt;= DATE_FORMAT(DATE_SUB(now(),INTERVAL 30 DAY),'%Y-%m-%d') AND orde.purchase_date &lt; now()
