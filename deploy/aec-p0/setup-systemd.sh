@@ -32,6 +32,9 @@ chown -R aec:aec "$SVC_LOG_DIR" 2>/dev/null || true
 chmod -R 775 "$SVC_LOG_DIR" 2>/dev/null || true
 
 # 服务清单：名称 | jar 相对路径 | JVM参数 | 额外应用参数
+# 文档API(文档API菜单 iframe /swagger-ui/index.html)：springdoc 公共默认关闭由 SwaggerDocsDefaultsPostProcessor
+# 以最低优先级属性源注入，但本地 bootstrap-prod.yml 实测无法覆盖（被 Bootstrap 传递次序压过）；
+# 仅 JVM 系统属性 -Dspringdoc.api-docs.enabled=true 稳定生效，故仅 admin/erp/amazon 三服务显式开启。
 # 【2026-12-05 内存整改】原参数 Xmx 总和 6.1G + Metaspace 上限 2.25G ≈ 8.35G，
 # 超过生产物理内存 7.5G，实测 Swap 用满 1.7G/1.9G、available 仅 ~600MB（运维故障恢复专项审计 FAIL 项）。
 # 保守下调：Xmx 总和降至约 4.3G、Metaspace 上限约 1.8G，为 OS + 4 个容器（MySQL buffer pool 512M 等）
@@ -43,9 +46,9 @@ chmod -R 775 "$SVC_LOG_DIR" 2>/dev/null || true
 # JVM_OPTS 无值时兜底同步下调。
 SERVICES=(
 "gateway|jars/aec-gateway.jar|-Xms192m -Xmx384m -XX:MaxMetaspaceSize=160m -XX:MaxRAMPercentage=0||"
-"admin|jars/admin-boot.jar|-Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m||"
-"erp|jars/erp-boot.jar|-Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m||"
-"amazon|jars/amazon-boot.jar|-Xms320m -Xmx640m -XX:MaxMetaspaceSize=224m -XX:+UseG1GC||"
+"admin|jars/admin-boot.jar|-Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -Dspringdoc.api-docs.enabled=true -Dspringdoc.swagger-ui.enabled=true||"
+"erp|jars/erp-boot.jar|-Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -Dspringdoc.api-docs.enabled=true -Dspringdoc.swagger-ui.enabled=true||"
+"amazon|jars/amazon-boot.jar|-Xms320m -Xmx640m -XX:MaxMetaspaceSize=224m -XX:+UseG1GC -Dspringdoc.api-docs.enabled=true -Dspringdoc.swagger-ui.enabled=true||"
 "amazon-adv|jars/amazon-adv-boot.jar|-Xms320m -Xmx640m -XX:MaxMetaspaceSize=224m -XX:+UseG1GC||"
 "finance|jars/aec-finance.jar|-Xms192m -Xmx384m -XX:MaxMetaspaceSize=160m||"
 "data|jars/aec-data.jar|-Xms192m -Xmx384m -XX:MaxMetaspaceSize=160m||"
