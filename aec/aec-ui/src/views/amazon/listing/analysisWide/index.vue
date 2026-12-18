@@ -72,7 +72,7 @@
 							<template v-else-if="col.prop === 'profit'">
 								<span v-if="row.profit !== null && row.profit !== undefined" class="profit-link"
 									title="点击查看毛利润构成明细（28 项）" @click="openDetail(row)">{{ fmtMoney(row.profit) }}<el-icon class="profit-detail-arrow"><Right /></el-icon></span>
-								<span v-else class="cell-null" title="区间无有效销售额，按口径不计算毛利润">-</span>
+								<span v-else class="cell-null" title="区间无任何公式项金额，按口径保持空值不补零">-</span>
 							</template>
 							<template v-else>
 								<span :class="cellClass(col, row)">
@@ -147,7 +147,7 @@
 						<div class="recon-card"><span>区间销售额 salePrice</span><b>{{ fmtPlain(shopSummary.salePrice) }}</b></div>
 					</div>
 					<div class="pdd-hint-inline" v-if="shopSummary.noSaleFee != null" style="margin-top:6px">
-						口径勾稽：列表毛利润仅统计有销售额行（无销售额行按手册不计算利润）；无销售额行费用 {{ fmtPlain(shopSummary.noSaleFee) }} 已计入店铺经营利润。
+						口径勾稽：店铺经营利润 = ΣASIN 毛利润 + G3 店铺级费用（G3 不摊 ASIN）；无销售额 ASIN 的费用行已按 28 项公式计入其行毛利润（费用净额 {{ fmtPlain(shopSummary.noSaleFee) }}）。
 					</div>
 				</div>
 				<div class="pdd-section">
@@ -332,7 +332,7 @@ const FORMULA = {
 	labels: '产品标签：站内标签（当前账套未接入标签数据，显示 “-”）。',
 	categoryName: '分类：站内分类树（当前账套未配置分类数据，显示 “-”）。',
 	available: 'FBA可售：FBA 库存快照 afn_fulfillable_quantity（当前最新快照，半可加字段，不跨期 SUM）。',
-	profit: '毛利润 = 28 项公式之和：销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 商城征税(负) + 物流配送费(负) + 销售佣金(负) + 买家运费扣除(负) + 礼品包装费扣除(负) + 积分(负) + COD(负) + 订单其他费(负) + 其他费(拒付/A-Z/账户调整，按金额方向) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 采购成本(负) + 头程费用(负) + 测评费用(负) + ASIN自定义费用 ± + 店铺自定义费用(仅店铺维度)。按订单报表下单日 stat_date 聚合（有效订单非取消/非多渠道，含 Pending）；ASIN 行仅含 G0/G1/G2，店铺行叠加 G3；销售额≤0 不计算利润。',
+	profit: '毛利润 = 28 项公式之和：销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 商城征税(负) + 物流配送费(负) + 销售佣金(负) + 买家运费扣除(负) + 礼品包装费扣除(负) + 积分(负) + COD(负) + 订单其他费(负) + 其他费(拒付/A-Z/账户调整，按金额方向) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 采购成本(负) + 头程费用(负) + 测评费用(负) + ASIN自定义费用 ± + 店铺自定义费用(仅店铺维度)。按订单报表下单日 stat_date 聚合（有效订单非取消/非多渠道，含 Pending）；ASIN 行仅含 G0/G1/G2，店铺行叠加 G3；任一公式项有值即按 28 项加总（仅有费用的行毛利润为负，不隐藏）；无任何公式项时保持空值不补零；比率类字段分母 ≤0 时为空。',
 	profitRate: '毛利率 = 毛利润 profit ÷ 销售额 salePrice × 100%（Σ分子 ÷ Σ分母重算，区间/多行合计不按行均值平均）。',
 	profitRateNet: '净销售额毛利率 = 毛利润 profit ÷ 净销售额 salesPriceNet × 100%。',
 	avgProfit: '平均毛利润 = 毛利润 profit ÷ 销量 saleNum（均值重算，不取行均值平均）。',

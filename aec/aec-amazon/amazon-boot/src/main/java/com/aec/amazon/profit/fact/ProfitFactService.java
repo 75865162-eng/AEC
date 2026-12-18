@@ -1024,19 +1024,18 @@ public class ProfitFactService {
 
     private void computeDerived(Map<String, Object> row, boolean shopDim) {
         BigDecimal sale = dec(row.get("salePrice"));
-        BigDecimal profit = null;
-        if (sale != null && sale.signum() > 0) {
-            BigDecimal p = BigDecimal.ZERO;
-            for (String f : ASIN_FORMULA_METRICS) {
-                BigDecimal v = dec(row.get(f));
-                if (v != null) p = p.add(v);
-            }
-            if (shopDim) {
-                BigDecimal c = dec(row.get("customShopFee"));
-                if (c != null) p = p.add(c);
-            }
-            profit = p;
+        // 公式恒等式：任一公式项有值即按 28 项加总（费用行为负），不可因销售额为 0 隐藏费用行亏损
+        BigDecimal p = BigDecimal.ZERO;
+        boolean any = false;
+        for (String f : ASIN_FORMULA_METRICS) {
+            BigDecimal v = dec(row.get(f));
+            if (v != null) { p = p.add(v); any = true; }
         }
+        if (shopDim) {
+            BigDecimal c = dec(row.get("customShopFee"));
+            if (c != null) { p = p.add(c); any = true; }
+        }
+        BigDecimal profit = any ? p : null;
         row.put("profit", profit);
         row.put("profitRate", pct(profit, sale));
         row.put("profitRateNet", pct(profit, dec(row.get("salesPriceNet"))));
@@ -1152,7 +1151,7 @@ public class ProfitFactService {
         BigDecimal salePrice = jdbc.queryForObject(
                 "SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='salePrice'", BigDecimal.class, begin, end);
         if (salePrice == null) salePrice = BigDecimal.ZERO;
-        // 无销售额行费用：行级按手册不计算利润(profit=NULL)，店铺级汇总仍承担该费用；单列披露，便于与列表毛利润合计勾稽
+        // 无销售额行费用净额：费用行已按 28 项公式计入行毛利润（profit 为负），此处仅作披露口径
         BigDecimal noSaleFee = jdbc.queryForObject(
                 "SELECT IFNULL(SUM(x.fee),0) FROM (SELECT f.sku, f.marketplace_id, f.amazon_auth_id, "
                 + " SUM(CASE WHEN f.metric='salePrice' THEN f.value ELSE 0 END) sp, "
