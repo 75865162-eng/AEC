@@ -80,13 +80,16 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { CopyDocument, Delete, Remove } from '@element-plus/icons-vue'
 import * as dict from './conditionDict.js'
 import { defaultCondition, defaultGroup, summarizeDSL, formatMetricValue, parseMetricValue, isPercentMetric } from './conditionDict.js'
 
 const props = defineProps({ modelValue: { type: Object, required: true } })
 const emit = defineEmits(['update:modelValue'])
-const dsl = props.modelValue
+// 用 computed 跟随父级替换后的新 DSL 对象：不能缓存初始 props.modelValue 引用，
+// 否则点击「快速模板」替换 state.form.conditionGroups 后编辑器仍指向旧对象，触发条件组不刷新。
+const dsl = computed(() => props.modelValue)
 
 // el-input-number 的显示/解析：百分比指标显示成 "30%"，编辑值仍以小数(0.3)存在 DSL 中。
 // formatter 在渲染/失焦时把小数 ×100 加 %；parser 在输入时把 "30%" ÷100 还原成小数。
@@ -103,22 +106,22 @@ function onMetricChange(c, v) {
 
 // 原地修改响应式 props（父级 v-model 绑定的是 reactive 深层对象），emit 同引用仅作通知，
 // 避免用新对象替换导致组件内缓存的 dsl 引用失效。
-function touch() { emit('update:modelValue', dsl) }
+function touch() { emit('update:modelValue', dsl.value) }
 function onExcludeToggle(c, v) { if (!v) c.excludeRecentDays = 0; else if (!c.excludeRecentDays) c.excludeRecentDays = 7; touch(); }
 
-function addCondition(gi) { dsl.groups[gi].conditions.push(defaultCondition()); touch(); }
-function removeCondition(gi, ci) { const g = dsl.groups[gi]; if (g.conditions.length > 1) { g.conditions.splice(ci, 1); touch(); } }
+function addCondition(gi) { dsl.value.groups[gi].conditions.push(defaultCondition()); touch(); }
+function removeCondition(gi, ci) { const g = dsl.value.groups[gi]; if (g.conditions.length > 1) { g.conditions.splice(ci, 1); touch(); } }
 function copyGroup(gi) {
-  const src = dsl.groups[gi];
+  const src = dsl.value.groups[gi];
   const copy = { id: 'g' + Date.now() + Math.floor(Math.random() * 1000), logic: src.logic,
     conditions: src.conditions.map(c => ({ ...c })) };
-  dsl.groups.splice(gi + 1, 0, copy); touch();
+  dsl.value.groups.splice(gi + 1, 0, copy); touch();
 }
-function removeGroup(gi) { if (dsl.groups.length > 1) { dsl.groups.splice(gi, 1); touch(); } }
-function addGroup() { dsl.groups.push(defaultGroup()); touch(); }
+function removeGroup(gi) { if (dsl.value.groups.length > 1) { dsl.value.groups.splice(gi, 1); touch(); } }
+function addGroup() { dsl.value.groups.push(defaultGroup()); touch(); }
 
 function groupLines(gi) {
-  const s = summarizeDSL(dsl);
+  const s = summarizeDSL(dsl.value);
   const g = s.groups[gi];
   return g ? g.lines : [];
 }

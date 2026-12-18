@@ -170,12 +170,32 @@ public class SystemSchedulerServiceImpl implements SystemSchedulerService {
 		   list.stream()
 		       .filter(t -> isTaskTargetMatch(t.getTarget(), svc))
 		       .forEach(item->{
-			       // 幂等：只对调度器中缺失的任务补注册；已存在的保持现状（不重置其调度）
+			       // 幂等：缺失的任务补注册；已存在的若 DB 中的 cron 已变化则重建触发器，
+			       // 否则改了 t_sys_quartz_task.cron 后重启也不会生效（旧 trigger 仍在内存调度器里）。
 			       if(this.findScheduler(item.getName(), item.getFgroup())==false) {
 				       this.addScheduler(item);
+			       } else {
+				       this.syncExistingTaskCron(item);
 			       }
 		  });
 
+    }
+
+    /** 已注册任务：数据库 cron 与调度器 trigger 不一致时按 DB 重建（幂等对账） */
+    private void syncExistingTaskCron(QuartzTask item) {
+		try {
+			if (StrUtil.isBlank(item.getCron())) return;
+			Scheduler scheduler = schedulerFactory.getScheduler();
+			Trigger trigger = scheduler.getTrigger(TriggerKey.triggerKey(item.getName(), item.getFgroup()));
+			if (!(trigger instanceof CronTrigger)) return;
+			String cur = ((CronTrigger) trigger).getCronExpression();
+			if (!item.getCron().trim().equals(cur)) {
+				scheduler.deleteJob(JobKey.jobKey(item.getName(), item.getFgroup()));
+				this.addScheduler(item);
+			}
+		} catch (Exception e) {
+			System.err.println("[refreshTask] syncExistingTaskCron failed name=" + item.getName() + ": " + e.getMessage());
+		}
     }
 
     @Override
