@@ -48,10 +48,7 @@
              sum(case when f.metric = 'pending_order_num' then f.value end) pendingOrderNum,
              sum(case when f.metric = 'billable_order_num' then f.value end) billableOrderNum,
              sum(case when f.metric = 'settled_order_num' then f.value end) settledOrderNum,
-             case when sum(case when f.metric = 'settlement_flag' then f.value end) > 0
-                  and (coalesce(sum(case when f.metric = 'billable_order_num' then f.value end), 0) = 0
-                       or coalesce(sum(case when f.metric = 'settled_order_num' then f.value end), 0)
-                          >= sum(case when f.metric = 'billable_order_num' then f.value end))
+             case when coalesce(sum(case when f.metric = 'salePrice' then f.value end), 0) > 0
                   then sum(case when f.metric in
                        <foreach collection="metrics" item="m" open="(" separator="," close=")">#{m}</foreach>
                        then f.value end)

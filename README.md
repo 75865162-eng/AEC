@@ -33,6 +33,16 @@
 
 在云电脑（WorkBuddy 沙箱）改完代码后，用 `scripts/cloud-deliver.sh` 把整条链路串成一条命令，替代下面散装的手工步骤。它复用已有的 `build-release.sh` / `deploy-release.sh` / `acceptance.sh`，不重复造轮子。
 
+**新电脑最快上手（3 步）**——完整说明见 `docs/deployment/新电脑部署上手指南.md`：
+
+```bash
+git clone https://github.com/75865162-eng/AEC.git && cd AEC
+bash scripts/cloud-deliver.sh onboard --apply   # 自动装缺失工具链 + 写入/校验凭据 + 自检
+bash scripts/cloud-deliver.sh all --apply       # 构建 -> 推 GitHub -> 部署 -> 验收
+```
+
+> `onboard` 需要 GitHub PAT 与服务器 SSH 口令：可交互输入（不回显），也可用环境变量 `AEC_GITHUB_PAT` / `AEC_SSH_PASS` 注入；已有 `/opt/aec/config` 凭据会直接复用、不覆盖。
+
 ```bash
 # 0) 一次性：确认受控凭据存在（不入库、不回显）
 #    /opt/aec/config/github-pat   (600, GitHub PAT)
@@ -51,7 +61,8 @@ bash scripts/cloud-deliver.sh all
 # 3) 确认无误后真正交付：push + 生产切换 + 验收，并校验 push 后 0/0 同步
 bash scripts/cloud-deliver.sh all --apply
 
-# 也可单阶段执行排错：sync | build | config-backup | push | transfer | deploy | accept | clean | rollback | status
+# 也可单阶段执行排错：onboard | sync | build | config-backup | push | transfer | deploy | accept | clean | rollback | status
+#   onboard：新电脑一键准备（检测/自动安装工具链、写入受控凭据、自动跑 preflight+status；默认 dry-run）
 #   clean：部署成功后自动清理服务器 incoming 历史包（保留最近 3 个）；也可单独执行清旧包
 #   config-backup：生成服务器配置版本化快照（绑定当前 release，脱敏清单入库 deploy/state/config-snapshots/latest.json）
 #   rollback：回滚到上一 release（默认 dry-run 列候选，--apply 执行；ROLLBACK_TARGET=<sha> 指定版本）
