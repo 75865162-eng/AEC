@@ -239,7 +239,7 @@ stage_push() {
   fi
   local url; url="$(git_remote_with_pat)"
   if [ "$APPLY" -ne 1 ]; then
-    log "  [DRY-RUN] 不推送。将执行: git push $url HEAD:$SG_BRANCH（--apply 生效）"
+    log "  [DRY-RUN] 不推送。将执行: git push <origin-with-pat> HEAD:$SG_BRANCH（--apply 生效）"
     return 0
   fi
   log "  推送到 $SG_BRANCH"
