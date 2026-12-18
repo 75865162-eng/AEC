@@ -1,8 +1,10 @@
 package com.aec.amazon.adv.batch.dq;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
@@ -68,6 +70,77 @@ public final class ConditionEvaluator {
         return max > 0 ? max : null;
     }
 
+    /**
+     * 扫描需要覆盖的最早天数（含今天）：所有条件按「窗口天数 + 排除近N天」取最大值。
+     * 例：LAST_7_DAYS 且排除近2天 → 需要回看 9 天（今天-8 ~ 今天-2）。
+     */
+    public static int maxLookbackDays(String dslJson) {
+        if (!hasConditions(dslJson)) return 1;
+        int max = 1;
+        try {
+            JSONObject dsl = JSON.parseObject(dslJson);
+            JSONArray groups = dsl.getJSONArray("groups");
+            for (int i = 0; i < groups.size(); i++) {
+                JSONArray cs = groups.getJSONObject(i).getJSONArray("conditions");
+                if (cs == null) continue;
+                for (int j = 0; j < cs.size(); j++) {
+                    JSONObject c = cs.getJSONObject(j);
+                    int span = windowSpanDays(c.getString("window"));
+                    int ex = excludeDays(c);
+                    if (span > 0) {
+                        int need = span + ex;
+                        if (need > max) max = need;
+                    }
+                }
+            }
+        } catch (Exception ignore) {}
+        return max;
+    }
+
+    /** 条件对应的时间区间 [start, end]（相对 today 偏移，含首尾） */
+    public static LocalDate[] windowRange(JSONObject c, LocalDate today) {
+        int ex = excludeDays(c);
+        LocalDate baseEnd = today.minusDays(ex);
+        String w = c == null ? null : c.getString("window");
+        if ("TODAY".equals(w)) {
+            return new LocalDate[]{baseEnd, baseEnd};
+        }
+        if ("YESTERDAY".equals(w)) {
+            LocalDate d = baseEnd.minusDays(1);
+            return new LocalDate[]{d, d};
+        }
+        int n = windowSpanDays(w);
+        if (n <= 0) n = 7; // 兜底：未识别的窗口按近7天
+        return new LocalDate[]{baseEnd.minusDays(n - 1), baseEnd};
+    }
+
+    /** 条件窗口唯一键：window|excludeRecentDays */
+    public static String windowKey(JSONObject c) {
+        String w = c == null ? null : c.getString("window");
+        return (w == null ? "" : w) + "|" + excludeDays(c);
+    }
+
+    private static int excludeDays(JSONObject c) {
+        if (c == null) return 0;
+        try {
+            Object v = c.get("excludeRecentDays");
+            if (v == null) return 0;
+            int n = new BigDecimal(String.valueOf(v)).intValue();
+            return Math.max(0, n);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static int windowSpanDays(String w) {
+        if (w == null) return 0;
+        if ("TODAY".equals(w) || "YESTERDAY".equals(w)) return 1;
+        if (w.startsWith("LAST_") && w.endsWith("_DAYS")) {
+            try { return Integer.parseInt(w.substring(5, w.length() - 5)); } catch (Exception e) { return 0; }
+        }
+        return 0;
+    }
+
     private static int windowDays(String w) {
         if (w == null) return 0;
         if ("TODAY".equals(w)) return 1;
@@ -80,6 +153,15 @@ public final class ConditionEvaluator {
 
     /** 候选行是否满足 DSL（任一条件组命中） */
     public static boolean matches(String dslJson, Map<String, Object> row) {
+        return matches(dslJson, row, null);
+    }
+
+    /**
+     * 候选行是否满足 DSL。rowResolver 按条件（不同时间窗口）返回对应的聚合行；
+     * 为 null 时统一使用 defaultRow。缺失数据返回 null 时按条件不成立处理。
+     */
+    public static boolean matches(String dslJson, Map<String, Object> defaultRow,
+                                  Function<JSONObject, Map<String, Object>> rowResolver) {
         if (!hasConditions(dslJson)) return true; // 无 DSL 视为不拦截（调用方不应走到这里）
         try {
             JSONObject dsl = JSON.parseObject(dslJson);
@@ -88,7 +170,7 @@ public final class ConditionEvaluator {
             JSONArray groups = dsl.getJSONArray("groups");
             for (int i = 0; i < groups.size(); i++) {
                 JSONObject g = groups.getJSONObject(i);
-                boolean groupResult = evalGroup(g, row);
+                boolean groupResult = evalGroup(g, defaultRow, rowResolver);
                 if (anyGroup) {
                     if (groupResult) return true;
                 } else {
@@ -101,12 +183,21 @@ public final class ConditionEvaluator {
         }
     }
 
-    private static boolean evalGroup(JSONObject g, Map<String, Object> row) {
+    private static Map<String, Object> resolveRow(JSONObject c, Map<String, Object> defaultRow,
+                                                  Function<JSONObject, Map<String, Object>> rowResolver) {
+        if (rowResolver == null) return defaultRow;
+        Map<String, Object> r = rowResolver.apply(c);
+        return r != null ? r : defaultRow;
+    }
+
+    private static boolean evalGroup(JSONObject g, Map<String, Object> row,
+                                     Function<JSONObject, Map<String, Object>> rowResolver) {
         JSONArray cs = g.getJSONArray("conditions");
         if (cs == null || cs.isEmpty()) return true;
         boolean isOr = "OR".equals(g.getString("logic"));
         for (int i = 0; i < cs.size(); i++) {
-            boolean ok = evalCondition(cs.getJSONObject(i), row);
+            JSONObject c = cs.getJSONObject(i);
+            boolean ok = evalCondition(c, resolveRow(c, row, rowResolver));
             if (isOr) { if (ok) return true; }
             else { if (!ok) return false; }
         }

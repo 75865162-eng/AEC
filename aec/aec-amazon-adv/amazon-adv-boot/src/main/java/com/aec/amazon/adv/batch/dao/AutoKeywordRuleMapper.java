@@ -15,16 +15,19 @@ import com.aec.amazon.base.BaseMapper;
 public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
 
     /**
-     * 扫描候选搜索词：近 N 天搜索词报表 JOIN 文本表 JOIN 归因表，按 queryid 聚合。
-     * 使用完整库名前缀（同 MySQL 实例跨库），不依赖 db.other-tables 配置。
+     * 扫描候选搜索词的「按天明细」：近 N 天搜索词报表 JOIN 文本表 JOIN 归因表，按 queryid+广告活动+广告组+日期 聚合。
+     * 不做 LIMIT 截断，也不在 SQL 里做窗口聚合——各条件组的时间窗口不同，
+     * 由服务层按条件窗口在内存中汇总后再精筛，避免只扫了排序靠前的一小部分词。
+     * 归因表按 keywordId 关联，避免同词多关键词行 JOIN 放大转化/销售额。
      * campaignid/adgroupid 为 null 时不加对应过滤（该 profile 全部）。
      */
     @Select({
         "<script>",
         "SELECT q.id AS queryid, q.query AS queryText,",
-        "  a.campaignid AS campaignid, a.adgroupid AS adgroupid,",
+        "  a.campaignId AS campaignid, a.adGroupId AS adgroupid,",
         "  c.name AS campaignName, g.name AS adgroupName,",
         "  MAX(g.defaultBid) AS adgroupDefaultBid,",
+        "  a.bydate AS bydate,",
         "  SUM(a.clicks) AS clicks, SUM(a.cost) AS cost,",
         "  SUM(IFNULL(att.attributedConversions7d,0)) AS conversions,",
         "  SUM(IFNULL(att.attributedSales7d,0)) AS sales,",
@@ -32,26 +35,24 @@ public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
         "FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords_query a",
         "JOIN db_amazon_adv.t_amz_adv_rpt_query q ON q.id = a.queryid",
         "LEFT JOIN db_amazon_adv.t_amz_adv_rpt2_sp_keywords_query_attributed att",
-        "  ON att.queryid = a.queryid AND att.bydate = a.bydate",
+        "  ON att.queryid = a.queryid AND att.bydate = a.bydate AND att.keywordId = a.keywordId",
         "LEFT JOIN db_amazon_adv.t_amz_adv_campaigns c",
-        "  ON c.campaignId = a.campaignid AND c.profileid = a.profileid",
+        "  ON c.campaignId = a.campaignId AND c.profileid = a.profileid",
         "LEFT JOIN db_amazon_adv.t_amz_adv_adgroups g",
-        "  ON g.adGroupId = a.adgroupid AND g.campaignId = a.campaignid AND g.profileid = a.profileid",
+        "  ON g.adGroupId = a.adGroupId AND g.campaignId = a.campaignId AND g.profileid = a.profileid",
         "WHERE a.profileid = #{profileid,jdbcType=BIGINT}",
-        "  AND a.bydate >= DATE_SUB(CURDATE(), INTERVAL #{lookbackDays} DAY)",
+        "  AND a.bydate BETWEEN #{startDate} AND #{endDate}",
         "  AND a.clicks IS NOT NULL",
-        "<if test='campaignid != null'> AND a.campaignid = #{campaignid,jdbcType=BIGINT} </if>",
-        "<if test='adgroupid != null'> AND a.adgroupid = #{adgroupid,jdbcType=BIGINT} </if>",
-        "GROUP BY q.id, q.query, a.campaignid, a.adgroupid, c.name, g.name",
-        "ORDER BY conversions DESC, cost DESC",
-        "LIMIT #{limit}",
+        "<if test='campaignid != null'> AND a.campaignId = #{campaignid,jdbcType=BIGINT} </if>",
+        "<if test='adgroupid != null'> AND a.adGroupId = #{adgroupid,jdbcType=BIGINT} </if>",
+        "GROUP BY q.id, q.query, a.campaignId, a.adGroupId, c.name, g.name, a.bydate",
         "</script>"
     })
-    List<Map<String, Object>> scanCandidates(@Param("profileid") BigInteger profileid,
-                                             @Param("campaignid") BigInteger campaignid,
-                                             @Param("adgroupid") BigInteger adgroupid,
-                                             @Param("lookbackDays") int lookbackDays,
-                                             @Param("limit") int limit);
+    List<Map<String, Object>> scanDailyRows(@Param("profileid") BigInteger profileid,
+                                            @Param("campaignid") BigInteger campaignid,
+                                            @Param("adgroupid") BigInteger adgroupid,
+                                            @Param("startDate") String startDate,
+                                            @Param("endDate") String endDate);
 
     /** 查询某广告组下是否已存在同名同匹配类型的关键词（去重） */
     @Select("SELECT COUNT(*) FROM db_amazon_adv.t_amz_adv_keywords " +

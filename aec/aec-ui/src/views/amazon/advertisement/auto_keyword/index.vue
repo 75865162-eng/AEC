@@ -158,8 +158,9 @@
     <!-- 候选词清单 -->
     <el-dialog v-model="state.candidateVisible" title="自动加词候选清单" width="1400px">
       <el-alert v-if="state.candidateSummary" type="warning" :closable="false" show-icon style="margin-bottom:10px"
-        :title="'规则「'+(state.candidateSummary.ruleName||'')+'」扫描完成：候选 '+state.candidateSummary.candidates
-          +' 个，可加 '+state.candidateSummary.eligible+' 个，跳过 '+state.candidateSummary.skipped
+        :title="'规则「'+(state.candidateSummary.ruleName||'')+'」扫描完成：窗口内共扫描 '+(state.candidateSummary.scanned == null ? state.candidateSummary.candidates : state.candidateSummary.scanned)
+          +' 个搜索词，命中条件 '+state.candidateSummary.candidates
+          +' 个，其中可加 '+state.candidateSummary.eligible+' 个，跳过 '+state.candidateSummary.skipped
           +' 个；勾选「可加」后手动执行会真实写入亚马逊对应广告组（EXACT）'" />
       <el-table :data="state.candidates" size="small" border max-height="520"
         @selection-change="onCandidateSelectionChange">
