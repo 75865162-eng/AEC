@@ -117,11 +117,11 @@
 							<div class="formula-tip">
 								<div><b>【预估月销量】</b> = 近30天销量 × 淡旺季权重比 R（历史系数不重复乘在本列）</div>
 								<div>① 基准 B = 近30天销量（列“30日销量”）</div>
-								<div>② 淡旺季权重比 <b>R = 到货月权重 ÷ 当前月权重</b>（权重取 W1~W12，10~100；上限 2.0，下限 0.5；低基数=近30天销量&lt;30 或 数据不足时只降不升，R 上限 1.0；到货月=今天+补货总周期 leadDays 所在月份）</div>
+								<div>② 淡旺季权重比 <b>R = 到货月权重 ÷ 当前月权重</b>（权重取 W1~W12，10~100，比值范围 0.1~2.0；上限 2.0；低基数=近30天销量&lt;30 或 新品上架≤30天 时只降不升，R&gt;1 取 1.0；到货月=今天+补货总周期 leadDays 所在月份）</div>
 								<div>③ <b>预估月销量 = B × R</b></div>
 								<div>④ 列数值为蓝色表示 R≠1（当前淡旺季权重已生效）</div>
 								<div><b>例</b>：B=100，当前月权重 100，到货月权重 120 → R=1.20 → 预估月销量=120</div>
-								<div><b>不生效（R=1）</b>：影响因子开关关闭 / 无权重 / 权重≤0 / 近30天销量≤0</div>
+								<div><b>不生效（R=1）</b>：影响因子开关关闭 / 无权重 / 当前月或到货月权重≤0 / 近30天销量≤0</div>
 							</div>
 						</template>
 						<el-icon><QuestionFilled /></el-icon>
@@ -141,11 +141,11 @@
 						<template #content>
 							<div class="formula-tip">
 								<div><b>【历史系数 histCoef】</b>（去年同窗口真实销量权重）</div>
-								<div>① 历史指数 = 去年同窗口（到货月及后2月）日均销量 ÷ 去年全年日均销量（销量取自 t_orders_summary_month，参考年=到货年度-1）</div>
+								<div>① 历史指数 = 去年同窗口（到货月及后 N-1 月，N=参考窗口默认3，可在历史权重页设1~6）日均销量 ÷ 去年全年日均销量（销量取自 t_orders_summary_month，按 ASIN 聚合，参考年=到货年度-1）</div>
 								<div>② 系统指数 = 窗口月权重日历天数加权均值 ÷ 全年权重日历天数加权均值</div>
-								<div>③ <b>histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)</b>（α=补货规则→历史权重页“影响权重”，0~50%，默认20%）</div>
+								<div>③ <b>histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)</b>（α=补货规则→历史权重页“影响权重”，0~100%，默认20%）</div>
 								<div>④ 最终日均 = 加权日均 × 淡旺季权重比 R × histCoef；历史系数作为权重乘入最终日均，直接影响建议补货量</div>
-								<div><b>不生效（1.00）</b>：历史权重开关关闭 / α=0 / 去年同窗口三个月销量缺失或为0 / SKU/站点/店铺不匹配</div>
+								<div><b>不生效（1.00）</b>：历史权重开关关闭 / α=0 / 去年同窗口各月（默认3个月）任一销量缺失或为0 / 全年销量为0 / SKU/站点/店铺不匹配</div>
 							</div>
 						</template>
 						<el-icon><QuestionFilled /></el-icon>
@@ -193,7 +193,7 @@
 							<div class="formula-tip">
 								<div><b>【最终建议补货量 finalQty】</b>（列表显示值；可手工反推）</div>
 								<div>① 加权日均 D = 0.5×(近7天÷7) + 0.3×(近15天÷15) + 0.2×(近30天÷30)（默认“7日50%+15日30%+30日20%”，店铺自定义日销公式时按配置公式）</div>
-								<div>② 淡旺季权重比 <b>R = 到货月权重 ÷ 当前月权重</b>（上限2.0，下限0.5；低基数只降不升；开关关闭/无权重→1；详见“预估月销量”问号）</div>
+								<div>② 淡旺季权重比 <b>R = 到货月权重 ÷ 当前月权重</b>（权重 W1~W12，10~100，比值范围 0.1~2.0；上限2.0；低基数只降不升；开关关闭/任一月权重≤0→1；详见“预估月销量”问号）</div>
 								<div>③ 历史系数 histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)（详见“历史系数”问号）</div>
 								<div>④ <b>最终日均 = D × R × histCoef</b></div>
 								<div>⑤ <b>目标库存 = ⌈最终日均 × (补货总周期 + 目标覆盖天数 + 安全库存天数)⌉</b>（三个天数均取命中补货规则）</div>
@@ -212,7 +212,7 @@
 			<el-table-column v-if="col('priority')" label="优先级" width="76" align="center">
 				<template #header>
 					<span>优先级</span>
-					<el-tooltip content="点击状态标签可置顶该状态" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
+					<el-tooltip content="点击优先级标签可置顶该优先级（再次点击取消置顶）" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
 				</template>
 				<template #default="scope">
 					<el-tag :type="priorityType(scope.row.priority)" size="small"
