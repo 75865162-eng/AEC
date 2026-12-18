@@ -145,7 +145,7 @@
 								</template>
 							<div class="profit-diagnosis">
 								<div class="pd-title">毛利润未算出 · {{ row.sku || row.msku || '' }}</div>
-								<div class="pd-reason">所选区间该 SKU 无有效销售额（或仅有 Pending 未计价订单），按口径不计算毛利润、不补零。</div>
+								<div class="pd-reason">所选区间该 SKU 无有效订单销售额（仅有取消/多渠道订单），按口径不计算毛利润、不补零。</div>
 								<div class="pd-hint">毛利润 = 销售额 − 平台费用 − 广告 − 采购成本 − 头程 ± 其他（手册 28 项）；未结算订单费用按 SKU 预估费率补足。</div>
 								<div class="pd-actions">
 									<el-button size="small" @click="handleQuery">刷新</el-button>
@@ -196,7 +196,7 @@
 							销售额 <b>{{ fmtMoney(profitDetailRow, { property: 'salePrice' }, profitDetailRow.salePrice) }}</b>
 							<span class="pdd-sep">|</span> 毛利率 <b>{{ fmtMarginPct(profitDetailRow, { property: 'profitRate' }, profitDetailRow.profitRate) }}</b>
 							<span class="pdd-sep">|</span> 数据周期 <b>{{ profitDetailRow.profitPeriod || '--' }}</b>
-							<span class="pdd-sep">|</span> 结算/预估费用 <b>{{ profitDetailRow.settlementFlag ? '有（未结算订单费用按 SKU 预估补足）' : '无结算数据' }}</b>
+							<span class="pdd-sep">|</span> 费用口径 <b>{{ profitDetailRow.settlementFlag ? '已结算部分取 SETTLED 实际，未结算/待发货订单按 SKU 预估 EST 补足' : '暂未匹配结算单，订单费用按 SKU 预估 EST 补足' }}</b>
 						</div>
 					</div>
 					<div class="pdd-table">
@@ -210,7 +210,7 @@
 						</template>
 					</div>
 				</div>
-				<div class="pdd-disclaimer">口径：统一下单日 stat_date 区间聚合；销售额排除取消/多渠道/Pending 金额；采购/头程按本地产品 SKU 单位成本（CNY 按站点币种汇率折算）× 可售件数；未结算订单佣金/配送费按 SKU 预估费率计入 EST；缺失不补零、不臆造。</div>
+				<div class="pdd-disclaimer">口径：统一下单日 stat_date 区间聚合；有效订单（非取消/非多渠道，含 Pending 待发货）销售额、税费、促销、礼物包装、买家运费均取订单报表；采购/头程按本地产品 SKU 单位成本（CNY 按站点币种汇率折算）× 有效订单件数；佣金/配送费已结算取 SETTLED 实际、未结算（含 Pending）按 SKU 预估费率 EST 补足；缺失不补零、不臆造。</div>
 			</div>
 		</el-drawer>
 
@@ -439,7 +439,7 @@ const COL_DEF = {
 
 // 涉及公式计算的列 -> 表头问号悬停展示的口径说明(与后端SQL口径保持一致)
 const FORMULA = {
-	sales7:'区间销量：所选日期区间（下单日 stat_date）内订单商品数之和（含 Pending 数量；取消/移除/多渠道剔除），来自 fact_order_asin_day 事实层，与销量(下单日)同源',
+	sales7:'区间销量：所选日期区间（下单日 stat_date）内有效订单商品数之和（非取消/非多渠道，含 Pending 待发货订单），来自 fact_order_asin_day 事实层，与销量(下单日)同源',
 	sales15:'15日销量：近15天订单商品数之和，取自销售汇总快照 t_product_in_order',
 	sales30:'30日销量：近30天订单商品数之和，取自销售汇总快照 t_product_in_order',
 	order7:'区间订单量：所选区间内 COUNT(DISTINCT order_id) 去重订单数（fact_order_asin_day 桥表）',
@@ -453,30 +453,30 @@ const FORMULA = {
 	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
 	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
 	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	profit:'毛利润（赛狐口径 · 手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 归集，G3 店铺级费用不摊入 ASIN 行；采购/头程按本地产品 SKU 单位成本 × 可售件数（不含 Pending）并按站点币种折算；未结算订单佣金/配送费按 SKU 预估费率补足（EST），结算到达后以 SETTLED 覆盖；无销售额不计算利润、显示 “-”。',
+	profit:'毛利润（赛狐口径 · 手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 权责发生制归集（非取消/非多渠道，含 Pending 待发货订单），G3 店铺级费用不摊入 ASIN 行；收入侧（销售额/税费/促销/礼品包装/买家运费）取订单报表，费用侧已结算取 SETTLED 实际、未结算（含 Pending）按 SKU 预估费率 EST 补足；采购/头程按本地产品 SKU 单位成本 × 有效订单件数并按站点币种折算；无销售额不计算利润、显示 “-”。',
 	profitRate:'毛利率 = 毛利润 profit ÷ 销售额 salePrice × 100%（同区间同口径）；销售额≤0 或无利润数据显示 --',
-	salePrice:'销售额 salePrice = Σ 订单行 item_price（订单报表），排除取消/多渠道/Pending 金额（Pending 计数量、不计金额，手册 §1.4）；按所选区间（下单日 stat_date）聚合',
-	refundPrice:'退款 refundPrice = 结算 Refund 交易 9 类金额行之和（Principal/Tax/Shipping/Promotion/Commission/RefundCommission/ShippingChargeback/Other 等），按退款日 posted_date 归集，费用为负',
-	refundNum:'退款量 refundNum = 退货报表（t_amz_returns_report）按退款日去重 quantity 之和（不按 9 类金额行数量计）',
+	salePrice:'销售额 salePrice = Σ 有效订单行 item_price（订单报表），非取消/非多渠道，含 Pending 待发货订单（与销量/订单量同口径）；按所选区间（下单日 stat_date）聚合',
+	refundPrice:'退款 refundPrice = 结算 Refund 交易 9 类金额行之和（Principal/Tax/Shipping/Promotion/Commission/RefundCommission/ShippingChargeback/Other 等），按退款结算日 posted_date 归集；含退回佣金/税等冲回，净额为负',
+	refundNum:'退款量 refundNum = 退货报表（t_amz_returns_report）按退货日去重 quantity 之和（不按 9 类金额行数量计）；退货日与结算退款日存在跨期/未结算时间差，金额以 refundPrice 为准',
 	purchaseRefundPrice:'原单退款 purchaseRefundPrice = 退款金额回挂原下单日 stat_date 的合计，与 refundPrice 互斥，不重复进利润公式',
-	promotionPrice:'促销折扣 promotionPrice = 订单行 Promotion 折扣（商品+运费，负数）',
+	promotionPrice:'促销折扣 promotionPrice = 订单行 item_promotion_discount + ship_promotion_discount（订单报表折扣，入库为负数）；有效订单全量计入',
 	promotionTotalAmount:'推广费 promotionTotalAmount = Coupon/Deal/Vine 等促销费用（店铺级 G3）',
-	amazonCommissionPrice:'销售佣金 amazonCommissionPrice = 结算 Order 交易 ItemFees/Commission（负数）；退款退回佣金计入 refundPrice',
-	shippingPrice:'配送费 shippingPrice = 结算 FBA Pick&Pack（FBAPerUnitFulfillmentFee，负数）',
+	amazonCommissionPrice:'销售佣金 amazonCommissionPrice = 已结算订单取结算 Order ItemFees/Commission 实际值，未结算（含 Pending）按 SKU 预估佣金率 EST 补足（负数）；退款退回佣金计入 refundPrice',
+	shippingPrice:'配送费 shippingPrice = 已结算订单取结算 FBA Pick&Pack（FBAPerUnitFulfillmentFee）实际值，未结算（含 Pending）按 SKU 预估配送费 EST 补足（负数）',
 	adTotalCost:'广告花费 adTotalCost = Ads API spAdvertisedProduct 日表按 adId→SKU 归因的 cost 之和，按广告日 bydate 归集（不用结算月快照）；无 SKU/amzn.* 的未归因花费进 G3 店铺行',
 	storageFeeAmount:'仓储费 storageFeeAmount = 结算月仓储/长期仓储费，按 G1 分摊：M1 按计费月天数摊到日 → M2 按当日销量占比到 SKU（无销量日残差进 G3）',
 	serviceFeeAmount:'服务费 serviceFeeAmount = 退货处理/入库配置/弃置/分级转售等服务费；店铺月租(Subscription Fee)属 G3 店铺级不摊',
-	purchaseCost:'采购成本 purchaseCost = 本地产品 SKU 单位采购价（db_erp.t_erp_material.price，CNY；按站点币种汇率折算）× 可售件数（非取消/非多渠道/非 Pending）；本地无价时回退结算月表 金额÷销量',
-	headTripPrice:'头程费用 headTripPrice = 本地产品计费重（max(实重, 体积重/5000)）× 海运单价（CNY，按站点币种汇率折算）× 可售件数',
+	purchaseCost:'采购成本 purchaseCost = 本地产品 SKU 单位采购价（db_erp.t_erp_material.price，CNY；按站点币种汇率折算）× 有效订单件数（非取消/非多渠道，含 Pending）；本地无价时回退结算月表 金额÷销量',
+	headTripPrice:'头程费用 headTripPrice = 本地产品计费重（max(实重, 体积重/5000)）× 海运单价（CNY，按站点币种汇率折算）× 有效订单件数（含 Pending）',
 	compensationAmount:'赔偿 compensationAmount = 结算 FBA Inventory Reimbursement 赔偿/追回',
 	revenueAmount:'清算 revenueAmount = FBA Liquidation 收入与调整',
 	otherPriceAmount:'其他费 otherPriceAmount = 账户调整/其他交易中计入利润的杂项',
 	shippingChargebackAmount:'买家运费扣除 shippingChargebackAmount = 结算 ShippingChargeback（负数）',
 	giftwrapChargebackAmount:'礼品包装费扣除 giftwrapChargebackAmount = 结算 GiftwrapChargeback（负数）',
-	taxPrice:'税费 taxPrice = 买家支付的销售税（含运费税/礼品包装税）',
-	withheldTaxAmount:'商城代扣税 withheldTaxAmount = MarketplaceFacilitatorTax（平台代扣代缴）',
-	giftWrapAmount:'礼品包装费 giftWrapAmount = 订单行 gift-wrap-price',
-	shippingChargeAmount:'买家运费 shippingChargeAmount = 订单行 shipping-price',
+	taxPrice:'税费 taxPrice = 订单报表 item_tax + shipping_tax + gift_wrap_tax（买家支付销售税，全部有效订单含 Pending）',
+	withheldTaxAmount:'商城代扣税 withheldTaxAmount = 与税费同源配比 -taxPrice（平台代扣代缴 MarketplaceFacilitatorTax），二者合计净税额为 0',
+	giftWrapAmount:'礼品包装费 giftWrapAmount = 订单报表 gift_wrap_price（有效订单含 Pending）',
+	shippingChargeAmount:'买家运费 shippingChargeAmount = 订单报表 shipping_price（有效订单含 Pending）',
 	orderOtherPriceAmount:'订单其他费 orderOtherPriceAmount = 结算订单级其他费用（如 Variable closing fee）',
 	fbaAvailable:'FBA可用 = FBA可售(afn_fulfillable_quantity) + 预留转运 + 预留处理中',
 	fbaInbound:'FBA在途 = 入库处理中 + 入库已发货 + 入库正在接收',
@@ -714,7 +714,7 @@ const handbookProfitRows = computed(() => {
 
 // ===== 毛利润缺口诊断（赛狐口径：无有效销售额时不出利润，不补零）=====
 function diagnosisText() {
-	return '所选区间该 SKU 无有效销售额（或仅有 Pending 未计价订单），按口径不计算毛利润、不补零。';
+	return '所选区间该 SKU 无有效订单销售额（仅有取消/多渠道订单），按口径不计算毛利润、不补零。';
 }
 
 // ===== SKU 利润详情溯源抽屉（任务书 P4/最终验收：可解释任意SKU、每笔费用可追溯）=====

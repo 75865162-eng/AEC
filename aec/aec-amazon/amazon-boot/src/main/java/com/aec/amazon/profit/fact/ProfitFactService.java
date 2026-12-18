@@ -29,7 +29,9 @@ import com.aec.amazon.profit.fact.mapper.ProfitFactMapper;
  *   <li>DWD: fact_order_item、fact_fee_line（G0 直落 / G1 分摊 / G3 店铺级，带 alloc_method/alloc_base/source_id）。</li>
  *   <li>DWS: fact_order_asin_day（订单量 COUNT DISTINCT 桥表）、fact_metric_daily（每字段存分子不存比率）。</li>
  *   <li>公式：profit = Σ 28 项（费用入库为负），ASIN 行 = G0+G1+G2，店铺行再加 G3。</li>
- *   <li>缺失不补零：无结算费用数据的 SKU-日 profit 返回 NULL。</li>
+ *   <li>权责发生制：有效订单（非取消/非多渠道，含 Pending）的收入侧字段取订单报表下单日；
+ *       采购/头程按订单件数计；佣金/配送费已结算取 SETTLED 实际、未结算按 SKU 预估费率 EST 补足。</li>
+ *   <li>缺失不补零：无有效销售额的 SKU-日不输出 profit（返回 NULL）。</li>
  * </ul>
  */
 @Service
@@ -37,7 +39,7 @@ public class ProfitFactService {
 
     private static final Logger log = LoggerFactory.getLogger(ProfitFactService.class);
 
-    public static final String CALC_VERSION = "profit-fact-v2.0-stat-date";
+    public static final String CALC_VERSION = "profit-fact-v2.1-accrual-pending";
     public static final String FORMULA_VERSION = "formula-v1.0-handbook-28";
     public static final String DEFAULT_BEGIN = "2025-11-01";
 
@@ -216,7 +218,7 @@ public class ProfitFactService {
                 + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, MAX(asin), "
                 + " COUNT(DISTINCT CASE WHEN is_canceled=0 AND is_multichannel=0 THEN amazon_order_id END), "
                 + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 THEN quantity ELSE 0 END),0), "
-                + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 AND is_pending=0 THEN item_price ELSE 0 END),0), 0 "
+                + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 THEN item_price ELSE 0 END),0), 0 "
                 + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? "
                 + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku", begin, end);
         // 退款量：退货报表去重数量（按退款日 return_date 归属；不按 9 类金额行 SUM）
@@ -382,9 +384,9 @@ public class ProfitFactService {
         jdbc.update("DELETE FROM fact_fee_line WHERE source_type='COST' AND stat_date BETWEEN ? AND ?", begin, end);
         String cols = "INSERT INTO fact_fee_line (source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, "
                 + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) ";
-        // 成本不计 Pending（Pending 不计金额也不应计成本），按非取消/非多渠道/非 Pending 的可售件数计
+        // 成本随有效订单件数（非取消/非多渠道，含 Pending）：Pending 已计入销售额与销量，成本必须同步配比
         String billable = "(SELECT stat_date, amazon_auth_id, marketplace_id, sku, MAX(asin) asin, SUM(quantity) qty "
-                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 AND is_pending=0 "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
                 + "AND sku IS NOT NULL AND sku <> '' AND sku NOT LIKE 'amzn.%' "
                 + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku) o ";
 
@@ -462,12 +464,12 @@ public class ProfitFactService {
                 + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) ";
         String base = " FROM fact_order_item i LEFT JOIN t_amazon_auth a ON a.id=i.amazon_auth_id "
                 + "LEFT JOIN t_fba_estimated_fees e ON e.sku=i.sku AND e.asin=i.asin AND e.amazonAuthId=i.amazon_auth_id AND e.marketplaceid=i.marketplace_id "
-                + "WHERE i.stat_date BETWEEN ? AND ? AND i.is_canceled=0 AND i.is_multichannel=0 AND i.is_pending=0 "
+                + "WHERE i.stat_date BETWEEN ? AND ? AND i.is_canceled=0 AND i.is_multichannel=0 "
                 + "AND i.sku IS NOT NULL AND i.sku<>'' AND i.sku NOT LIKE 'amzn.%' AND IFNULL(i.quantity,0) > 0 ";
         int comm = jdbc.update(cols + "SELECT 'EST', CONCAT('EST_COMM#', i.amazon_order_id, '#', i.sku), 'AMAZON_COMMISSION_EST', "
-                + " -ROUND(IFNULL(e.estimated_referral_fee_per_unit, IFNULL(i.item_price,0) * 0.15) * i.quantity, 4), "
+                + " -ROUND(COALESCE(e.estimated_referral_fee_per_unit * i.quantity, IFNULL(i.item_price,0) * 0.15), 4), "
                 + " i.stat_date, i.stat_date, NULL, i.amazon_auth_id, i.marketplace_id, a.shop_id, i.sku, i.asin, i.amazon_order_id, i.currency, "
-                + " 'G0', 'NONE', CONCAT('est_referral=', IFNULL(e.estimated_referral_fee_per_unit, IFNULL(i.item_price,0) * 0.15)), NULL, ? "
+                + " 'G0', 'NONE', CONCAT('est_referral=', COALESCE(e.estimated_referral_fee_per_unit, IFNULL(i.item_price,0)/i.quantity*0.15)), NULL, ? "
                 + base + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='SETTLEMENT' AND f.amazon_order_id=i.amazon_order_id "
                 + "   AND f.sku=i.sku AND f.amazon_auth_id=i.amazon_auth_id AND f.fee_code IN ('AMAZON_COMMISSION','AMAZON_COMMISSION_1'))",
                 CALC_VERSION, begin, end);
@@ -485,18 +487,56 @@ public class ProfitFactService {
     private int rebuildMetricDaily(LocalDate begin, LocalDate end) {
         jdbc.update("DELETE FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ?", begin, end);
         int n = 0;
-        // 1) 结算/广告/仓储/成本费用 → 指标（salePrice 取订单报表口径，故排除 SALE_PRICE 行）
+        // 1) 结算/广告/仓储/成本费用 → 指标
+        //    收入侧字段（销售额/税费/代扣税/促销/礼品包装/买家运费）统一从订单报表下单日取数（覆盖含 Pending 的全部有效订单），
+        //    因此剔除结算表中的收入侧行，避免“已结算订单重复计、未结算订单漏计”。
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
                 + "SELECT f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku, d.formula_field, SUM(f.amount), 'SETTLED', NOW() "
                 + "FROM fact_fee_line f JOIN dim_fee_code d ON d.fee_code = f.fee_code "
                 + "WHERE f.stat_date BETWEEN ? AND ? AND f.sku IS NOT NULL AND f.sku <> '' "
-                + " AND d.formula_field IS NOT NULL AND d.in_profit=1 AND d.formula_field <> 'salePrice' "
+                + " AND d.formula_field IS NOT NULL AND d.in_profit=1 "
+                + " AND f.fee_code NOT IN ('SALE_PRICE','TAX_PRICE','SHIPPING_TAX','SHIPPING_CHARGE','GIFT_WRAP','GIFT_WRAP_TAX',"
+                + "   'PROMOTION_PRICE','PROMOTION_SHIPPING','WITHHELD_TAX','RC_TAX','RC_SHIPPING_TAX','RC_WITHHELD_TAX') "
                 + " AND f.attribution_level IN ('G0','G1','G2') "
                 + "GROUP BY f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku, d.formula_field", begin, end);
-        // 2) 销售：销售额来自订单行（手册 salePrice=Σitem-price，排除取消/多渠道/Pending 不计金额）
+        // 2) 收入侧：订单报表下单日口径（非取消/非多渠道，含 Pending；Pending 为已下单待发货有效订单）
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
                 + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'salePrice', sale_amount, 'SETTLED', NOW() "
                 + "FROM fact_order_asin_day WHERE stat_date BETWEEN ? AND ?", begin, end);
+        // 2.1) 订单行税费（商品税+运费税+礼品包装税）与代扣税：同一来源同一口径，代扣税按等额负项配比，净税额为 0
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'taxPrice', "
+                + " SUM(IFNULL(item_tax,0)+IFNULL(shipping_tax,0)+IFNULL(gift_wrap_tax,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(item_tax,0)+IFNULL(shipping_tax,0)+IFNULL(gift_wrap_tax,0)) <> 0", begin, end);
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'withheldTaxAmount', "
+                + " -SUM(IFNULL(item_tax,0)+IFNULL(shipping_tax,0)+IFNULL(gift_wrap_tax,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(item_tax,0)+IFNULL(shipping_tax,0)+IFNULL(gift_wrap_tax,0)) <> 0", begin, end);
+        // 2.2) 订单行促销折扣（商品+运费，订单报表为正数折扣，入库为负项）
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'promotionPrice', "
+                + " -SUM(IFNULL(item_promotion_discount,0)+IFNULL(ship_promotion_discount,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(item_promotion_discount,0)+IFNULL(ship_promotion_discount,0)) <> 0", begin, end);
+        // 2.3) 订单行礼品包装费
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'giftWrapAmount', "
+                + " SUM(IFNULL(gift_wrap_price,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(gift_wrap_price,0)) <> 0", begin, end);
+        // 2.4) 订单行买家运费
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'shippingChargeAmount', "
+                + " SUM(IFNULL(shipping_price,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(shipping_price,0)) <> 0", begin, end);
         // 3) 销量/订单量/退款量（桥表）
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
                 + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'sale_num', sale_num, 'SETTLED', NOW() "
@@ -725,10 +765,10 @@ public class ProfitFactService {
             BigDecimal fact = jdbc.queryForObject("SELECT IFNULL(SUM(sale_amount),0) FROM fact_order_asin_day WHERE stat_date BETWEEN ? AND ?", BigDecimal.class, b, e);
             BigDecimal src = jdbc.queryForObject("SELECT IFNULL(SUM(IFNULL(r.item_price,0)),0) FROM t_orders_report r "
                     + "WHERE DATE(r.purchase_date) BETWEEN ? AND ? AND r.sku NOT LIKE 'amzn.%' "
-                    + "AND IFNULL(r.order_status,'') NOT IN ('Cancelled','Canceled','Pending','PendingAvailability') "
+                    + "AND IFNULL(r.order_status,'') NOT IN ('Cancelled','Canceled') "
                     + "AND IFNULL(r.sales_channel,'') NOT LIKE 'Non-Amazon%' AND r.sku IS NOT NULL AND r.sku<>''", BigDecimal.class, b, e);
             BigDecimal diff = fact.subtract(src).abs();
-            return chk("02", "销售额 vs 订单报表(stat_date)", diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL", fact, src, "差值=" + diff);
+            return chk("02", "销售额 vs 订单报表(stat_date，含Pending)", diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL", fact, src, "差值=" + diff);
         } catch (Exception ex) { return chk("02", "销售额 vs 订单报表(stat_date)", "SKIP", null, null, ex.getMessage()); }
     }
 
@@ -801,7 +841,7 @@ public class ProfitFactService {
     }
 
     private Map<String, Object> check08(LocalDate b, LocalDate e) {
-        return chk("08", "三层收敛(EST/ACTUAL/SETTLED)", "SKIP", null, null, "已接入 SETTLED 结算终值 + EST 预估层（未结算订单佣金/配送费按 SKU 预估费率补足）；ACTUAL(T+1 Finances) 层暂未单独落库，结算到达后自动以 SETTLED 覆盖 EST");
+        return chk("08", "三层收敛(EST/ACTUAL/SETTLED)", "SKIP", null, null, "已接入收入侧订单报表下单日（含 Pending）+ 费用侧 SETTLED 实际/EST 预估（未结算含 Pending 按 SKU 预估费率补足，结算到达自动覆盖）；ACTUAL(T+1 Finances) 层暂未单独落库");
     }
 
     private Map<String, Object> check09(LocalDate b, LocalDate e) {
