@@ -1,14 +1,20 @@
 <template>
 	<div class="main-sty">
 		<div class="stat-bar">
-			<span class="title">智能补货中心</span>
+			<span class="title">补货建议</span>
 			<span class="tip">补货总需求=自然需求+广告增量（不重复计历史广告归因）；低基数/低置信度禁止放大；在途按到货日抵扣，晚于断货日的在途不提前抵扣；只出建议草稿，不自动下采购单。</span>
 		</div>
 
 		<el-tabs v-model="activeTab" type="card" class="merge-tabs">
-			<!-- ============ Tab 1：补货建议 P3 ============ -->
+			<!-- ============ Tab 1：原补货建议主列表（P0：统计卡/筛选/补货规则/补货计划/详情/导出） ============ -->
+			<el-tab-pane name="legacy">
+				<template #label><i class="el-icon-s-order"></i> 补货建议</template>
+				<div class="legacy-wrap"><LegacyReplenish /></div>
+			</el-tab-pane>
+
+			<!-- ============ Tab 2：智能补货（三场景 P3） ============ -->
 			<el-tab-pane name="replenish">
-				<template #label><i class="el-icon-s-goods"></i> 补货建议</template>
+				<template #label><i class="el-icon-s-goods"></i> 智能补货</template>
 				<div class="stat-bar inner">
 					<el-button size="small" @click="dryRun">重算预演(不写库)</el-button>
 					<el-button size="small" type="primary" @click="writeRun">正式重算写库</el-button>
@@ -116,7 +122,7 @@
 				</el-drawer>
 			</el-tab-pane>
 
-			<!-- ============ Tab 2：需求预测 P1（原季节预测中心，整体移植） ============ -->
+			<!-- ============ Tab 3：需求预测 P1（原季节预测中心，整体移植） ============ -->
 			<el-tab-pane name="forecast">
 				<template #label><i class="el-icon-trend-charts"></i> 需求预测</template>
 				<div class="stat-bar inner">
@@ -258,6 +264,7 @@ import { h, resolveComponent } from 'vue';
 import api from '@/api/amazon/sales/replenish3Api';
 import fcApi from '@/api/amazon/profit/p1ForecastApi';
 import Market from '@/components/header/market.vue';
+import LegacyReplenish from '../replenish/index.vue';
 import * as echarts from 'echarts';
 
 // 表头字段说明组件：字段名右侧问号，悬停展示该字段的计算公式与业务含义。
@@ -286,7 +293,7 @@ const TipHead = {
 
 export default {
 	name: 'Replenish3Center',
-	components: { Market, TipHead },
+	components: { Market, TipHead, LegacyReplenish },
 	data() {
 		return {
 			// 表头问号说明：字段来源 + 计算公式 + 业务含义（与后端引擎口径一致）
@@ -305,7 +312,7 @@ export default {
 				trend: '【趋势】近7日日均销量 与 近30日日均销量比较：上升UP / 下降DOWN / 平稳FLAT。含义：反映近期需求走向，供补货决策参考。来源：需求预测引擎 v1.2.0。',
 				lowBaseRisk: '【低基数风险】触发条件：月销<30 或 新品/无历史 或 因断货导致的低基数。命中则"禁止放大"——季节系数恒为1、增长场景退化为基准，须人工确认真实需求。含义：防止 166×10=1660 式的权重误放大备货。来源：需求预测引擎 v1.2.0。'
 			},
-			activeTab: 'replenish',
+			activeTab: 'legacy',
 			loading: false,
 			// 默认按基准场景 BASE 展示：三场景结果行并存，不指定场景时 top 计数会把同 SKU 三场景重复相加
 			form: { scenario: 'BASE', alertType: '', sku: '', simulationDays: 90 },
@@ -335,7 +342,11 @@ export default {
 	mounted() {
 		// 首页问题工作台跳转直达：读取 URL query 预填 SKU/站点并自动定位
 		const q = this.$route && this.$route.query ? this.$route.query : {};
-		if (q.sku) this.form.sku = q.sku;
+		if (q.sku) {
+			this.form.sku = q.sku;
+			// 数据质量工作台按 SKU/站点直达：自动切到「智能补货」页签定位该 SKU
+			this.activeTab = 'replenish';
+		}
 		if (q.marketplaceid) this.fcForm.marketplaceid = q.marketplaceid;
 		this.loadRows();
 		this.loadCount();
@@ -563,6 +574,8 @@ export default {
 
 <style scoped>
 .main-sty { padding: 12px; }
+/* 内嵌原补货建议主列表：去掉其外层 .main-sty 二次内边距，避免双层留白 */
+.legacy-wrap :deep(.main-sty) { padding: 0; }
 .stat-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .stat-bar .title { font-size: 16px; font-weight: bold; }
 .stat-bar.inner { margin: 8px 0; }

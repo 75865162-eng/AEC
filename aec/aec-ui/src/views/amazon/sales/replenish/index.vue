@@ -64,7 +64,7 @@
 		</div>
 
 		<!-- 补货建议表格：前几列复用产品分析框架 -->
-		<el-table :data="tableData" v-loading="loading" border stripe height="calc(100vh - 320px)"
+		<el-table :data="tableData" v-loading="loading" border stripe height="calc(100vh - 400px)"
 			:default-sort="{ prop: 'finalQty', order: 'descending' }"
 			style="width: 100%" @selection-change="onSelectionChange" @sort-change="handleSortChange" ref="tableRef">
 			<el-table-column type="selection" width="45" fixed />
