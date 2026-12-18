@@ -103,12 +103,9 @@
             <artifactId>swagger-annotations</artifactId>
             <version>1.6.16</version>
         </dependency>
-        <!-- Swagger 核心库 -->
-        <dependency>
-            <groupId>org.springdoc</groupId>
-            <artifactId>springdoc-openapi-ui</artifactId>
-            <version>1.6.4</version> <!-- 请使用最新版本 -->
-        </dependency>
+        <!-- 【2026-12-18 移除】springdoc-openapi-ui:1.6.4 与 common-swagger 的 springdoc 2.6.0 冲突
+             （旧版 AbstractOpenApiResource 缺少 setModelAndViewClass，开启文档API时 Amazon 启动即失败）。
+             amazon 模块源码未使用 org.springdoc 任何类；文档能力统一由 common-swagger 提供。 -->
         <dependency>
             <groupId>jakarta.annotation</groupId>
             <artifactId>jakarta.annotation-api</artifactId>
