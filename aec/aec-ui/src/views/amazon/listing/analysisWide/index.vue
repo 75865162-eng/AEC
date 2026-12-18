@@ -82,17 +82,12 @@
 				<setting-two theme="outline" size="16" :strokeWidth="3" />
 				<span>自定义列</span>
 			</el-button>
-		</div>
-
-		<div class="caliber-bar el-white-bg">
-			<el-tag type="success" size="small" effect="plain">口径：下单日 stat_date</el-tag>
-			<span class="caliber-text">口径：赛狐销售利润（订单下单日 stat_date 区间聚合）——销售额排除取消/多渠道/Pending 金额（Pending 计数量不计金额）；毛利润 = 手册 28 项加项之和（费用为负，ASIN 行不含 G3 店铺级费用）；采购/头程按本地产品 SKU 单位成本 × 可售件数（不含 Pending）并按站点币种折算；未结算订单的销售佣金/FBA 配送费按 SKU 预估费率补足（EST），结算到达后自动以 SETTLED 覆盖。公式版本 <b>{{ profitFormulaVer || 'formula-v1.0-handbook-28' }}</b>；无销售额不计算利润，显示 “-”。</span>
 			<el-button class="ic-btn" size="small" @click="openRecon">口径与对账 12 条</el-button>
 		</div>
 
 		<div class="table-wrap el-white-bg">
 			<el-table ref="tableRef" :data="tableData.records" border stripe v-loading="loading"
-				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
+				:summary-method="getSummaries" show-summary height="calc(100vh - 215px)"
 				:default-sort="{ prop: 'sales7', order: 'descending' }"
 				@sort-change="handleSortChange">
 				<!-- 动态列：由后端字段配置(显隐/顺序) + 列组快捷筛选 共同驱动 -->
@@ -112,7 +107,7 @@
 							<span class="col-header">
 								<span>{{ dynamicLabel(col) }}</span>
 								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top">
-									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
+									<template #content><div class="formula-tip">{{ formulaTip(col.prop) }}</div></template>
 									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
 								</el-tooltip>
 							</span>
@@ -134,7 +129,7 @@
 							<span class="col-header">
 								<span>{{ col.title }}</span>
 								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top">
-									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
+									<template #content><div class="formula-tip">{{ formulaTip(col.prop) }}</div></template>
 									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
 								</el-tooltip>
 							</span>
@@ -165,7 +160,7 @@
 							<span class="col-header">
 								<span>{{ col.title }}</span>
 								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top">
-									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
+									<template #content><div class="formula-tip">{{ formulaTip(col.prop) }}</div></template>
 									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
 								</el-tooltip>
 							</span>
@@ -455,7 +450,7 @@ const FORMULA = {
 	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
 	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
 	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	profit:'毛利润（赛狐口径 · 手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 归集，G3 店铺级费用不摊入 ASIN 行；采购/头程按本地产品 SKU 单位成本 × 可售件数（不含 Pending）并按站点币种折算；未结算订单佣金/配送费按 SKU 预估费率补足（EST），结算到达后以 SETTLED 覆盖；无销售额不计算。',
+	profit:'毛利润（赛狐口径 · 手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 归集，G3 店铺级费用不摊入 ASIN 行；采购/头程按本地产品 SKU 单位成本 × 可售件数（不含 Pending）并按站点币种折算；未结算订单佣金/配送费按 SKU 预估费率补足（EST），结算到达后以 SETTLED 覆盖；无销售额不计算利润、显示 “-”。',
 	profitRate:'毛利率 = 毛利润 profit ÷ 销售额 salePrice × 100%（同区间同口径）；销售额≤0 或无利润数据显示 --',
 	salePrice:'销售额 salePrice = Σ 订单行 item_price（订单报表），排除取消/多渠道/Pending 金额（Pending 计数量、不计金额，手册 §1.4）；按所选区间（下单日 stat_date）聚合',
 	refundPrice:'退款 refundPrice = 结算 Refund 交易 9 类金额行之和（Principal/Tax/Shipping/Promotion/Commission/RefundCommission/ShippingChargeback/Other 等），按退款日 posted_date 归集，费用为负',
@@ -492,6 +487,15 @@ const FORMULA = {
 	negativeStarImpact:'负面星级影响：亚马逊官方 Customer Feedback 话题级数据（仅7站点，非商品星级）',
 	returnCount:'30日退货数：近30天退货数量，取自销售汇总快照 t_product_in_order',
 };
+
+// 表头问号提示：利润列动态追加当前公式版本（原顶部口径栏已精简，信息并入字段问号）
+function formulaTip(prop) {
+	const base = FORMULA[prop] || '';
+	if (prop === 'profit') {
+		return base + ' 当前公式版本：' + (state.profitFormulaVer || 'formula-v1.0-handbook-28') + '。';
+	}
+	return base;
+}
 
 const state = reactive({
 	queryParams: {
