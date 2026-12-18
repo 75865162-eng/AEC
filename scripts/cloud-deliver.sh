@@ -254,6 +254,7 @@ stage_config_backup() {
     remote_script="$INCOMING/config-snapshot.sh"
   fi
   local out; out="$(ssh_exec "sudo -n bash $remote_script ${CONFIG_SNAPSHOT_KEEP:-10}" 2>&1)"
+  [ "$remote_script" = "$INCOMING/config-snapshot.sh" ] && ssh_exec "rm -f $INCOMING/config-snapshot.sh" >/dev/null 2>&1 || true
   local dir; dir="$(echo "$out" | sed -n 's/^SNAPSHOT_DIR=//p' | tail -1)"
   [ -n "$dir" ] || { echo "$out" | tail -20; fail "配置快照失败"; }
   log "  [OK] 快照目录: $dir"
