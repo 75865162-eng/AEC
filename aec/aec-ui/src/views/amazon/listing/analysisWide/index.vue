@@ -651,7 +651,7 @@ function handleQuery() {
 	}
 	const doWide = (p, retries) => productAnalysisWideApi.wideListByPeriod(p).catch(err => {
 		// 仅网络层失败（无响应，如服务滚动重启瞬间）重试 2 次；业务/HTTP 错误直接抛出
-		if (retries > 0 && (!err || !err.response)) {
+		if (retries > 0 && (!err || !err.response || err.response.status >= 500)) {
 			return new Promise(r => setTimeout(r, 2000)).then(() => doWide(p, retries - 1));
 		}
 		throw err;
@@ -779,7 +779,7 @@ function getSummaries({ columns, data }) {
 	});
 	columns.forEach((col, idx) => {
 		const p = col.property;
-		if (idx === 0) { sums[idx] = '合计'; return; }
+		if (idx === 0) { sums[idx] = '本页合计'; return; }
 		if (SUM_COLS.includes(p)) {
 			const isMoney = COL_DEF[p] && COL_DEF[p].fmt === 'money';
 			sums[idx] = isMoney ? fmtMoneyRaw(sum[p]) : fmtNumRaw(sum[p]);
