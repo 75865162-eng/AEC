@@ -1555,8 +1555,7 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			Page<?> queryPage = parentSku ? new Page<>(1, 50000) : page;
 			IPage<ProductAnalysisWideVo> result = this.baseMapper.selectAnalysisWideList(queryPage, parameter);
 			List<ProductAnalysisWideVo> records = result.getRecords();
-			// 统一引擎重算"最终利润"（运营贡献利润口径），与 wideList 同口径
-			enrichFinalProfit(records);
+			// 2026-12-18：旧口径（最近结算月快照）不保留，本页只输出赛狐口径当前区间毛利润/毛利率（手册 28 项）
 			attachProfit(records, parameter);
 			String mode = (String) parameter.get("compareMode");
 			for (ProductAnalysisWideVo vo : records) {

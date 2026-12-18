@@ -50,6 +50,27 @@ public class AutoKeywordRule {
     @Column(name = "default_bid")
     private BigDecimal defaultBid;
 
+    /** 竞价方式：FIXED=页面固定竞价 / ADGROUP_DEFAULT=用各广告组默认竞价 */
+    @Column(name = "bid_mode")
+    private String bidMode;
+
+    /** 大白话定时：DAYS_TIMES=每隔 N 天执行 M 次 / INTERVAL_HOURS=每隔 N 小时执行一次 */
+    @Column(name = "schedule_type")
+    private String scheduleType;
+
+    @Column(name = "interval_hours")
+    private Integer intervalHours;
+
+    @Column(name = "every_days")
+    private Integer everyDays;
+
+    @Column(name = "times_per_day")
+    private Integer timesPerDay;
+
+    /** 每天执行时间点 HH:mm（配合 times_per_day 推算当天各时刻） */
+    @Column(name = "start_time")
+    private String startTime;
+
     @Column(name = "max_add_per_run")
     private Integer maxAddPerRun;
 

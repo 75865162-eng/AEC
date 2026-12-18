@@ -35,7 +35,7 @@
 					<el-descriptions-item label="到货月预估月销量"><b class="hl">{{ data.forecastMonthSales == null ? '-' : data.forecastMonthSales }}</b></el-descriptions-item>
 				</el-descriptions>
 				<el-alert :closable="false" type="info" style="margin-top:8px"
-					title="档位比 = 到货月档位 ÷ 当前月档位；预估月销量 = 基准月销量 × 档位比；影响因子 = 1 + (档位比 − 1) × 强度；建议补货量按「加权日均 × 影响因子」计算。" />
+					title="档位比 R = 到货月档位 ÷ 当前月档位；到货月预估月销量 = 近30天销量 × R；影响因子 F = 1 + (R − 1) × 强度（补货规则→影响因子页，0~1）；生效日均 = 加权日均 × F，建议补货量 = ⌈生效日均 × (总补货周期+目标覆盖天数)⌉ − 库存位置；开关关闭/强度0/档位缺失或≤0 时 R=1、F=1。" />
 			</template>
 
 			<!-- P2 历史同期叠加层：乘在已算结果上的额外一层，捕捉促销等非季节波动 -->

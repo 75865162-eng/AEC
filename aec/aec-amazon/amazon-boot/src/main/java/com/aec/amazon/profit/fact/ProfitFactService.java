@@ -119,6 +119,9 @@ public class ProfitFactService {
             "AD_TOTAL|广告花费(SKU级,Ads API日表)|ADS|ADS|ADS|支出-广告|adTotalCost|1|G0",
             "PURCHASE_COST|采购成本(单位成本x销量)|COST|COST|COST|商品成本|purchaseCost|1|G1",
             "HEAD_TRIP_COST|头程费用(单位头程x销量)|COST|COST|COST|商品成本|headTripPrice|1|G1",
+            // 预估层 EST（手册 §2.4 字段级选数 COALESCE(settled, actual, est)）：未结算订单的佣金/配送费按 SKU 预估费用率补足
+            "AMAZON_COMMISSION_EST|销售佣金(预估)|EST|ItemFees|Commission|支出-订单|amazonCommissionPrice|1|G0",
+            "FBA_FULFILLMENT_EST|物流配送费(预估)|EST|ItemFees|FBAPerUnitFulfillmentFee|支出-订单|shippingPrice|1|G0",
             "UNMAPPED|未映射(告警)|*|*|*|未映射||0|G3",
             // 站点时区（订单报表 purchase_date 已为站点本地时间；表用于手册口径留档与后续升级）
             "IGNORE|IGNORE|*|*|*|||0|G3"
@@ -161,6 +164,7 @@ public class ProfitFactService {
         int settlement = rebuildSettlementFees(begin, end);
         int storage = rebuildStorageAlloc(begin, end);
         int ads = rebuildAds(begin, end);
+        int estFees = rebuildEstimatedFees(begin, end);
         int costs = rebuildCosts(begin, end);
         int metrics = rebuildMetricDaily(begin, end);
         int inv = rebuildInventory();
@@ -173,6 +177,7 @@ public class ProfitFactService {
         r.put("settlementFees", settlement);
         r.put("storageAlloc", storage);
         r.put("adFees", ads);
+        r.put("estFees", estFees);
         r.put("costRows", costs);
         r.put("metrics", metrics);
         r.put("inventoryRows", inv);
@@ -375,66 +380,106 @@ public class ProfitFactService {
      */
     private int rebuildCosts(LocalDate begin, LocalDate end) {
         jdbc.update("DELETE FROM fact_fee_line WHERE source_type='COST' AND stat_date BETWEEN ? AND ?", begin, end);
-        String monthCond = "o.stat_date >= DATE_FORMAT(m.posted_date,'%Y-%m-01') AND o.stat_date < DATE_FORMAT(DATE_ADD(m.posted_date, INTERVAL 1 MONTH),'%Y-%m-01')";
-        String baseFrom = " FROM t_amz_settlement_summary_sku_month m "
-                + "JOIN t_marketplace mp ON mp.point_name = m.marketplace_name "
-                + "LEFT JOIN t_amazon_auth a ON a.id = m.amazonAuthId "
-                + "JOIN fact_order_asin_day o ON o.sku=m.sku AND o.amazon_auth_id=m.amazonAuthId AND o.marketplace_id=mp.marketplaceId AND " + monthCond
-                + " WHERE o.stat_date BETWEEN ? AND ? AND m.sku NOT LIKE 'amzn.%' AND o.sale_num > 0 ";
         String cols = "INSERT INTO fact_fee_line (source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, "
                 + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) ";
+        // 成本不计 Pending（Pending 不计金额也不应计成本），按非取消/非多渠道/非 Pending 的可售件数计
+        String billable = "(SELECT stat_date, amazon_auth_id, marketplace_id, sku, MAX(asin) asin, SUM(quantity) qty "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 AND is_pending=0 "
+                + "AND sku IS NOT NULL AND sku <> '' AND sku NOT LIKE 'amzn.%' "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku) o ";
+
+        // 1) 采购成本：本地物料主档（msku 优先，回退 asin）× 可售件数；CNY 单价按站点币种汇率折算（t_exchangerate: CNY/100 外币）
+        String matFrom = " FROM " + billable
+                + "JOIN (SELECT p.sku sku, p.marketplaceid mid, MIN(COALESCE(m1.price,m2.price)/(x.price/100)) unit_cost "
+                + "      FROM t_product_info p LEFT JOIN t_product_in_opt op ON op.pid=p.id "
+                + "      LEFT JOIN db_erp.t_erp_material m1 ON m1.sku=op.msku AND m1.isDelete=0 "
+                + "      LEFT JOIN db_erp.t_erp_material m2 ON m2.sku=p.asin AND m2.isDelete=0 AND m1.price IS NULL "
+                + "      JOIN t_marketplace mt ON mt.marketplaceId=p.marketplaceid "
+                + "      JOIN t_exchangerate x ON x.name=mt.currency "
+                + "      WHERE p.sku IS NOT NULL AND p.sku<>'' AND COALESCE(m1.price,m2.price) > 0 AND x.price > 0 "
+                + "      GROUP BY p.sku,p.marketplaceid) pc ON pc.sku=o.sku AND pc.mid=o.marketplace_id "
+                + "LEFT JOIN t_marketplace mp ON mp.marketplaceId=o.marketplace_id "
+                + "LEFT JOIN t_amazon_auth a ON a.id=o.amazon_auth_id ";
+        int c = jdbc.update(cols + "SELECT 'COST', CONCAT('PURCHASE_MAT#', o.stat_date, '#', o.marketplace_id, '#', o.sku), 'PURCHASE_COST', "
+                + " -ROUND(pc.unit_cost * o.qty, 4), o.stat_date, o.stat_date, NULL, o.amazon_auth_id, o.marketplace_id, a.shop_id, "
+                + " o.sku, o.asin, NULL, mp.currency, 'G1', 'M2', CONCAT('unit_price=', pc.unit_cost, ';src=material_price;fx=', mp.currency), CONCAT('PURCHASE_MAT#', o.sku), ? "
+                + matFrom, CALC_VERSION, begin, end);
+
+        // 2) 头程费用：本地主档尺寸计费重 × 海运单价（CNY）按站点币种折算 × 可售件数
+        String inboundFrom = " FROM " + billable
+                + "JOIN (SELECT p.sku sku, p.marketplaceid mid, "
+                + "        MIN(GREATEST(d.weight, ROUND(d.length * d.width * d.height / 5000, 4)) * COALESCE(m1.sea_freight,m2.sea_freight) / (x.price/100)) unit_cost "
+                + "      FROM t_product_info p LEFT JOIN t_product_in_opt op ON op.pid=p.id "
+                + "      LEFT JOIN db_erp.t_erp_material m1 ON m1.sku=op.msku AND m1.isDelete=0 "
+                + "      LEFT JOIN db_erp.t_erp_material m2 ON m2.sku=p.asin AND m2.isDelete=0 AND m1.price IS NULL "
+                + "      JOIN db_erp.t_dimensions d ON d.id=COALESCE(m1.pkgdimensions,m2.pkgdimensions) "
+                + "      JOIN t_marketplace mt ON mt.marketplaceId=p.marketplaceid "
+                + "      JOIN t_exchangerate x ON x.name=mt.currency "
+                + "      WHERE p.sku IS NOT NULL AND p.sku<>'' AND d.weight > 0 AND d.length > 0 AND d.width > 0 AND d.height > 0 "
+                + "        AND COALESCE(m1.sea_freight,m2.sea_freight) > 0 AND x.price > 0 "
+                + "      GROUP BY p.sku,p.marketplaceid) ic ON ic.sku=o.sku AND ic.mid=o.marketplace_id "
+                + "LEFT JOIN t_marketplace mp ON mp.marketplaceId=o.marketplace_id "
+                + "LEFT JOIN t_amazon_auth a ON a.id=o.amazon_auth_id ";
+        int d = jdbc.update(cols + "SELECT 'COST', CONCAT('HEADTRIP_MAT#', o.stat_date, '#', o.marketplace_id, '#', o.sku), 'HEAD_TRIP_COST', "
+                + " -ROUND(ic.unit_cost * o.qty, 4), o.stat_date, o.stat_date, NULL, o.amazon_auth_id, o.marketplace_id, a.shop_id, "
+                + " o.sku, o.asin, NULL, mp.currency, 'G1', 'M2', CONCAT('unit_inbound=', ic.unit_cost, ';src=material_dims;fx=', mp.currency), CONCAT('HEADTRIP_MAT#', o.sku), ? "
+                + inboundFrom, CALC_VERSION, begin, end);
+
+        // 3) 兜底：本地物料缺失时回退结算月表（金额÷销量得单价），仅补当日尚无成本行的 SKU-日
+        String monthCond = "o.stat_date >= DATE_FORMAT(m.posted_date,'%Y-%m-01') AND o.stat_date < DATE_FORMAT(DATE_ADD(m.posted_date, INTERVAL 1 MONTH),'%Y-%m-01')";
+        String settleFrom = " FROM " + billable
+                + "JOIN t_amz_settlement_summary_sku_month m ON m.sku=o.sku AND m.amazonAuthId=o.amazon_auth_id "
+                + "JOIN t_marketplace mp ON mp.point_name=m.marketplace_name AND mp.marketplaceId=o.marketplace_id AND " + monthCond
+                + "LEFT JOIN t_amazon_auth a ON a.id=m.amazonAuthId "
+                + "WHERE 1=1 ";
         int a = jdbc.update(cols + "SELECT 'COST', CONCAT('PURCHASE#', o.stat_date, '#', m.posted_date, '#', m.sku), 'PURCHASE_COST', "
-                + " -ROUND(COALESCE(NULLIF(m.local_price,0), m.local_fifo_cost/NULLIF(m.sales,0)) * o.sale_num, 4), "
+                + " -ROUND(COALESCE(NULLIF(m.local_price,0)/NULLIF(m.sales,0), m.local_fifo_cost/NULLIF(m.sales,0)) * o.qty, 4), "
                 + " o.stat_date, m.posted_date, NULL, m.amazonAuthId, mp.marketplaceId, a.shop_id, o.sku, o.asin, NULL, m.currency, "
-                + " 'G1', 'M2', CONCAT('unit_price=', COALESCE(NULLIF(m.local_price,0), m.local_fifo_cost/NULLIF(m.sales,0))), CONCAT('PURCHASE#', m.posted_date), ? "
-                + baseFrom + " AND COALESCE(NULLIF(m.local_price,0), m.local_fifo_cost/NULLIF(m.sales,0)) IS NOT NULL",
+                + " 'G1', 'M2', CONCAT('unit_price=', COALESCE(NULLIF(m.local_price,0)/NULLIF(m.sales,0), m.local_fifo_cost/NULLIF(m.sales,0)), ';src=settle'), CONCAT('PURCHASE#', m.posted_date), ? "
+                + settleFrom + " AND COALESCE(NULLIF(m.local_price,0)/NULLIF(m.sales,0), m.local_fifo_cost/NULLIF(m.sales,0)) IS NOT NULL "
+                + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='COST' AND f.fee_code='PURCHASE_COST' "
+                + "   AND f.stat_date=o.stat_date AND f.amazon_auth_id=o.amazon_auth_id AND f.marketplace_id=o.marketplace_id AND f.sku=o.sku) ",
                 CALC_VERSION, begin, end);
         int b = jdbc.update(cols + "SELECT 'COST', CONCAT('HEADTRIP#', o.stat_date, '#', m.posted_date, '#', m.sku), 'HEAD_TRIP_COST', "
-                + " -ROUND(COALESCE(NULLIF(m.local_shipment_item_fee,0), m.profit_local_shipmentfee/NULLIF(m.sales,0), m.local_fifo_shipment_fee/NULLIF(m.sales,0)) * o.sale_num, 4), "
+                + " -ROUND(COALESCE(NULLIF(m.local_shipment_item_fee,0), m.profit_local_shipmentfee/NULLIF(m.sales,0), m.local_fifo_shipment_fee/NULLIF(m.sales,0)) * o.qty, 4), "
                 + " o.stat_date, m.posted_date, NULL, m.amazonAuthId, mp.marketplaceId, a.shop_id, o.sku, o.asin, NULL, m.currency, "
-                + " 'G1', 'M2', CONCAT('unit_inbound=', COALESCE(NULLIF(m.local_shipment_item_fee,0), m.profit_local_shipmentfee/NULLIF(m.sales,0), m.local_fifo_shipment_fee/NULLIF(m.sales,0))), CONCAT('HEADTRIP#', m.posted_date), ? "
-                + baseFrom + " AND COALESCE(NULLIF(m.local_shipment_item_fee,0), m.profit_local_shipmentfee/NULLIF(m.sales,0), m.local_fifo_shipment_fee/NULLIF(m.sales,0)) IS NOT NULL",
+                + " 'G1', 'M2', CONCAT('unit_inbound=', COALESCE(NULLIF(m.local_shipment_item_fee,0), m.profit_local_shipmentfee/NULLIF(m.sales,0), m.local_fifo_shipment_fee/NULLIF(m.sales,0)), ';src=settle'), CONCAT('HEADTRIP#', m.posted_date), ? "
+                + settleFrom + " AND COALESCE(NULLIF(m.local_shipment_item_fee,0), m.profit_local_shipmentfee/NULLIF(m.sales,0), m.local_fifo_shipment_fee/NULLIF(m.sales,0)) IS NOT NULL "
+                + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='COST' AND f.fee_code='HEAD_TRIP_COST' "
+                + "   AND f.stat_date=o.stat_date AND f.amazon_auth_id=o.amazon_auth_id AND f.marketplace_id=o.marketplace_id AND f.sku=o.sku) ",
                 CALC_VERSION, begin, end);
-
-        // 兜底 1：采购成本从本地物料主档价格（ASIN → t_erp_material.price），仅补结算月表没覆盖到的销售日
-        String matPriceFrom = " FROM fact_order_asin_day o "
-                + "JOIN (SELECT p.sku AS sku, p.marketplaceid AS mid, MIN(m.price) AS unit_cost "
-                + "      FROM t_product_info p JOIN db_erp.t_erp_material m ON m.sku = p.asin AND m.isDelete = 0 "
-                + "      WHERE p.sku IS NOT NULL AND p.sku <> '' AND p.asin IS NOT NULL AND p.asin <> '' AND p.asin <> 'Non-ASIN' "
-                + "        AND m.price IS NOT NULL AND m.price > 0 GROUP BY p.sku, p.marketplaceid) pc "
-                + " ON pc.sku = o.sku AND pc.mid = o.marketplace_id "
-                + "LEFT JOIN t_marketplace mp ON mp.marketplaceId = o.marketplace_id "
-                + "LEFT JOIN t_amazon_auth a ON a.id = o.amazon_auth_id "
-                + "WHERE o.stat_date BETWEEN ? AND ? AND o.sale_num > 0 AND o.sku NOT LIKE 'amzn.%' "
-                + "  AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='COST' AND f.fee_code='PURCHASE_COST' "
-                + "      AND f.stat_date=o.stat_date AND f.amazon_auth_id=o.amazon_auth_id AND f.marketplace_id=o.marketplace_id AND f.sku=o.sku) ";
-        int c = jdbc.update(cols + "SELECT 'COST', CONCAT('PURCHASE_MAT#', o.stat_date, '#', o.marketplace_id, '#', o.sku), 'PURCHASE_COST', "
-                + " -ROUND(pc.unit_cost * o.sale_num, 4), o.stat_date, o.stat_date, NULL, o.amazon_auth_id, o.marketplace_id, a.shop_id, "
-                + " o.sku, o.asin, NULL, mp.currency, 'G1', 'M2', CONCAT('unit_price=', pc.unit_cost, ';src=material_price'), CONCAT('PURCHASE_MAT#', o.sku), ? "
-                + matPriceFrom, CALC_VERSION, begin, end);
-
-        // 兜底 2：头程费用从本地主档尺寸计费重 × 海运单价（与 ProfitV2 loadLocalInboundCost 同口径）
-        String inboundFrom = " FROM fact_order_asin_day o "
-                + "JOIN (SELECT p.sku AS sku, p.marketplaceid AS mid, "
-                + "        MIN(GREATEST(d.weight, ROUND(d.length * d.width * d.height / 5000, 4)) * m.sea_freight) AS unit_cost "
-                + "      FROM t_product_info p JOIN db_erp.t_erp_material m ON m.sku = p.asin AND m.isDelete = 0 "
-                + "      JOIN db_erp.t_dimensions d ON d.id = m.pkgdimensions "
-                + "      WHERE p.sku IS NOT NULL AND p.sku <> '' AND p.asin IS NOT NULL AND p.asin <> '' AND p.asin <> 'Non-ASIN' "
-                + "        AND d.weight IS NOT NULL AND d.weight > 0 AND d.length IS NOT NULL AND d.length > 0 "
-                + "        AND d.width IS NOT NULL AND d.width > 0 AND d.height IS NOT NULL AND d.height > 0 "
-                + "        AND m.sea_freight IS NOT NULL AND m.sea_freight > 0 "
-                + "      GROUP BY p.sku, p.marketplaceid) ic "
-                + " ON ic.sku = o.sku AND ic.mid = o.marketplace_id "
-                + "LEFT JOIN t_marketplace mp ON mp.marketplaceId = o.marketplace_id "
-                + "LEFT JOIN t_amazon_auth a ON a.id = o.amazon_auth_id "
-                + "WHERE o.stat_date BETWEEN ? AND ? AND o.sale_num > 0 AND o.sku NOT LIKE 'amzn.%' "
-                + "  AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='COST' AND f.fee_code='HEAD_TRIP_COST' "
-                + "      AND f.stat_date=o.stat_date AND f.amazon_auth_id=o.amazon_auth_id AND f.marketplace_id=o.marketplace_id AND f.sku=o.sku) ";
-        int d = jdbc.update(cols + "SELECT 'COST', CONCAT('HEADTRIP_MAT#', o.stat_date, '#', o.marketplace_id, '#', o.sku), 'HEAD_TRIP_COST', "
-                + " -ROUND(ic.unit_cost * o.sale_num, 4), o.stat_date, o.stat_date, NULL, o.amazon_auth_id, o.marketplace_id, a.shop_id, "
-                + " o.sku, o.asin, NULL, mp.currency, 'G1', 'M2', CONCAT('unit_inbound=', ic.unit_cost, ';src=material_dims'), CONCAT('HEADTRIP_MAT#', o.sku), ? "
-                + inboundFrom, CALC_VERSION, begin, end);
         return a + b + c + d;
+    }
+
+    /**
+     * 预估层 EST（手册 §2.4 字段级选数）：未结算订单的销售佣金 / FBA 配送费按 SKU 预估费用率
+     * （t_fba_estimated_fees.estimated_referral_fee_per_unit / expected_fulfillment_fee_per_unit）补足，
+     * 与已结算订单的 SETTLED 实际值并存；结算到达后 NOT EXISTS 自动不再生成，实现字段级 COALESCE(settled, est)。
+     */
+    private int rebuildEstimatedFees(LocalDate begin, LocalDate end) {
+        jdbc.update("DELETE FROM fact_fee_line WHERE source_type='EST' AND stat_date BETWEEN ? AND ?", begin, end);
+        String cols = "INSERT INTO fact_fee_line (source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, "
+                + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) ";
+        String base = " FROM fact_order_item i LEFT JOIN t_amazon_auth a ON a.id=i.amazon_auth_id "
+                + "LEFT JOIN t_fba_estimated_fees e ON e.sku=i.sku AND e.asin=i.asin AND e.amazonAuthId=i.amazon_auth_id AND e.marketplaceid=i.marketplace_id "
+                + "WHERE i.stat_date BETWEEN ? AND ? AND i.is_canceled=0 AND i.is_multichannel=0 AND i.is_pending=0 "
+                + "AND i.sku IS NOT NULL AND i.sku<>'' AND i.sku NOT LIKE 'amzn.%' AND IFNULL(i.quantity,0) > 0 ";
+        int comm = jdbc.update(cols + "SELECT 'EST', CONCAT('EST_COMM#', i.amazon_order_id, '#', i.sku), 'AMAZON_COMMISSION_EST', "
+                + " -ROUND(IFNULL(e.estimated_referral_fee_per_unit, IFNULL(i.item_price,0) * 0.15) * i.quantity, 4), "
+                + " i.stat_date, i.stat_date, NULL, i.amazon_auth_id, i.marketplace_id, a.shop_id, i.sku, i.asin, i.amazon_order_id, i.currency, "
+                + " 'G0', 'NONE', CONCAT('est_referral=', IFNULL(e.estimated_referral_fee_per_unit, IFNULL(i.item_price,0) * 0.15)), NULL, ? "
+                + base + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='SETTLEMENT' AND f.amazon_order_id=i.amazon_order_id "
+                + "   AND f.sku=i.sku AND f.amazon_auth_id=i.amazon_auth_id AND f.fee_code IN ('AMAZON_COMMISSION','AMAZON_COMMISSION_1'))",
+                CALC_VERSION, begin, end);
+        int ful = jdbc.update(cols + "SELECT 'EST', CONCAT('EST_FUL#', i.amazon_order_id, '#', i.sku), 'FBA_FULFILLMENT_EST', "
+                + " -ROUND(e.expected_fulfillment_fee_per_unit * i.quantity, 4), "
+                + " i.stat_date, i.stat_date, NULL, i.amazon_auth_id, i.marketplace_id, a.shop_id, i.sku, i.asin, i.amazon_order_id, i.currency, "
+                + " 'G0', 'NONE', CONCAT('est_fulfillment=', e.expected_fulfillment_fee_per_unit), NULL, ? "
+                + base + " AND e.expected_fulfillment_fee_per_unit IS NOT NULL "
+                + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='SETTLEMENT' AND f.amazon_order_id=i.amazon_order_id "
+                + "   AND f.sku=i.sku AND f.amazon_auth_id=i.amazon_auth_id AND f.fee_code IN ('FBA_FULFILLMENT_FEE','FBA_FULFILLMENT_FEE_1'))",
+                CALC_VERSION, begin, end);
+        return comm + ful;
     }
 
     private int rebuildMetricDaily(LocalDate begin, LocalDate end) {
@@ -745,7 +790,7 @@ public class ProfitFactService {
     }
 
     private Map<String, Object> check08(LocalDate b, LocalDate e) {
-        return chk("08", "三层收敛(EST/ACTUAL/SETTLED)", "SKIP", null, null, "当前接入 SETTLED 一层（结算终值）；EST/ACTUAL 预估层未接入，待订单预估/佣金率模型接入后启用");
+        return chk("08", "三层收敛(EST/ACTUAL/SETTLED)", "SKIP", null, null, "已接入 SETTLED 结算终值 + EST 预估层（未结算订单佣金/配送费按 SKU 预估费率补足）；ACTUAL(T+1 Finances) 层暂未单独落库，结算到达后自动以 SETTLED 覆盖 EST");
     }
 
     private Map<String, Object> check09(LocalDate b, LocalDate e) {

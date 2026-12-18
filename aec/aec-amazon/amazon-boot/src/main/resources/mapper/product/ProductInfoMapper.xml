@@ -1157,7 +1157,7 @@
 			neg.topic majorNegativeTopic,
 			neg.number_of_mentions negativeMentions,
 			neg.star_rating_impact negativeStarImpact,
-			sy.sales_return_month returnCount
+			ifnull(ret.qty,0) returnCount
 		from t_product_info t
 		left join t_amazon_auth a on a.id=t.amazonAuthId
 		left join t_amazon_group gro on a.groupid=gro.id
@@ -1238,7 +1238,16 @@
 		left join t_fba_estimated_fees ffe on ffe.sku=t.sku and ffe.asin=t.asin and ffe.amazonauthid=t.amazonAuthId and ffe.marketplaceid=t.marketplaceid
 		left join t_inventory_report ir on ir.marketplaceid = case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=ir.sku and ir.amazonAuthId=t.amazonAuthId
 		left join t_inventory_reserved_report irr on irr.marketplaceid=case when m.region='EU' then 'EU' else t.marketplaceid end and t.sku=irr.sku and irr.amazonAuthId=t.amazonAuthId
-		left join t_amz_inventory_planning plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market and plan.condition='New'
+		left join (
+			select p.amazonauthid, p.sku, p.countrycode, p.inv_age_0_to_90_days, p.inv_age_91_to_180_days,
+			       p.inv_age_181_to_270_days, p.inv_age_271_to_365_days, p.inv_age_365_plus_days
+			from t_amz_inventory_planning p
+			join (select amazonauthid, sku, countrycode, max(snapshot_date) sd
+			      from t_amz_inventory_planning where `condition`='New'
+			      group by amazonauthid, sku, countrycode) mx
+			  on mx.amazonauthid=p.amazonauthid and mx.sku=p.sku and mx.countrycode=p.countrycode and mx.sd=p.snapshot_date
+			where p.`condition`='New'
+		) plan on plan.amazonauthid=t.amazonAuthId and plan.sku=t.sku and plan.countrycode=m.market
 		/* 建议补货量：补货结果表历史迭代后同一(sku,marketplaceid,shopid)可能残留多条(老记录msku=sku、新记录msku=asin)，
 		   直接按 sku 关联会一对多放大行(同一ASIN显示两次)。这里按 sku+站点+店铺 取最新一条(calc_time/id 降序)，
 		   与补货页"建议补货量"口径一致，且保证每个SKU只出一行。 */
@@ -1257,11 +1266,24 @@
 			from (
 				select asin, marketplaceid, topic, number_of_mentions, star_rating_impact,
 				       row_number() over (partition by asin, marketplaceid
-				                          order by star_rating_impact desc, number_of_mentions desc) rn
-				from t_product_in_review_topic
-				where sentiment = 1
+				                          order by star_rating_impact asc, number_of_mentions desc) rn
+				from (
+					select asin, marketplaceid, topic, number_of_mentions, star_rating_impact,
+					       row_number() over (partition by asin, marketplaceid, topic
+					                          order by refreshtime desc, id desc) trn
+					from t_product_in_review_topic
+					where sentiment = 1
+				) latest where trn = 1
 			) ranked where rn = 1
 		) neg on neg.asin = t.asin and neg.marketplaceid = t.marketplaceid
+		/* 30日退货：近30天退货报表真实件数（按 SKU+站点+店铺授权汇总，取代销售快照 t_product_in_order 的陈旧值） */
+		left join (
+			select rr.sku, aa.id auth, rr.marketplaceid mid, sum(ifnull(rr.quantity,0)) qty
+			from t_amz_returns_report rr
+			join t_amazon_auth aa on aa.sellerid = rr.sellerid
+			where date(rr.return_date) between date_sub(curdate(), interval 29 day) and curdate()
+			group by rr.sku, aa.id, rr.marketplaceid
+		) ret on ret.sku = t.sku and ret.auth = t.amazonAuthId and ret.mid = t.marketplaceid
 		<include refid="analysisWideWhere" />
 	</select>
 

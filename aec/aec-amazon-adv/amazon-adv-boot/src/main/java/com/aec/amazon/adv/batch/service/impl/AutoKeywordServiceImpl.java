@@ -2,11 +2,14 @@ package com.aec.amazon.adv.batch.service.impl;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 import jakarta.annotation.Resource;
 
@@ -104,6 +107,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     @Transactional(rollbackFor = Exception.class)
     public AutoKeywordRule saveRule(AutoKeywordRule rule, UserInfo user) {
         Date now = new Date();
+        if (rule.getBidMode() == null || rule.getBidMode().trim().isEmpty()) rule.setBidMode("FIXED");
+        if (rule.getScheduleType() != null && !rule.getScheduleType().trim().isEmpty()) {
+            String cron = buildCronFromSchedule(rule);
+            if (cron != null) rule.setCron(cron);
+        }
         if (rule.getId() == null) {
             rule.setCreatedDate(now);
             rule.setUpdatedDate(now);
@@ -133,9 +141,13 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     public Map<String, Object> executeAll() {
         Map<String, Object> summary = new HashMap<String, Object>();
         List<AutoKeywordRule> rules = listRules(null, "ENABLED");
-        int totalAdded = 0, totalSkipped = 0, totalFailed = 0, ruleRun = 0;
+        int totalAdded = 0, totalSkipped = 0, totalFailed = 0, ruleRun = 0, notDue = 0;
         List<Map<String, Object>> perRule = new ArrayList<Map<String, Object>>();
+        Date checkNow = new Date();
         for (AutoKeywordRule rule : rules) {
+            // 每 5 分钟总入口会调用一次 executeAll：按各规则自己的定时计划判断是否到点，
+            // 未到点的跳过（不扫描、不写 Amazon），到点的才执行。
+            if (!isRuleDue(rule, checkNow)) { notDue++; continue; }
             try {
                 // 定时入口按用户要求真实写入 Amazon（realWrite=true 忽略全局 dryRun）
                 Map<String, Object> r = executeRule(rule.getId(), null, true);
@@ -161,6 +173,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         }
         summary.put("ok", true);
         summary.put("rulesRun", ruleRun);
+        summary.put("rulesNotDue", notDue);
         summary.put("totalAdded", totalAdded);
         summary.put("totalSkipped", totalSkipped);
         summary.put("totalFailedRules", totalFailed);
@@ -188,7 +201,6 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         UserInfo user = (operator != null) ? operator : systemUser();
 
         int maxAdd = rule.getMaxAddPerRun() == null ? 20 : rule.getMaxAddPerRun();
-        BigDecimal defaultBid = rule.getDefaultBid() == null ? new BigDecimal("0.30") : rule.getDefaultBid();
 
         // 1. 扫描候选（多取一些，供去重后填满；统一走条件组 DSL 精筛）
         List<Map<String, Object>> candidates = scanRows(rule, Math.max(50, maxAdd * SCAN_MULTIPLIER));
@@ -216,6 +228,14 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             BigDecimal cost = toDec(row.get("cost"));
             BigDecimal sales = toDec(row.get("sales"));
             BigDecimal acos = calcAcos(row);
+            // 竞价：固定竞价 or 读取该广告组当前默认竞价（缺失则跳过，不臆造）
+            BigDecimal rowBid = resolveBid(rule, row);
+            if (rowBid == null) {
+                writeSkipLog(rule, queryid, queryText, campaignid, adgroupid, row, acos,
+                        "SKIP_INVALID", "广告组未设置默认竞价", execTime);
+                skipped++;
+                continue;
+            }
 
             // 去重1：日志表已加过
             if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) {
@@ -239,7 +259,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             JSONObject kw = new JSONObject();
             kw.put("keywordtext", queryText);
             kw.put("matchtype", "EXACT");
-            kw.put("bid", defaultBid);
+            kw.put("bid", rowBid);
             kw.put("campaignid", campaignid);
             kw.put("adgroupid", adgroupid);
             kw.put("state", "ENABLED");
@@ -254,7 +274,7 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             lg.setAdgroupid(adgroupid);
             lg.setKeywordText(queryText);
             lg.setMatchType("EXACT");
-            lg.setBid(defaultBid);
+            lg.setBid(rowBid);
             lg.setClicks(toInt(row.get("clicks")));
             lg.setCost(cost);
             lg.setSales(sales);
@@ -348,7 +368,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
             Map<String, Object> view = candidateView(rule, row);
             String status = classifyCandidate(rule, row, batchSeen, view);
             view.put("status", status);
-            view.put("reason", statusReason(status, view));
+            String reason = ("SKIP_INVALID".equals(status) && "N/A".equals(String.valueOf(view.get("bid"))))
+                    ? "广告组未设置默认竞价" : statusReason(status, view);
+            view.put("reason", reason);
             counts.put(status, (counts.get(status) == null ? 0 : counts.get(status)) + 1);
             views.add(view);
         }
@@ -500,7 +522,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         String key = (queryid == null ? "q-" + queryText : String.valueOf(queryid))
                 + "|" + (campaignid == null ? "" : String.valueOf(campaignid))
                 + "|" + (adgroupid == null ? "" : String.valueOf(adgroupid));
-        BigDecimal defaultBid = rule.getDefaultBid() == null ? new BigDecimal("0.30") : rule.getDefaultBid();
+        BigDecimal rowBid = resolveBid(rule, row);
+        BigDecimal adgroupDefaultBid = toDec(row.get("adgroupDefaultBid"));
         Map<String, Object> view = new HashMap<String, Object>();
         view.put("candidateKey", key);
         view.put("queryid", queryid == null ? null : String.valueOf(queryid));
@@ -516,7 +539,9 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         view.put("sales", str(row.get("sales")));
         BigDecimal acos = calcAcos(row);
         view.put("acosText", acos == null ? "N/A" : pct(acos));
-        view.put("bid", defaultBid.toPlainString());
+        view.put("bid", rowBid == null ? "N/A" : rowBid.toPlainString());
+        view.put("adgroupDefaultBid", adgroupDefaultBid == null ? null : adgroupDefaultBid.toPlainString());
+        view.put("bidMode", rule.getBidMode() == null ? "FIXED" : rule.getBidMode());
         view.put("matchType", "EXACT");
         return view;
     }
@@ -531,6 +556,8 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         if (queryText == null || queryText.trim().isEmpty() || campaignid == null || adgroupid == null) {
             return "SKIP_INVALID";
         }
+        // 广告组默认竞价模式下读不到广告组默认竞价：不写入，标记为信息不全
+        if ("N/A".equals(String.valueOf(view.get("bid")))) return "SKIP_INVALID";
         // 阈值/ACOS 已在 scanRows 由条件组 DSL 精筛，此处只做去重判定
         if (logMapper.countAdded(rule.getProfileid(), adgroupid, queryid) > 0) return "SKIP_ADDED";
         if (ruleMapper.countExistingKeyword(rule.getProfileid(), adgroupid, queryText.trim(), "EXACT") > 0) {
@@ -630,6 +657,91 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     public void ensureScheduler() {
         // 定时任务通过 t_sys_quartz_task 统一注册（部署时初始化一条 jobPath 指向
         // /amazonadv/api/v1/autoKeyword/executeAll，每6小时一次），此处无需逐规则注册。
+    }
+
+    // ---------- 竞价与定时计划 ----------
+
+    /** 解析本行实际写入的竞价：ADGROUP_DEFAULT=用广告组当前默认竞价；FIXED=规则固定竞价。缺失返回 null（跳过不写） */
+    private BigDecimal resolveBid(AutoKeywordRule rule, Map<String, Object> row) {
+        BigDecimal fixed = rule.getDefaultBid() == null ? new BigDecimal("0.30") : rule.getDefaultBid();
+        if (!"ADGROUP_DEFAULT".equalsIgnoreCase(String.valueOf(rule.getBidMode()))) return fixed;
+        BigDecimal d = toDec(row.get("adgroupDefaultBid"));
+        return (d != null && d.compareTo(BigDecimal.ZERO) > 0) ? d : null;
+    }
+
+    /**
+     * 判断规则此刻是否到执行时间：以上次执行时间（没有则用创建时间）为基准，
+     * 计算规则 cron 的下一次触发时刻，<= 当前时间则到期。
+     */
+    private boolean isRuleDue(AutoKeywordRule rule, Date now) {
+        try {
+            String cron = rule.getCron();
+            if (cron == null || cron.trim().isEmpty()) return true;
+            // Quartz cron 的 ? 在 Spring CronExpression 中不支持，统一换成 *
+            String expr = cron.trim().replace('?', '*');
+            org.springframework.scheduling.support.CronExpression ce =
+                    org.springframework.scheduling.support.CronExpression.parse(expr);
+            Date base = rule.getLastRunTime() != null ? rule.getLastRunTime() : rule.getCreatedDate();
+            if (base == null) return true;
+            ZoneId zone = ZoneId.systemDefault();
+            LocalDateTime baseTime = LocalDateTime.ofInstant(base.toInstant(), zone);
+            LocalDateTime next = ce.next(baseTime);
+            if (next == null) return false;
+            LocalDateTime nowTime = LocalDateTime.ofInstant(now.toInstant(), zone);
+            return !next.isAfter(nowTime);
+        } catch (Exception e) {
+            log.warn("[auto-keyword] 规则{}定时表达式无法解析 cron={}: {}", rule.getId(), rule.getCron(), e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 大白话定时字段 → Quartz cron（秒 分 时 日 月 周）：
+     *  - INTERVAL_HOURS：每 N 小时一次 → 0 0 * /N * * ?
+     *  - DAYS_TIMES：每 D 天执行 M 次（从 HH:mm 开始，按 24/M 小时均分）→ 0 mm h1,h2 D * ?
+     */
+    private String buildCronFromSchedule(AutoKeywordRule rule) {
+        String type = rule.getScheduleType().trim();
+        if ("INTERVAL_HOURS".equalsIgnoreCase(type)) {
+            int n = rule.getIntervalHours() == null ? 6 : rule.getIntervalHours();
+            if (n < 1) n = 1;
+            if (n > 23) n = 23;
+            rule.setIntervalHours(n);
+            return n == 1 ? "0 0 * * * ?" : "0 0 */" + n + " * * ?";
+        }
+        if ("DAYS_TIMES".equalsIgnoreCase(type)) {
+            int d = rule.getEveryDays() == null ? 1 : rule.getEveryDays();
+            int m = rule.getTimesPerDay() == null ? 1 : rule.getTimesPerDay();
+            if (d < 1) d = 1;
+            if (d > 30) d = 30;
+            if (m < 1) m = 1;
+            if (m > 4) m = 4;
+            rule.setEveryDays(d);
+            rule.setTimesPerDay(m);
+            String start = rule.getStartTime() == null ? "06:00" : rule.getStartTime().trim();
+            int sh = 6, sm = 0;
+            try {
+                String[] hm = start.split(":");
+                sh = Integer.parseInt(hm[0].trim());
+                sm = hm.length > 1 ? Integer.parseInt(hm[1].trim()) : 0;
+                if (sh < 0 || sh > 23 || sm < 0 || sm > 59) { sh = 6; sm = 0; }
+            } catch (Exception ignore) { sh = 6; sm = 0; }
+            rule.setStartTime(String.format("%02d:%02d", sh, sm));
+            int stepMin = 1440 / m;
+            TreeSet<Integer> hours = new TreeSet<Integer>();
+            for (int i = 0; i < m; i++) {
+                int total = (sh * 60 + sm + i * stepMin) % 1440;
+                hours.add(total / 60);
+            }
+            StringBuilder hs = new StringBuilder();
+            for (Integer h : hours) {
+                if (hs.length() > 0) hs.append(",");
+                hs.append(h);
+            }
+            String dayPart = d == 1 ? "*" : ("1/" + d);
+            return "0 " + sm + " " + hs + " " + dayPart + " * ?";
+        }
+        return null;
     }
 
     // ---------- 工具 ----------

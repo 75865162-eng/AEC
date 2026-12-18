@@ -20,7 +20,7 @@
         </el-button>
       </el-row>
       <el-alert type="warning" :closable="false" show-icon style="margin-top:8px"
-        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会真实新增 EXACT 关键词。定时任务每天 6/12/18 点也会真实写入；广告组已满等失败会记入右上角「失败告警」，点击可查看原因。" />
+        title="「立即扫描」只生成候选清单；勾选候选后点「手动执行选中（写入亚马逊）」会真实新增 EXACT 关键词。系统每 5 分钟检查一次，规则到设定时间会自动真实写入；广告组已满等失败会记入右上角「失败告警」，点击可查看原因。" />
     </div>
 
     <el-row>
@@ -40,6 +40,9 @@
             </template>
           </el-table-column>
           <el-table-column prop="maxAddPerRun" label="单次上限" width="100" />
+          <el-table-column label="定时" min-width="210" show-overflow-tooltip>
+            <template #default="s">{{ scheduleText(s.row) }}</template>
+          </el-table-column>
           <el-table-column prop="ruleState" label="状态" width="100">
             <template #default="s">
               <el-tag :type="s.row.ruleState==='ENABLED'?'success':'info'">{{ s.row.ruleState==='ENABLED'?'已启用':'已停用' }}</el-tag>
@@ -98,13 +101,49 @@
           </div>
         </el-form-item>
         <el-form-item label="竞价">
-          <el-input-number v-model="state.form.defaultBid" :min="0.01" :max="100" :precision="2" :step="0.05" />
+          <div style="width:100%">
+            <el-radio-group v-model="state.form.bidMode">
+              <el-radio value="FIXED">页面固定竞价</el-radio>
+              <el-radio value="ADGROUP_DEFAULT">用广告组的默认竞价</el-radio>
+            </el-radio-group>
+            <div v-if="state.form.bidMode === 'FIXED'" style="margin-top:8px">
+              <el-input-number v-model="state.form.defaultBid" :min="0.01" :max="100" :precision="2" :step="0.05" />
+              <span style="font-size:12px;color:#909399;margin-left:8px">所有新增关键词统一用这个竞价</span>
+            </div>
+            <div v-else style="font-size:12px;color:#909399;margin-top:6px">
+              自动读取每个广告组当前的默认竞价作为新增关键词竞价；候选清单会显示实际使用的竞价，广告组没有默认竞价时不会写入
+            </div>
+          </div>
         </el-form-item>
         <el-form-item label="单次最多加词">
           <el-input-number v-model="state.form.maxAddPerRun" :min="1" :max="200" />
         </el-form-item>
-        <el-form-item label="定时表达式">
-          <el-input v-model="state.form.cron" placeholder="0 0 6 * * ? （默认每天6点，由系统总调度执行）" />
+        <el-form-item label="执行时间">
+          <div style="width:100%">
+            <el-radio-group v-model="state.form.scheduleType">
+              <el-radio v-for="t in SCHEDULE_TYPES" :key="t.value" :value="t.value">{{ t.label }}</el-radio>
+            </el-radio-group>
+            <div v-if="state.form.scheduleType === 'INTERVAL_HOURS'" style="margin-top:8px">
+              每隔
+              <el-input-number v-model="state.form.intervalHours" :min="1" :max="23" :step="1" style="width:110px;margin:0 4px" />
+              小时执行一次
+            </div>
+            <div v-else style="margin-top:8px">
+              每隔
+              <el-input-number v-model="state.form.everyDays" :min="1" :max="30" :step="1" style="width:110px;margin:0 4px" />
+              天执行
+              <el-input-number v-model="state.form.timesPerDay" :min="1" :max="4" :step="1" style="width:110px;margin:0 4px" />
+              次，从
+              <el-time-select v-model="state.form.startTime" start="00:00" step="00:30" end="23:30" style="width:120px;margin:0 4px" />
+              开始
+              <div style="font-size:12px;color:#909399;margin-top:4px">
+                每天的执行时刻：{{ schedulePoints(state.form.startTime, state.form.timesPerDay).join('、') }}（按 24 小时平均分开）
+              </div>
+            </div>
+            <div style="font-size:12px;color:#409eff;margin-top:6px">
+              实际计划：{{ describeSchedule(state.form) }}
+            </div>
+          </div>
         </el-form-item>
         <el-form-item label="启用">
           <el-switch v-model="state.form.enabled" active-text="启用" inactive-text="停用" />
@@ -218,7 +257,7 @@ import advertApi from '@/api/amazon/advertisement/report/advertApi.js';
 import advAdgroupApi from '@/api/amazon/advertisement/report/advAdgroupApi.js';
 import { formatSiteLabel } from '@/utils/index.js';
 import ConditionGroupEditor from './ConditionGroupEditor.vue';
-import { defaultDSL, isEmptyDSL, RULE_TEMPLATES } from './conditionDict.js';
+import { defaultDSL, isEmptyDSL, RULE_TEMPLATES, SCHEDULE_TYPES, schedulePoints, buildScheduleCron, describeSchedule, describeCron, scheduleFromCron } from './conditionDict.js';
 
 const globalTable = ref();
 const state = reactive({
@@ -251,7 +290,8 @@ const state = reactive({
   selectedCandidateKeys: [],
   form: {
     ruleName: '', profileid: '', campaignid: '', adgroupid: '',
-    defaultBid: 0.30, maxAddPerRun: 20,
+    bidMode: 'FIXED', defaultBid: 0.30, maxAddPerRun: 20,
+    scheduleType: 'DAYS_TIMES', intervalHours: 6, everyDays: 1, timesPerDay: 1, startTime: '06:00',
     cron: '0 0 6 * * ?', enabled: true,
     conditionGroups: defaultDSL()
   }
@@ -366,7 +406,8 @@ function resetForm() {
   state.editId = null;
   state.form = {
     ruleName: '', profileid: state.queryParams.profileid || '', campaignid: '', adgroupid: '',
-    defaultBid: 0.30, maxAddPerRun: 20,
+    bidMode: 'FIXED', defaultBid: 0.30, maxAddPerRun: 20,
+    scheduleType: 'DAYS_TIMES', intervalHours: 6, everyDays: 1, timesPerDay: 1, startTime: '06:00',
     cron: '0 0 6 * * ?', enabled: true,
     conditionGroups: defaultDSL()
   };
@@ -392,13 +433,24 @@ function parseConditionGroups(raw) {
 }
 function openEdit(row) {
   state.editId = row.id;
+  // 旧规则只有 cron 字段时，反推出可编辑的大白话定时配置
+  const sched = row.scheduleType ? {
+    scheduleType: row.scheduleType,
+    intervalHours: row.intervalHours || 6,
+    everyDays: row.everyDays || 1,
+    timesPerDay: row.timesPerDay || 1,
+    startTime: row.startTime || '06:00'
+  } : scheduleFromCron(row.cron);
   state.form = {
     ruleName: row.ruleName,
     profileid: String(row.profileid || ''),
     campaignid: row.campaignid ? String(row.campaignid) : '',
     adgroupid: row.adgroupid ? String(row.adgroupid) : '',
-    defaultBid: row.defaultBid,
-    maxAddPerRun: row.maxAddPerRun, cron: row.cron || '0 0 6 * * ?',
+    bidMode: row.bidMode || 'FIXED',
+    defaultBid: row.defaultBid == null ? 0.30 : row.defaultBid,
+    maxAddPerRun: row.maxAddPerRun || 20,
+    ...sched,
+    cron: row.cron || '0 0 6 * * ?',
     enabled: row.ruleState === 'ENABLED',
     // 后端返回的是 JSON 字符串，先 parse 成对象再交给组件；兼容历史可能的对象值。
     conditionGroups: parseConditionGroups(row.conditionGroups)
@@ -419,9 +471,15 @@ function submitRule() {
     profileid: state.form.profileid,
     campaignid: state.form.campaignid || null,
     adgroupid: state.form.adgroupid || null,
+    bidMode: state.form.bidMode || 'FIXED',
     defaultBid: state.form.defaultBid,
     maxAddPerRun: state.form.maxAddPerRun,
-    cron: state.form.cron,
+    scheduleType: state.form.scheduleType,
+    intervalHours: state.form.intervalHours,
+    everyDays: state.form.everyDays,
+    timesPerDay: state.form.timesPerDay,
+    startTime: state.form.startTime,
+    cron: buildScheduleCron(state.form),
     ruleState: state.form.enabled ? 'ENABLED' : 'DISABLED',
     // 后端实体 conditionGroups 字段是 String(JSON 文本)，必须序列化成字符串再提交，
     // 直接传对象会触发 Jackson "Cannot deserialize value of type String from Object value"。
@@ -485,6 +543,11 @@ function executeSelectedCandidates() {
     }).catch(e => ElMessage.error('手动执行失败：' + (e.msg || e.message || '')))
       .finally(() => { state.executingCandidates = false; });
   }).catch(() => {});
+}
+function scheduleText(row) {
+  if (!row) return '';
+  if (row.scheduleType) return describeSchedule(row);
+  return describeCron(row.cron);
 }
 function openLogs(row) {
   state.logs = []; state.logAction = ''; state.logId = row ? row.id : null; state.logVisible = true; loadLogs();

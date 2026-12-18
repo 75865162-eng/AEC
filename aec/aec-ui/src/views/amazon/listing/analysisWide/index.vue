@@ -86,7 +86,7 @@
 
 		<div class="caliber-bar el-white-bg">
 			<el-tag type="success" size="small" effect="plain">口径：下单日 stat_date</el-tag>
-			<span class="caliber-text">销量/销售额/利润均按所选日期区间聚合（订单报表下单日）；销售额按手册口径 <b>排除取消/多渠道/Pending 金额</b>（Pending 计订单量与销量、不计金额）；毛利润 profit = 手册 28 项公式加项之和（费用为负，ASIN 行不含 G3 店铺级费用）；公式版本 <b>{{ profitFormulaVer || 'formula-v1.0-handbook-28' }}</b>；区间内订单未全部结算时毛利润不计算、不补零，显示 “-”。</span>
+			<span class="caliber-text">口径：赛狐销售利润（订单下单日 stat_date 区间聚合）——销售额排除取消/多渠道/Pending 金额（Pending 计数量不计金额）；毛利润 = 手册 28 项加项之和（费用为负，ASIN 行不含 G3 店铺级费用）；采购/头程按本地产品 SKU 单位成本 × 可售件数（不含 Pending）并按站点币种折算；未结算订单的销售佣金/FBA 配送费按 SKU 预估费率补足（EST），结算到达后自动以 SETTLED 覆盖。公式版本 <b>{{ profitFormulaVer || 'formula-v1.0-handbook-28' }}</b>；无销售额不计算利润，显示 “-”。</span>
 			<el-button class="ic-btn" size="small" @click="openRecon">口径与对账 12 条</el-button>
 		</div>
 
@@ -127,7 +127,7 @@
 						</template>
 					</el-table-column>
 					<!-- [利润诊断] 最终利润/利润率两列：值为空时显示可点击缺口标签，展开看缺什么+引导补录 -->
-				<el-table-column v-else-if="['finalProfit','finalMargin','profit','profitRate'].includes(col.prop)"
+				<el-table-column v-else-if="['profit','profitRate'].includes(col.prop)"
 						:fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
 						:label="col.title" :width="col.width" :sortable="col.sortable">
 						<template #header>
@@ -149,16 +149,11 @@
 									<span class="profit-gap-tag" :title="diagnosisText(row)">- <el-icon><QuestionFilled /></el-icon></span>
 								</template>
 							<div class="profit-diagnosis">
-								<div class="pd-title">最终利润未算出 · {{ row.sku || row.msku || '' }}</div>
-								<div class="pd-reason">{{ diagnosisText(row) }}</div>
-								<div class="pd-detail" v-if="row.profitMissingItems">
-									缺失/估算项：<b>{{ row.profitMissingItems }}</b><br/>
-									采购参考价：<b>{{ row.localCost != null ? row.localCost : '未填' }}</b>
-								</div>
-								<div class="pd-hint" v-if="row.profitDiagnosis === 'missing_settlement'">最终利润取结算真实财务数据并按赛狐口径扣除全部可分摊费用；未结算到的 SKU 不补零、不估算（可在结算报表拉取后刷新）。</div>
+								<div class="pd-title">毛利润未算出 · {{ row.sku || row.msku || '' }}</div>
+								<div class="pd-reason">所选区间该 SKU 无有效销售额（或仅有 Pending 未计价订单），按口径不计算毛利润、不补零。</div>
+								<div class="pd-hint">毛利润 = 销售额 − 平台费用 − 广告 − 采购成本 − 头程 ± 其他（手册 28 项）；未结算订单费用按 SKU 预估费率补足。</div>
 								<div class="pd-actions">
 									<el-button size="small" @click="handleQuery">刷新</el-button>
-									<el-button size="small" v-if="row.profitDiagnosis !== 'missing_settlement'" type="primary" @click="gotoMaterial(row)">去补录成本</el-button>
 								</div>
 							</div>
 							</el-popover>
@@ -187,28 +182,26 @@
 		</div>
 		<columnSet ref="columnSetRef" @change="loadFields" />
 
-		<!-- SKU 利润详情溯源抽屉：点最终利润/利润率打开，逐项复算+来源+版本+幂等键（任务书 P4/最终验收） -->
-		<el-drawer v-model="profitDetailVisible" size="720px" direction="rtl" :with-header="false"
+		<!-- SKU 毛利润详情：赛狐口径（手册 28 项）逐项拆解，旧结算月快照已下线 -->
+		<el-drawer v-model="profitDetailVisible" size="680px" direction="rtl" :with-header="false"
 			class="profit-detail-drawer">
 			<div class="pdd-wrap" v-if="profitDetailRow">
 				<div class="pdd-head">
-					<div class="pdd-title">SKU 利润详情溯源</div>
+					<div class="pdd-title">SKU 毛利润明细</div>
 					<div class="pdd-sub">{{ profitDetailRow.sku || profitDetailRow.msku || '' }}
 						<span v-if="profitDetailRow.groupname"> · {{ profitDetailRow.groupname }}</span>
 						<span v-if="profitDetailRow.marketplacename"> · {{ profitDetailRow.marketplacename }}</span></div>
 					<el-button class="pdd-close" text circle @click="profitDetailVisible = false"><el-icon><EditPen /></el-icon></el-button>
 				</div>
-
-				<!-- 手册口径：28 项公式拆解（下单日 stat_date 区间） -->
 				<div class="pdd-section">
 					<div class="pdd-hero">
-						<div class="pdd-hero-label">毛利润 profit（手册 28 项加项，费用为负）<el-tooltip content="依据《销售利润-字段口径与聚合规则指导手册》：仅 G0/G1/G2 可归因到 ASIN 的费用；G3 店铺级费用不摊、只在店铺行计入"><el-icon><QuestionFilled /></el-icon></el-tooltip></div>
+						<div class="pdd-hero-label">毛利润（赛狐口径 · 手册 28 项加项，费用为负）<el-tooltip content="仅 G0/G1/G2 可归因到 ASIN 的费用；G3 店铺级费用不摊、只在店铺行计入"><el-icon><QuestionFilled /></el-icon></el-tooltip></div>
 						<div class="pdd-hero-value" :class="Number(profitDetailRow.profit) < 0 ? 'neg' : ''">{{ fmtMoney(profitDetailRow, { property: 'profit' }, profitDetailRow.profit) }}</div>
 						<div class="pdd-hero-meta">
 							销售额 <b>{{ fmtMoney(profitDetailRow, { property: 'salePrice' }, profitDetailRow.salePrice) }}</b>
 							<span class="pdd-sep">|</span> 毛利率 <b>{{ fmtMarginPct(profitDetailRow, { property: 'profitRate' }, profitDetailRow.profitRate) }}</b>
 							<span class="pdd-sep">|</span> 数据周期 <b>{{ profitDetailRow.profitPeriod || '--' }}</b>
-							<span class="pdd-sep">|</span> 结算费用覆盖 <b>{{ profitDetailRow.settlementFlag ? '有' : '无' }}</b>
+							<span class="pdd-sep">|</span> 结算/预估费用 <b>{{ profitDetailRow.settlementFlag ? '有（未结算订单费用按 SKU 预估补足）' : '无结算数据' }}</b>
 						</div>
 					</div>
 					<div class="pdd-table">
@@ -222,81 +215,7 @@
 						</template>
 					</div>
 				</div>
-				<!-- 旧口径（结算月快照，保留对照） -->
-				<div class="pdd-section-title" style="font-size:13px;color:var(--el-text-color-secondary)">旧口径对照 · 结算月快照（运营贡献利润，非本页主口径）</div>
-
-				<!-- 最终利润主卡（唯一展示口径） -->
-				<div class="pdd-hero">
-					<div class="pdd-hero-label">最终利润 <el-tooltip content="统一引擎运营贡献利润（赛狐口径）：净收入扣除全部可分摊成本费用；店铺级费用不分摊故不扣"><el-icon><QuestionFilled /></el-icon></el-tooltip></div>
-					<div class="pdd-hero-value" :class="Number(profitDetailRow.finalProfit) < 0 ? 'neg' : ''">{{ fmtMoney(profitDetailRow, { property: 'finalProfit' }, profitDetailRow.finalProfit) }}</div>
-					<div class="pdd-hero-meta">
-						利润率 <b>{{ fmtMarginPct(profitDetailRow, { property: 'finalMargin' }, profitDetailRow.finalMargin) }}</b>
-						<span class="pdd-sep">|</span> 净销售收入 <b>{{ fmtMoney(profitDetailRow, { property: 'netRevenue' }, profitDetailRow.netRevenue) }}</b>
-						<span class="pdd-sep">|</span> 数据完整率 <b>{{ profitDetailRow.profitDataCompleteness != null ? Number(profitDetailRow.profitDataCompleteness).toFixed(0) + '%' : '--' }}</b>
-					</div>
-					<div class="pdd-flags">
-						<el-tag v-if="profitDetailRow.profitEstimated" type="warning" size="small" effect="plain">含估算</el-tag>
-						<el-tag v-if="profitDetailRow.profitMissingItems" type="danger" size="small" effect="plain">缺口: {{ profitDetailRow.profitMissingItems }}</el-tag>
-						<el-tag v-if="!profitDetailRow.profitEstimated && !profitDetailRow.profitMissingItems" type="success" size="small" effect="plain">数据完整</el-tag>
-					</div>
-				</div>
-
-				<!-- 逐项瀑布：净收入构成 → 成本费用扣减 → 三层利润 -->
-				<div class="pdd-section">
-					<div class="pdd-section-title">逐项复算（瀑布）</div>
-					<div class="pdd-table">
-						<div class="pdd-row pdd-row-head"><span>项目</span><span>金额</span><span>方向</span></div>
-						<template v-for="item in profitDetailRows" :key="item.name">
-							<div class="pdd-row" :class="{ 'pdd-subtotal': item.isSubtotal, 'pdd-income': item.isIncome, 'pdd-cost': !item.isIncome && !item.isSubtotal }">
-								<span class="pdd-item">{{ item.name }}</span>
-								<span class="pdd-amt">{{ item.sign }}{{ item.amount }}</span>
-		                        <span class="pdd-note">{{ item.isSubtotal ? '小计' : (item.isIncome ? '收入' : '扣减') }}</span>
-							</div>
-						</template>
-					</div>
-				</div>
-
-				<!-- 三层利润内部口径（详情可见，主表不展示） -->
-				<div class="pdd-section" v-if="profitDetailRow.profitProductGross != null || profitDetailRow.finalProfit != null">
-					<div class="pdd-section-title">三层利润口径 <span class="pdd-hint-inline">（内部口径，主表仅展示最终利润）</span></div>
-					<div class="pdd-layers">
-						<div class="pdd-layer"><span>商品毛利</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.profitProductGross) }}</b></div>
-						<div class="pdd-layer highlight"><span>运营贡献利润 = 最终利润</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.finalProfit) }}</b></div>
-						<div class="pdd-layer"><span>店铺经营利润（含店铺级费用）</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.profitShopOperating) }}</b></div>
-					</div>
-				</div>
-
-				<!-- 成本来源与追溯 -->
-				<div class="pdd-section">
-					<div class="pdd-section-title">来源与追溯</div>
-					<div class="pdd-trace">
-						<div><span>采购成本来源</span><b>{{ profitDetailRow.profitPurchaseSource || '--' }}</b></div>
-						<div><span>头程成本来源</span><b>{{ profitDetailRow.profitInboundSource || '--' }}</b></div>
-						<div><span>估算项</span><b>{{ profitDetailRow.profitEstimatedItems || '无' }}</b></div>
-						<div><span>公式版本</span><b>{{ profitDetailRow.profitFormulaVersion || '--' }}</b></div>
-						<div><span>规则版本</span><b>{{ profitDetailRow.profitRuleVersion || '--' }}</b></div>
-						<div><span>原始数据</span><b>{{ profitDetailRow.profitRawDataVersion || '--' }}</b></div>
-						<div><span>成本版本</span><b>{{ profitDetailRow.profitCostVersion || '--' }}</b></div>
-						<div class="pdd-trace-full"><span>幂等键</span><b :title="profitDetailRow.profitIdempotencyKey">{{ profitDetailRow.profitIdempotencyKey ? profitDetailRow.profitIdempotencyKey.slice(0,16)+'…' : '--' }}</b></div>
-					</div>
-				</div>
-				<!-- 对账口径（P0-01/P0-02）：利润取结算月快照；广告费利润采用广告报表按SKU拆分的同月真实花费，结算快照仅作对照 -->
-				<div class="pdd-section">
-					<div class="pdd-section-title">口径与对账 <span class="pdd-hint-inline">（利润采用广告报表真实花费，结算快照仅对照）</span></div>
-					<div class="pdd-recon">
-						<div class="pdd-recon-note">最终利润基于该 SKU <b>最近结算月</b> 的财务快照；左侧销量/销售额列按 <b>所选日期区间</b> 统计，两者时间基准不同，请勿直接用销售额除以利润。</div>
-						<div><span>结算基准月</span><b>{{ profitDetailRow.settlePeriod || '--' }}</b></div>
-						<div><span>广告费(利润采用·广告报表真实花费)</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.rptAdvSpendLive) }}</b></div>
-						<div><span>广告费(结算快照·仅对照)</span><b>{{ fmtMoney(profitDetailRow, {}, profitDetailRow.rptAdvSpendFee) }}</b></div>
-						<div v-if="profitDetailRow.rptAdvSpendLive != null && profitDetailRow.rptAdvSpendFee != null"
-							 :class="adSpendDiffClass(profitDetailRow)">
-							<span>差异(真实 − 快照)</span>
-							<b>{{ fmtMoney(profitDetailRow, {}, Number(profitDetailRow.rptAdvSpendLive) - Number(profitDetailRow.rptAdvSpendFee)) }}</b>
-						</div>
-						<div v-else class="pdd-recon-note">广告报表同月花费暂无数据，差异无法计算；利润回退结算快照（不补零、不臆造）。</div>
-					</div>
-				</div>
-				<div class="pdd-disclaimer">口径：结算净收入已含佣金/FBA配送费/退款/促销/销售税，运营层不重复扣减；采购 FIFO 优先、缺失不补零。计算时间以引擎版本为准。</div>
+				<div class="pdd-disclaimer">口径：统一下单日 stat_date 区间聚合；销售额排除取消/多渠道/Pending 金额；采购/头程按本地产品 SKU 单位成本（CNY 按站点币种汇率折算）× 可售件数；未结算订单佣金/配送费按 SKU 预估费率计入 EST；缺失不补零、不臆造。</div>
 			</div>
 		</el-drawer>
 
@@ -472,7 +391,7 @@ const COL_DEF = {
 	salePrice:{title:'销售额(下单日)',width:'125',group:'sale',fmt:'money'},
 	saleNum:{title:'销量(下单日)',width:'110',group:'sale',fmt:'int'},
 	orderNum:{title:'订单量(下单日)',width:'120',group:'sale',fmt:'int'},
-	profit:{title:'毛利润(手册口径)',width:'130',group:'profit',fmt:'money'},
+	profit:{title:'毛利润',width:'130',group:'profit',fmt:'money'},
 	profitRate:{title:'毛利率',width:'95',group:'profit',fmt:'marginPct'},
 	refundPrice:{title:'退款',width:'100',group:'profit',fmt:'money'},
 	refundNum:{title:'退款量',width:'85',group:'profit',fmt:'int'},
@@ -496,8 +415,6 @@ const COL_DEF = {
 	giftWrapAmount:{title:'礼品包装费',width:'105',group:'profit',fmt:'money'},
 	shippingChargeAmount:{title:'买家运费',width:'100',group:'profit',fmt:'money'},
 	orderOtherPriceAmount:{title:'订单其他费',width:'105',group:'profit',fmt:'money'},
-	finalProfit:{title:'运营贡献利润(旧·结算月)',width:'165',group:'profit',sortable:true,fmt:'money'},
-	finalMargin:{title:'旧口径利润率',width:'105',group:'profit',sortable:true,fmt:'marginPct'},
 	fbaFulfillable:{title:'FBA可售',width:'100',group:'stock',sortable:true},
 	fbaAvailable:{title:'FBA可用',width:'100',group:'stock',sortable:true},
 	fbaInbound:{title:'FBA在途',width:'100',group:'stock',sortable:true},
@@ -538,7 +455,7 @@ const FORMULA = {
 	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
 	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
 	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	profit:'毛利润 profit（手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 归集，G3 店铺级费用（月租、未归因广告等）不摊入 ASIN 行；仅当该 SKU-日应结算订单已全部结算时输出，否则返回 NULL 不补零、不估算。',
+	profit:'毛利润（赛狐口径 · 手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 归集，G3 店铺级费用不摊入 ASIN 行；采购/头程按本地产品 SKU 单位成本 × 可售件数（不含 Pending）并按站点币种折算；未结算订单佣金/配送费按 SKU 预估费率补足（EST），结算到达后以 SETTLED 覆盖；无销售额不计算。',
 	profitRate:'毛利率 = 毛利润 profit ÷ 销售额 salePrice × 100%（同区间同口径）；销售额≤0 或无利润数据显示 --',
 	salePrice:'销售额 salePrice = Σ 订单行 item_price（订单报表），排除取消/多渠道/Pending 金额（Pending 计数量、不计金额，手册 §1.4）；按所选区间（下单日 stat_date）聚合',
 	refundPrice:'退款 refundPrice = 结算 Refund 交易 9 类金额行之和（Principal/Tax/Shipping/Promotion/Commission/RefundCommission/ShippingChargeback/Other 等），按退款日 posted_date 归集，费用为负',
@@ -551,8 +468,8 @@ const FORMULA = {
 	adTotalCost:'广告花费 adTotalCost = Ads API spAdvertisedProduct 日表按 adId→SKU 归因的 cost 之和，按广告日 bydate 归集（不用结算月快照）；无 SKU/amzn.* 的未归因花费进 G3 店铺行',
 	storageFeeAmount:'仓储费 storageFeeAmount = 结算月仓储/长期仓储费，按 G1 分摊：M1 按计费月天数摊到日 → M2 按当日销量占比到 SKU（无销量日残差进 G3）',
 	serviceFeeAmount:'服务费 serviceFeeAmount = 退货处理/入库配置/弃置/分级转售等服务费；店铺月租(Subscription Fee)属 G3 店铺级不摊',
-	purchaseCost:'采购成本 purchaseCost = 月汇总单位采购成本（local_price 优先，FIFO 兜底）× 当日销量，按销量归属（M2）',
-	headTripPrice:'头程费用 headTripPrice = 月汇总单位头程（local_shipment_item_fee 优先，FIFO/利润表头程兜底）× 当日销量',
+	purchaseCost:'采购成本 purchaseCost = 本地产品 SKU 单位采购价（db_erp.t_erp_material.price，CNY；按站点币种汇率折算）× 可售件数（非取消/非多渠道/非 Pending）；本地无价时回退结算月表 金额÷销量',
+	headTripPrice:'头程费用 headTripPrice = 本地产品计费重（max(实重, 体积重/5000)）× 海运单价（CNY，按站点币种汇率折算）× 可售件数',
 	compensationAmount:'赔偿 compensationAmount = 结算 FBA Inventory Reimbursement 赔偿/追回',
 	revenueAmount:'清算 revenueAmount = FBA Liquidation 收入与调整',
 	otherPriceAmount:'其他费 otherPriceAmount = 账户调整/其他交易中计入利润的杂项',
@@ -563,8 +480,6 @@ const FORMULA = {
 	giftWrapAmount:'礼品包装费 giftWrapAmount = 订单行 gift-wrap-price',
 	shippingChargeAmount:'买家运费 shippingChargeAmount = 订单行 shipping-price',
 	orderOtherPriceAmount:'订单其他费 orderOtherPriceAmount = 结算订单级其他费用（如 Variable closing fee）',
-	finalProfit:'【旧口径·结算月快照，仅对照】最终利润 = 统一销售利润引擎的「运营贡献利润」(赛狐口径)：结算净收入(已含佣金/FBA/退款/促销/税) − 采购成本(FIFO优先，缺失用本地产品价格兜底) − 头程 − 广告(取广告报表按SKU拆分的同月真实花费，不再用结算快照) − 优惠券 − 仓储服务 − 清算/预留分摊 − 其他本地费 − VAT；所有能分摊到SKU的费用全部扣除，店铺级费用不分摊故不扣。【重要口径】最终利润取该SKU最近一个结算月的财务快照，与左列「销量/销售额」所选日期区间不是同一时间基准，两者不可直接相除或相减；点击数字可查看结算基准月及广告费(利润采用真实值 vs 结算快照)的对账差异。',
-	finalMargin:'利润率 = 最终利润 ÷ 净销售收入 × 100%（与最终利润同源同币种）；净收入≤0 或无结算数据显示 --',
 	fbaAvailable:'FBA可用 = FBA可售(afn_fulfillable_quantity) + 预留转运 + 预留处理中',
 	fbaInbound:'FBA在途 = 入库处理中 + 入库已发货 + 入库正在接收',
 	daysOfSupplyFba:'FBA可售天数 = FBA可用库存 ÷ 加权日均销量；加权日均 = 30日销量×0.2/30 + 7日销量×0.5/7 + 15日销量×0.3/15（EU站点取同SKU EU均值）',
@@ -620,7 +535,7 @@ function openColumnSet() {
 }
 
 // 旧利润列 → 新统一引擎列：保持用户已保存的自定义列顺序/显隐，无需改数据库配置表
-const FIELD_ALIAS = { grossProfit: 'finalProfit', grossMargin: 'finalMargin', avgGrossProfit: null };
+const FIELD_ALIAS = { grossProfit: 'profit', grossMargin: 'profitRate', avgGrossProfit: null, finalProfit: null, finalMargin: null };
 function makeCol(prop, def, width) {
 	return { prop, title: def.title, width: width || def.width, group: def.group,
 		fixedLeft: !!def.fixedLeft, sortable: !!def.sortable, fmt: fmtFor(def.fmt) };
@@ -632,36 +547,47 @@ function loadFields() {
 		list.sort((a, b) => (a.findex || 0) - (b.findex || 0));
 		const anyShown = list.some(f => f.isShow);
 		const cols = [];
-		let hasFinalProfit = false;
+		let hasProfit = false;
 		list.forEach(f => {
-			// 旧 prop 映射：grossProfit→finalProfit，grossMargin→finalMargin，avgGrossProfit 丢弃
+			// 字段别名：历史 grossProfit/grossMargin 指向赛狐口径毛利润/毛利率；旧结算月列下线不再渲染
 			let prop = f.ffield;
 			if (Object.prototype.hasOwnProperty.call(FIELD_ALIAS, prop)) {
 				prop = FIELD_ALIAS[prop];
-				if (prop === null) return; // 平均毛利润列下线
+				if (prop === null) return;
 			}
-			if (prop === 'finalProfit') hasFinalProfit = true;
+			if (prop === 'profit') hasProfit = true;
 			const def = COL_DEF[prop];
 			if (!def) return;
 			if (anyShown && !f.isShow) return;
 			cols.push(makeCol(prop, def, f.width));
 		});
-		// 兼容兜底：若历史字段配置表完全没有利润列，补一个默认"最终利润+利润率"列组
-		if (!hasFinalProfit && !anyShown) {
-			cols.push(makeCol('finalProfit', COL_DEF.finalProfit));
-			cols.push(makeCol('finalMargin', COL_DEF.finalMargin));
+		// 兼容兜底：历史配置完全没有毛利润列时补默认两列
+		if (!hasProfit && !anyShown) {
+			cols.push(makeCol('profit', COL_DEF.profit));
+			cols.push(makeCol('profitRate', COL_DEF.profitRate));
 		}
-		// 手册口径（2026-12-18）新增列：用户已有自定义列配置里没有这些字段时，自动插到"旧口径利润列"之前
+		// 手册口径新增列：历史自定义列配置里没有这些字段时自动补齐（含成本/头程/费用分项）
 		const newProps = ['salePrice','saleNum','orderNum','profit','profitRate','refundPrice','refundNum',
 			'purchaseRefundPrice','amazonCommissionPrice','shippingPrice','adTotalCost','storageFeeAmount',
-			'serviceFeeAmount','promotionPrice','promotionTotalAmount','purchaseCost','headTripPrice'];
+			'serviceFeeAmount','promotionPrice','promotionTotalAmount','purchaseCost','headTripPrice',
+			'giftWrapAmount','shippingChargeAmount','taxPrice','withheldTaxAmount','shippingChargebackAmount',
+			'giftwrapChargebackAmount','orderOtherPriceAmount','compensationAmount','revenueAmount','otherPriceAmount',
+			'evaluationFee','customAsinFee'];
 		const exist = new Set(cols.map(c => c.prop));
 		const extra = newProps.filter(pp => !exist.has(pp) && COL_DEF[pp]).map(pp => makeCol(pp, COL_DEF[pp]));
-		if (extra.length) {
-			const idx = cols.findIndex(c => c.prop === 'finalProfit');
-			if (idx >= 0) cols.splice(idx, 0, ...extra); else cols.push(...extra);
-		}
-		state.fieldCols = cols;
+		if (extra.length) cols.push(...extra);
+		// 列顺序整理：销售/利润/成本核心列紧跟 ASIN 之后，其余列保持用户自定义顺序
+		const HANDBOOK_ORDER = ['salePrice','saleNum','orderNum','profit','profitRate','purchaseCost','headTripPrice',
+			'refundPrice','refundNum','amazonCommissionPrice','shippingPrice','adTotalCost','promotionPrice','promotionTotalAmount',
+			'storageFeeAmount','serviceFeeAmount','purchaseRefundPrice','compensationAmount','revenueAmount','otherPriceAmount',
+			'taxPrice','withheldTaxAmount','giftWrapAmount','shippingChargeAmount','shippingChargebackAmount',
+			'giftwrapChargebackAmount','orderOtherPriceAmount','evaluationFee','customAsinFee'];
+		const inHb = new Set(HANDBOOK_ORDER);
+		const restCols = cols.filter(c => !inHb.has(c.prop));
+		const hbCols = HANDBOOK_ORDER.map(pp => cols.find(c => c.prop === pp)).filter(Boolean);
+		let insertAt = restCols.findIndex(c => c.prop === 'asin');
+		insertAt = insertAt >= 0 ? insertAt + 1 : Math.min(3, restCols.length);
+		state.fieldCols = [...restCols.slice(0, insertAt), ...hbCols, ...restCols.slice(insertAt)];
 		// 动态列异步加载：default-sort 在表格首次渲染时列尚未就绪，需列就绪后手动同步默认降序箭头
 		nextTick(() => {
 			if (tableRef.value && state.fieldCols.some(c => c.prop === 'sales7')) {
@@ -722,11 +648,9 @@ function handleQuery() {
 		state.tableData.total = (res.data && res.data.total) || 0;
 		state.profitFormulaVer = rows.length ? (rows[0].profitFormulaVer || '') : state.profitFormulaVer;
 	}).catch(() => {
-		// 回退旧接口，保证页面可用（新字段为空显示 '-'）
-		return productAnalysisWideApi.wideList(params).then(res => {
-			state.tableData.records = (res.data && res.data.records) || [];
-			state.tableData.total = (res.data && res.data.total) || 0;
-		});
+		state.tableData.records = [];
+		state.tableData.total = 0;
+		ElMessage.warning('销售利润数据读取失败，请稍后重试');
 	}).finally(() => { loading.value = false; });
 }
 
@@ -774,29 +698,9 @@ const handbookProfitRows = computed(() => {
 	}));
 });
 
-// ===== 最终利润缺口诊断 =====
-// 后端统一引擎已返回 profitMissingItems / profitEstimated / localCost，前端据实展示缺口原因，不臆造数据
-const DIAGNOSIS_TEXT = {
-	ok: '已按统一引擎赛狐口径算出最终利润',
-	missing_settlement: '该 SKU 暂无结算财务数据（结算报表仅覆盖部分站点，且存在结算延迟）；按规范不补零、不估算，故显示 -',
-	missing_cost: '缺本地采购成本：ERP 物料未填采购价且无 FIFO 成本，无法计算最终利润',
-	other: '最终利润计算所需的采购/头程等成本项不完整，按规范标缺口不补零'
-};
-function diagnosisText(row) {
-	if (row.profitMissingItems) return '缺失/估算项：' + row.profitMissingItems + '；按规范不补零、不臆造。';
-	return DIAGNOSIS_TEXT[row.profitDiagnosis] || '最终利润计算数据不足';
-}
-// 广告费实时值>结算快照时标红提示"快照落后"，相等/更低标普通色（仅对账展示，不改利润）
-function adSpendDiffClass(row) {
-	const diff = Number(row.rptAdvSpendLive) - Number(row.rptAdvSpendFee);
-	return diff > 0.01 ? 'pdd-recon-diff warn' : 'pdd-recon-diff';
-}
-function gotoMaterial(row) {
-	const sku = row.msku || row.sku || '';
-	if (navigator.clipboard && sku) {
-		navigator.clipboard.writeText(sku).catch(() => {});
-	}
-	ElMessage.success('已复制本地SKU「' + sku + '」，请到「ERP 产品管理」按此SKU补录采购成本与尺寸');
+// ===== 毛利润缺口诊断（赛狐口径：无有效销售额时不出利润，不补零）=====
+function diagnosisText() {
+	return '所选区间该 SKU 无有效销售额（或仅有 Pending 未计价订单），按口径不计算毛利润、不补零。';
 }
 
 // ===== SKU 利润详情溯源抽屉（任务书 P4/最终验收：可解释任意SKU、每笔费用可追溯）=====
@@ -806,37 +710,6 @@ function openProfitDetail(row) {
 	profitDetailRow.value = row;
 	profitDetailVisible.value = true;
 }
-// breakdown 名称 → 展示分类/符号方向：收入项(+), 成本/费用项(−扣减)
-const BREAKDOWN_INCOME = new Set(['净销售收入','销售额','买家运费收入','礼品包装费收入','税费收入','赔偿收入']);
-const BREAKDOWN_ORDER = [
-	'销售额','买家运费收入','礼品包装费收入','税费收入','赔偿收入','商品及运费折扣','净销售收入',
-	'商品采购成本','商品头程成本','平台交易费','退款及相关','秒杀优惠券Vine','广告推广费',
-	'仓储及服务费','测评费用','ASIN自定义费','其他运营费','店铺级费用'
-];
-function fmtPddMoney(v) {
-	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2);
-}
-// 详情逐项明细：从后端 breakdown JSON 还原，按固定顺序展示，标注收入/扣减方向
-const profitDetailRows = computed(() => {
-	const row = profitDetailRow.value;
-	if (!row || !row.profitBreakdown) return [];
-	let map = {};
-	try { map = JSON.parse(row.profitBreakdown) || {}; } catch (e) { return []; }
-	const keys = BREAKDOWN_ORDER.filter(k => map[k] !== undefined && map[k] !== null);
-	// 兼容新增项：未在固定顺序里的键追加在后
-	Object.keys(map).forEach(k => { if (!keys.includes(k) && map[k] != null) keys.push(k); });
-	return keys.map(k => {
-		const income = BREAKDOWN_INCOME.has(k);
-		return {
-			name: k,
-			amount: fmtPddMoney(map[k]),
-			isIncome: income,
-			isSubtotal: k === '净销售收入',
-			sign: income ? '+' : '−'
-		};
-	});
-});
-
 // ===== 格式化 =====
 function fmtMoney(row, col, val) {
 	const v = val ?? row[col.property];
@@ -868,7 +741,7 @@ function fmtMarginPct(row, col, val) {
 
 // ===== 汇总行：数量列求和；率值列按"先汇总分子分母再相除"重算 =====
 const SUM_COLS = ['sales7','sales15','sales30','order7','order30','unitsOrdered','sessions','pv',
-	'adImpressions','adClicks','adSpend','adSales','finalProfit',
+	'adImpressions','adClicks','adSpend','adSales',
 	'salePrice','saleNum','orderNum','profit','refundPrice','refundNum','promotionPrice','promotionTotalAmount',
 	'amazonCommissionPrice','shippingPrice','adTotalCost','storageFeeAmount','serviceFeeAmount','purchaseCost',
 	'headTripPrice','compensationAmount','revenueAmount','otherPriceAmount','taxPrice','withheldTaxAmount',
@@ -884,14 +757,10 @@ function getSummaries({ columns, data }) {
 	SUM_COLS.forEach(k => sum[k] = 0);
 	// 手册 §4.5-b：合计行比率按 Σ分子 ÷ Σ分母 重算；缺利润的行不参与利润合计与毛利率分母
 	let profitValSum = 0, profitSaleBase = 0, hasProfit = false;
-	let finalProfitSum = 0, finalRevBase = 0, hasFinalProfit = false;
 	data.forEach(r => {
 		SUM_COLS.forEach(k => { const v = Number(r[k]); if (!isNaN(v)) sum[k] += v; });
 		if (r.profit !== null && r.profit !== undefined && r.profit !== '' && !isNaN(Number(r.profit))) {
 			hasProfit = true; profitValSum += Number(r.profit); profitSaleBase += Number(r.salePrice) || 0;
-		}
-		if (r.finalProfit !== null && r.finalProfit !== undefined && r.finalProfit !== '' && !isNaN(Number(r.finalProfit))) {
-			hasFinalProfit = true; finalProfitSum += Number(r.finalProfit); finalRevBase += Number(r.netRevenue) || 0;
 		}
 	});
 	columns.forEach((col, idx) => {
@@ -904,10 +773,6 @@ function getSummaries({ columns, data }) {
 		}
 		if (p === 'profitRate') {
 			sums[idx] = (hasProfit && profitSaleBase > 0) ? (profitValSum / profitSaleBase * 100).toFixed(2) + '%' : '--';
-			return;
-		}
-		if (p === 'finalMargin') {
-			sums[idx] = (hasFinalProfit && finalRevBase > 0) ? (finalProfitSum / finalRevBase * 100).toFixed(2) + '%' : '--';
 			return;
 		}
 		if (p === 'adAcos') { sums[idx] = sum.adSales ? (sum.adSpend / sum.adSales * 100).toFixed(2) + '%' : '-'; return; }

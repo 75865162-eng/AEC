@@ -2,7 +2,6 @@
 	<div class="main-sty">
 		<div class="stat-bar">
 			<span class="title">补货建议</span>
-			<span class="tip">补货总需求=自然需求+广告增量（不重复计历史广告归因）；低基数/低置信度禁止放大；在途按到货日抵扣，晚于断货日的在途不提前抵扣；只出建议草稿，不自动下采购单。</span>
 		</div>
 
 		<el-tabs v-model="activeTab" type="card" class="merge-tabs">
@@ -238,6 +237,8 @@
 						<span class="tip">规则版本：{{ diagForecast.formulaVersion || '--' }}</span>
 					</div>
 					<el-alert v-if="diagForecast.reason" :title="'判定依据：' + diagForecast.reason" type="info" :closable="false" show-icon class="diag-reason" />
+					<el-alert type="info" :closable="false" show-icon class="diag-reason"
+						title="历史同窗口口径：取「到货年度上一年的同窗口（到货月及后 2 个月）」月销量；例如 2026-12 补 2027 年 1~3 月的货，参考 2026 年 1/2/3 月销量。数据来自销量月表 t_orders_summary_month，按 SKU+站点聚合。" />
 					<div class="diag-section-title">数据窗口核对（缺失项标红，不补零、不臆造）</div>
 					<el-table :data="diagDataItems" border size="mini" class="diag-table">
 						<el-table-column prop="label" label="数据项" width="150" />
@@ -301,7 +302,7 @@ export default {
 				forecast30: '【30天总需求】公式=场景微调后自然需求 + 场景调整后广告增量。基准场景=自然+广告增量；自然按场景系数微调（保守×0.85、基准×1、增长×1.15，上限×1.30）；低基数/低置信度时系数恒为1不放大。含义：未来30天预计总销量，作为补货与逐日模拟的需求基准。来源：场景引擎 v1.1.0。',
 				natural30: '【自然需求】公式=基准需求(近7日日均×0.3 + 近15日日均×0.3 + 近30日日均×0.4，多窗口加权降噪、归一到月)。自然需求保持"去季节基准"，淡旺季系数统一在补货建议层按"到货窗口"加权乘入（季节只作用一次，避免多重叠加）。不含广告归因。来源：需求预测引擎 v1.2.0。',
 				adIncremental30: '【广告增量】公式=相对当前广告策略带来的新增销量预测，不是历史广告归因销售额，不与历史总销量重复相加；可为空按0处理，负数按0。场景调整：保守=0、基准=原值、增长=原值×1.15（低基数/低置信度不提升）。含义：广告投放额外拉动的销量，与自然需求相加得总需求。来源：需求预测引擎 v1.2.0 + 场景引擎 v1.1.0。',
-				confidence: '【置信度】三级判定：HIGH=近7/15日窗口齐备 且 去年同窗口3个月销量齐全；MEDIUM=窗口有波动或缺去年同窗口销量；LOW=低基数（月销<30/新品/断货）或无目标月权重。含义：数据可信度，LOW 或低基数时禁止按权重放大、增长场景退化为基准，须人工确认。点击单元格内问号可查看诊断与补录方向。来源：需求预测引擎 v1.2.0。',
+				confidence: '【置信度】三级判定：HIGH=近7/15日窗口齐备 且 去年同窗口（到货年度上一年的到货月及后2月，如 2026-12 补 2027 年 1~3 月货→取 2026-01/02/03）3个月销量齐全；MEDIUM=窗口有波动或缺去年同窗口销量；LOW=低基数（月销<30/新品/断货）或无目标月权重。含义：数据可信度，LOW 或低基数时禁止按权重放大、增长场景退化为基准，须人工确认。点击单元格内问号可查看诊断与补录方向。来源：需求预测引擎 v1.2.0。',
 				firstStockoutDay: '【首次断货】公式=逐日库存模拟中预计库存首次转负的天数。日均销量=30天总需求÷30，每天扣减销量、按到货日加入在途（晚于需求日的在途不提前抵扣）。含义：预计第几天开始断货；显示"模拟期内不断"表示整个模拟周期(90~180天)库存始终≥0。来源：模拟引擎 v1.0.0。',
 				gapQty: '【缺口量】公式=max(0, 目标覆盖量 − 模拟期内最低预计库存)。目标覆盖量=日均销量 × 30 × 目标覆盖月数（默认3个月）。含义：为达到目标覆盖所缺的件数，衡量断货缺口大小。来源：模拟引擎 v1.0.0。',
 				suggestQty: '【建议补货】公式=max(0, 目标库存 − FBA可售(扣预留) − 有效在途)。目标库存=日均销量×(补货周期+目标覆盖天数+安全库存天数)；日均已乘历史同期叠加系数与到货窗口季节系数(你填的W1~W12淡旺季权重)。含义：建议补货件数；只生成草稿不自动下采购单；清库存标签(C_CLEAR/F_CLEARANCE)强制=0。来源：补货建议引擎 v1.1.0。',
@@ -344,10 +345,20 @@ export default {
 		const q = this.$route && this.$route.query ? this.$route.query : {};
 		if (q.sku) {
 			this.form.sku = q.sku;
-			// 数据质量工作台按 SKU/站点直达：自动切到「智能补货」页签定位该 SKU
-			this.activeTab = 'replenish';
+			// 数据质量工作台按 SKU/站点直达：默认切到「智能补货」页签定位该 SKU；
+			// 需求预测类问题(tab=forecast)则切到「需求预测」并预填其 SKU 筛选。
+			if (q.tab === 'forecast') {
+				this.activeTab = 'forecast';
+				this.fcForm.sku = q.sku;
+			} else {
+				this.activeTab = 'replenish';
+			}
+		} else if (['legacy', 'replenish', 'forecast'].includes(q.tab)) {
+			this.activeTab = q.tab;
 		}
-		if (q.marketplaceid) this.fcForm.marketplaceid = q.marketplaceid;
+		// query.marketplaceid 可能是站点名称(Amazon.com)也可能是站点ID：仅ID可传给需求预测筛选，
+		// 名称为展示口径，直接当 ID 过滤会查无结果。
+		if (q.marketplaceid && !/^Amazon\./i.test(String(q.marketplaceid))) this.fcForm.marketplaceid = q.marketplaceid;
 		this.loadRows();
 		this.loadCount();
 		this.loadForecasts();
@@ -501,10 +512,10 @@ export default {
 				const v = m ? qty[m] : undefined;
 				const ok = has(v) && Number(v) > 0;
 				return {
-					label: '去年' + (i === 0 ? '当月' : i === 1 ? '下月' : '下下月') + (m ? '(' + mName(m) + ')' : '') + '销量',
+					label: '去年同窗口·' + (i === 0 ? '到货月' : i === 1 ? '到货次月' : '到货第三月') + (m ? '(' + mName(m) + ')' : '') + '销量',
 					value: ok ? String(v) : '缺失', missing: !ok,
-					role: '历史同窗口销量，用于校验季节模型外的非季节波动；缺任一月→置信度最多 MEDIUM（不阻断补货）',
-					source: '来自去年订单/销量报表按 sku+站点同步；如为新品无去年数据属正常，无需补录；如为历史同步缺失，恢复去年同月销量数据后重算'
+					role: '历史同窗口销量（到货年度-1）：用于历史叠加系数与置信度校验；缺任一月→置信度最多 MEDIUM（不阻断补货）',
+					source: '销量月表 t_orders_summary_month（到货年度的上一年同月，如 2026-12 补 2027 年 1~3 月货→取 2026-01/02/03）；新品无去年数据属正常；如数据已存在仍缺失，先检查月销同步再重算补货与需求预测'
 				};
 			});
 			return [
@@ -540,9 +551,9 @@ export default {
 				return out;
 			}
 			if (missHist.length) {
-				out.push('【历史同窗口缺失】去年 ' + missHist.map(m => m + '月').join('、') + ' 销量缺失或为0 → 置信度由 HIGH 降为 MEDIUM（不报 NEEDS_DATA、不阻断补货）。补录方向：新品无去年数据属正常，无需处理；若为历史同步缺失，请恢复该 SKU 去年同窗口销量后重算需求预测。');
+				out.push('【历史同窗口缺失】去年同窗口 ' + missHist.map(m => m + '月').join('、') + ' 销量缺失或为0（口径为到货年度上一年的同月，例：2026-12 补 2027 年 1~3 月货 → 参考 2026 年 1/2/3 月）→ 置信度由 HIGH 降为 MEDIUM（不报 NEEDS_DATA、不阻断补货）。补录方向：新品无去年数据属正常；若月销表已有该月销量仍缺失，说明历史窗口取数/重算链路未更新，请重算补货与需求预测。');
 			} else if (f.confidence === 'MEDIUM' && !refMonths.length) {
-				out.push('【无历史同窗口数据】未取得去年同窗口(目标月+后2月)销量 → 置信度最多 MEDIUM。新品/无去年数据属正常；如需提升置信度，请补齐去年同窗口销量后重算。');
+				out.push('【无历史同窗口数据】未取得去年同窗口(到货月及后2月)销量 → 置信度最多 MEDIUM。新品/无去年数据属正常；如需提升置信度，请补齐去年同窗口销量后重算。');
 			}
 			const has = v => v !== null && v !== undefined;
 			if (!has(f.salesMonth) || (has(f.salesMonth) && Number(f.salesMonth) <= 0)) {
@@ -573,15 +584,16 @@ export default {
 </script>
 
 <style scoped>
-.main-sty { padding: 12px; }
+.main-sty { padding: 8px; }
 /* 内嵌原补货建议主列表：去掉其外层 .main-sty 二次内边距，避免双层留白 */
-.legacy-wrap :deep(.main-sty) { padding: 0; }
-.stat-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
-.stat-bar .title { font-size: 16px; font-weight: bold; }
-.stat-bar.inner { margin: 8px 0; }
-.merge-tabs :deep(.el-tabs__header) { margin-bottom: 6px; }
-.insight-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px; background: #f5f7fa; }
-.filter-bar { margin-bottom: 8px; }
+.legacy-wrap :deep(.main-sty) { padding: 0; margin: 0; box-shadow: none; min-height: auto !important; }
+.stat-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.stat-bar .title { font-size: 15px; font-weight: bold; }
+.stat-bar.inner { margin: 4px 0 6px; }
+.merge-tabs :deep(.el-tabs__header) { margin-bottom: 4px; }
+.insight-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; padding: 6px 8px; background: #f5f7fa; }
+.filter-bar { margin-bottom: 4px; }
+.filter-bar :deep(.el-form-item) { margin-bottom: 4px; margin-right: 10px; }
 .tip { color: #909399; font-size: 12px; }
 .drawer-tip { color: #909399; font-size: 12px; margin-bottom: 8px; }
 .sim-stat { display: flex; gap: 10px; margin-top: 12px; }

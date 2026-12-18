@@ -382,19 +382,24 @@ h3 {
 
 .main-sty,
 .app-container {
-	margin: 16px;
-	padding: 16px;
+	margin: 8px;
+	padding: 8px;
 	background-color: #fff;
 	border-radius: 4px;
-	min-height: calc(100vh - 66px) !important;
+	min-height: calc(100vh - 50px) !important;
 	box-shadow: 0 2px 6px 0 rgba(0, 0, 0, 0.1);
 }
 
 .dark .main-sty,
 .dark .app-container {
-	padding: 16px 24px;
+	padding: 8px 12px;
 	background-color: #000;
 }
+
+/* 全站页面留白统一收紧后，顶部/标签页/表格等默认外边距同步收敛，避免出现大片空白 */
+.el-card__body { padding: 12px; }
+.el-tabs__item { padding: 0 14px; }
+.el-form--inline .el-form-item { margin-bottom: 6px; }
 
 /* 表格右侧工具栏样式 */
 .top-right-btn {

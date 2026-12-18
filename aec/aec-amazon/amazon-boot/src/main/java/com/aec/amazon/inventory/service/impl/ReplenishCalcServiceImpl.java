@@ -103,9 +103,11 @@ public class ReplenishCalcServiceImpl {
         DaysalesFormula formula = daysalesFormulaService.selectByShopid(shopid);
         Map<String, Object> seasonCfg = calcMapper.selectSeasonConfig(shopid);
 
-        // ---- P1: 季节来源统一 W1~W12（asin→权重）；P2: 去年月销（asin→月份→月销）----
+        // ---- P1: 季节来源统一 W1~W12（asin→权重）；P2: 历史月销（asin→年份→月份→月销）----
+        // 历史窗口按“到货年度-1”的去年同窗口取数，跨年窗口（如到货月12→窗口12/1/2）需要
+        // 同时读取去年与次年上半年，故一次加载 [今年-1, 今年] 两个年度，按 SKU 的到货月对齐取数。
         Map<String, int[]> weightByAsin = loadWeightByAsin();
-        Map<String, Map<Integer, Integer>> historyByAsin = loadHistoryByAsin(shopid, seasonCfg);
+        Map<String, Map<Integer, Map<Integer, Integer>>> historyByAsin = loadHistoryByAsin(shopid, seasonCfg);
         boolean histEnabled = boolVal(seasonCfg == null ? null : seasonCfg.get("history_weight_enabled"));
         double alpha = clampAlpha(seasonCfg == null ? null : seasonCfg.get("hist_influence_weight"));
         int windowMonths = toInt(seasonCfg, "hist_window_months", 3);
@@ -148,14 +150,21 @@ public class ReplenishCalcServiceImpl {
         return map;
     }
 
-    /** P2: 取去年12个月月销，按 asin 建 索引（同 asin 多行=变体合并求和，仅销量）。 */
-    private Map<String, Map<Integer, Integer>> loadHistoryByAsin(String shopid, Map<String, Object> seasonCfg) {
-        Map<String, Map<Integer, Integer>> map = new HashMap<>();
+    /**
+     * P2: 取历史月销，按 asin → year → month → 月销 建索引（同 asin 多行=变体合并求和，仅销量）。
+     *
+     * <p>2026-12-18 修复：原实现固定取 today.year-1 全年（如 2025 年），而月销表
+     * t_orders_summary_month 的历史只回溯到 2025-11，目标月为 1/2/3 月时去年同窗口
+     * （2025-01/02/03）必然缺失，实际数据在 2026-01/02/03 且系统已落库却读不到。
+     * 现改为加载 [今年-1, 今年] 两个年度，由每条 SKU 的到货月推参考年（到货年-1）对齐取数。</p>
+     */
+    private Map<String, Map<Integer, Map<Integer, Integer>>> loadHistoryByAsin(String shopid, Map<String, Object> seasonCfg) {
+        Map<String, Map<Integer, Map<Integer, Integer>>> map = new HashMap<>();
         if (seasonCfg == null || !boolVal(seasonCfg.get("history_weight_enabled"))) return map;
         java.time.LocalDate today = java.time.LocalDate.now();
-        int lastYear = today.getYear() - 1;
-        String start = lastYear + "-01-01";
-        String end = lastYear + "-12-31";
+        int thisYear = today.getYear();
+        String start = (thisYear - 1) + "-01-01";
+        String end = thisYear + "-12-31";
         try {
             List<Map<String, Object>> rows = calcMapper.selectLastYearMonthlySales(shopid, start, end);
             if (rows == null) return map;
@@ -164,9 +173,11 @@ public class ReplenishCalcServiceImpl {
                 if (asin.isEmpty()) continue;
                 Object pd = row.get("purchase_date");
                 Integer month = monthOfObject(pd);
+                Integer year = yearOfObject(pd);
                 Integer qty = (row.get("quantity") instanceof Number) ? ((Number) row.get("quantity")).intValue() : null;
-                if (month == null || qty == null) continue;
-                Map<Integer, Integer> byMonth = map.computeIfAbsent(asin, k -> new HashMap<>());
+                if (month == null || year == null || qty == null) continue;
+                Map<Integer, Map<Integer, Integer>> byYear = map.computeIfAbsent(asin, k -> new HashMap<>());
+                Map<Integer, Integer> byMonth = byYear.computeIfAbsent(year, k -> new HashMap<>());
                 byMonth.merge(month, Math.max(0, qty), Integer::sum);
             }
         } catch (Exception e) {
@@ -175,15 +186,38 @@ public class ReplenishCalcServiceImpl {
         return map;
     }
 
+    /**
+     * 按到货月对齐“去年同窗口”的滚动年度月销（月份 1..12，供 HistorySeasonEngine 使用）。
+     * 规则：参考年 refYear = 到货年 - 1；月份 m >= targetMonth 取 refYear 年 m 月，
+     * m < targetMonth（跨年窗口，如 targetMonth=12 的 1、2 月）取 refYear+1 年的 m 月；
+     * 该年月在源表不存在则该月不放入（引擎据此判 PARTIAL_HISTORY，不臆造）。
+     */
+    private static List<HistorySeasonEngine.MonthSale> buildRefYearSales(
+            Map<String, Map<Integer, Map<Integer, Integer>>> historyByAsin, String asin,
+            int refYear, int targetMonth) {
+        Map<Integer, Integer> byMonth = new LinkedHashMap<>();
+        Map<Integer, Map<Integer, Integer>> byYear = historyByAsin == null ? null : historyByAsin.get(asin);
+        if (byYear != null) {
+            for (int m = 1; m <= 12; m++) {
+                int y = (m < targetMonth) ? (refYear + 1) : refYear;
+                Map<Integer, Integer> monthMap = byYear.get(y);
+                if (monthMap != null && monthMap.containsKey(m)) {
+                    byMonth.put(m, monthMap.get(m));
+                }
+            }
+        }
+        return toMonthSales(byMonth);
+    }
+
     /** 计算上下文：一次 calculate 内共享，避免每条重复查库。 */
     private static class CalcContext {
         final Map<String, int[]> weightByAsin;
-        final Map<String, Map<Integer, Integer>> historyByAsin;
+        final Map<String, Map<Integer, Map<Integer, Integer>>> historyByAsin;
         final boolean histEnabled;
         final double alpha;
         final int windowMonths;
         final String seasonSource;
-        CalcContext(Map<String, int[]> w, Map<String, Map<Integer, Integer>> h,
+        CalcContext(Map<String, int[]> w, Map<String, Map<Integer, Map<Integer, Integer>>> h,
                     boolean histEnabled, double alpha, int windowMonths, String seasonSource) {
             this.weightByAsin = w; this.historyByAsin = h; this.histEnabled = histEnabled;
             this.alpha = alpha; this.windowMonths = windowMonths; this.seasonSource = seasonSource;
@@ -367,11 +401,12 @@ public class ReplenishCalcServiceImpl {
         if (ctx != null && ctx.histEnabled) {
             String asin = nvl(src.getAsin(), src.getSku());
             int targetMonth = monthOf(arriveDate);
+            int targetYear = yearOf(arriveDate);
+            int refYear = targetYear - 1; // 去年同窗口参考年（如 2026-12 补 2027-01 货 → 参考 2026 年）
             int[] weights = (w12 != null) ? w12 : parsePeakSeasonWeights(src.getWorkbookDetail());
-            Map<Integer, Integer> hist = ctx.historyByAsin.get(asin);
             HistorySeasonEngine.Result hr = historySeasonEngine.compute(
-                    toMonthSales(hist), weights, targetMonth, ctx.windowMonths, ctx.alpha,
-                    true, true, true);
+                    buildRefYearSales(ctx.historyByAsin, asin, refYear, targetMonth), weights, targetMonth,
+                    ctx.windowMonths, ctx.alpha, true, true, true);
             histCoef = hr.histCoef;
             r.setHistCoef(BigDecimal.valueOf(histCoef).setScale(4, RoundingMode.HALF_UP));
             r.setHistIndex(hr.histIndex == null ? null : BigDecimal.valueOf(hr.histIndex).setScale(4, RoundingMode.HALF_UP));
@@ -540,6 +575,23 @@ public class ReplenishCalcServiceImpl {
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.setTime(d);
         return cal.get(java.util.Calendar.MONTH) + 1;
+    }
+
+    private static int yearOf(Date d) {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTime(d);
+        return cal.get(java.util.Calendar.YEAR);
+    }
+
+    /** 从 DB 日期对象(java.sql.Date/LocalDate/String)解析年份。 */
+    private static Integer yearOfObject(Object o) {
+        if (o == null) return null;
+        if (o instanceof java.sql.Date) return ((java.sql.Date) o).toLocalDate().getYear();
+        if (o instanceof java.util.Date) return yearOf((java.util.Date) o);
+        if (o instanceof java.time.LocalDate) return ((java.time.LocalDate) o).getYear();
+        String s = o.toString().trim();
+        try { return Integer.parseInt(s.substring(0, 4)); } catch (Exception ignore) {}
+        return null;
     }
 
     /** 从 DB 日期对象(java.sql.Date/LocalDate/String)解析月份 1..12。 */

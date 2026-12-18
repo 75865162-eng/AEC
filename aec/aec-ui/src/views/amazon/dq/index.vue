@@ -528,14 +528,14 @@ export default {
       // 与后端 t_dq_rule.repair_route 保持一致（2026-12-17 生产实测口径）。
       repairRouteFallback: {
         PRODUCT_OPEN_DATE_MISSING: '/erp/product/localproduct',
-        INVENTORY_HEALTH_NEEDS_DATA: '/amazon/sales/replenish3',
+        INVENTORY_HEALTH_NEEDS_DATA: '/amazon/sales/replenish',
         TAG_NEEDS_DATA: '/erp/product/localproduct',
         STRATEGY_GOAL_MISSING: '/erp/product/localproduct',
         PRODUCT_KEY_MISSING: '/erp/product/localproduct',
-        FORECAST_NO_BASE: '/amazon/sales/replenish3',
-        REPLENISH_SALES_MISSING: '/amazon/sales/replenish3',
-        SEASON_WEIGHT_MISSING: '/amazon/sales/replenish3',
-        SEASON_WEIGHT_RANGE: '/amazon/sales/replenish3',
+        FORECAST_NO_BASE: '/amazon/sales/replenish',
+        REPLENISH_SALES_MISSING: '/amazon/sales/replenish',
+        SEASON_WEIGHT_MISSING: '/amazon/sales/replenish',
+        SEASON_WEIGHT_RANGE: '/amazon/sales/replenish',
         AD_REPORT_DATA_MISSING: '/amazon/a/download',
         AD_REPORT_STALE: '/amazon/a/download',
         PROFIT_COST_MISSING: '/amazon/profit/v2',
@@ -547,42 +547,42 @@ export default {
       guide: { title:'', why:'', steps:[], close:'', route:'', routeLabel:'' },
       repairGuides: {
         REPLENISH_SALES_MISSING: {
-          title: '补货销量基准缺失 —— 系统计算值，需在智能补货中心重算',
+          title: '补货销量基准缺失 —— 系统计算值，需在补货建议重算',
           why: '近30天销量(sales_month)由「订单/销量报表同步 → 汇总 → 补货引擎」自动算出，页面没有手填销量的入口。跳过去直接改不了是正常的，需要走重算链路。',
           steps: [
-            '进入智能补货中心后，用筛选框按该 SKU/站点定位到这条补货结果。',
+            '进入补货建议后，用筛选框按该 SKU/站点定位到这条补货结果。',
             '先在「数据链路监测」确认该 SKU 的订单/销量报表是否成功同步、落库（若 API 未返回或映射失败，重算也不会有数据）。',
             '若上游有销量数据但未同步：先重拉对应站点的订单/销量报表，等数据落库。',
-            '回到智能补货中心，点「正式重算写库」，系统用真实销量重算 sales_month 与补货量。',
+            '回到补货建议，点「正式重算写库」，系统用真实销量重算 sales_month 与补货量。',
             '重算完成后回到本工作台点「增量检测」，该问题自动闭环。'
           ],
           close: '销量由真实订单数据重算补齐，不手工造数；重算后下次扫描此问题自动消失。',
-          route: '/amazon/sales/replenish3', routeLabel: '智能补货中心'
+          route: '/amazon/sales/replenish', routeLabel: '补货建议'
         },
         FORECAST_NO_BASE: {
-          title: '需求预测无基准 —— 系统计算值，需在智能补货中心重算预测',
+          title: '需求预测无基准 —— 系统计算值，需在补货建议重算预测',
           why: 'forecast_30 由需求预测引擎基于多窗口销量算出，无有效月销量则整行判 NEEDS_DATA，页面没有手填入口。',
           steps: [
-            '进入智能补货中心，切到「需求预测」页签，按该 SKU/站点定位。',
+            '进入补货建议，切到「需求预测」页签，按该 SKU/站点定位。',
             '确认该 SKU 近30/15/7天销量是否已同步（在页面的诊断面板可直接看到各窗口销量与缺失项）。',
             '若销量缺失：先补齐订单/销量报表同步，再点「正式重算写库」重算需求预测。',
             '低基数/断货导致的，先补齐断货期销量与库存数据再重算。',
             '重算完成后回本工作台点「增量检测」，问题自动闭环。'
           ],
           close: '预测值随真实销量重算生成；数据齐备后下次扫描自动消失。',
-          route: '/amazon/sales/replenish3', routeLabel: '智能补货中心'
+          route: '/amazon/sales/replenish', routeLabel: '补货建议', tab: 'forecast'
         },
         INVENTORY_HEALTH_NEEDS_DATA: {
-          title: '库存健康分档缺数据 —— 系统计算值，需在智能补货中心重算',
+          title: '库存健康分档缺数据 —— 系统计算值，需在补货建议重算',
           why: '库存健康分档由销量和覆盖天数自动判定（无有效销量/覆盖天数即为 NEEDS_DATA），页面没有手填分档的入口。',
           steps: [
-            '进入智能补货中心，按该 SKU/站点定位到库存健康记录。',
+            '进入补货建议，按该 SKU/站点定位到库存健康记录。',
             '确认该 SKU 的销量基准与 FBA 库存/在途数据是否同步完整。',
             '补齐后点「正式重算写库」，系统按真实销量与库存重新计算健康分档与覆盖天数。',
             '重算完成后回本工作台点「增量检测」，问题自动闭环。'
           ],
           close: '健康分档随真实销量与库存重算生成；数据齐备后下次扫描自动消失。',
-          route: '/amazon/sales/replenish3', routeLabel: '智能补货中心'
+          route: '/amazon/sales/replenish', routeLabel: '补货建议'
         },
         AD_REPORT_DATA_MISSING: {
           title: '广告报表关键数据缺失 —— 需在广告报表下载页重新拉取',
@@ -601,7 +601,7 @@ export default {
           why: 'A/B/C/D/F 五维经营标签由标签引擎基于销量、库存、季节权重、主档目标自动计算；任一维上游数据缺失即 NEEDS_DATA，标签本身没有手填入口。',
           steps: [
             '进入本地产品页后，用筛选框按该 SKU 定位，打开该商品的工作簿/标签面板，查看是哪一维（销量/库存/权重/目标）显示 NEEDS_DATA。',
-            '若为销量不足：到智能补货中心核对销量同步并重算；若为季节权重：在权重面板补齐 12 个月权重；若为经营目标：在策略主档配置 goal。',
+            '若为销量不足：到补货建议核对销量同步并重算；若为季节权重：在权重面板补齐 12 个月权重；若为经营目标：在策略主档配置 goal。',
             '上游数据补齐后，标签引擎会在下次重算时自动把该维从 NEEDS_DATA 更新为真实标签。',
             '回本工作台点「增量检测」，问题自动闭环。'
           ],
@@ -842,6 +842,7 @@ export default {
       else if (asin) query.sku = asin;
       if (asin) query.asin = asin;
       if (marketplace) query.marketplaceid = marketplace;
+      if (this.guide && this.guide.tab) query.tab = this.guide.tab;
       this.guideVisible = false;
       this.$router.push({
         path: route,
