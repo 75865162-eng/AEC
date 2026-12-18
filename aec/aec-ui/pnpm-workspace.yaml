@@ -1,3 +1,7 @@
+allowBuilds:
+  '@parcel/watcher': true
+  core-js: true
+  esbuild: true
 # 安全加固：强制升级含已知漏洞的传递依赖（pnpm 12 从此处读取 overrides）
 overrides:
   unzipper: ">=0.12.5"
