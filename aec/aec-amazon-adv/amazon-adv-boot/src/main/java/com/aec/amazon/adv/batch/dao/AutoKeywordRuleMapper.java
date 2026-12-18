@@ -26,6 +26,7 @@ public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
         "SELECT q.id AS queryid, q.query AS queryText,",
         "  a.campaignId AS campaignid, a.adGroupId AS adgroupid,",
         "  c.name AS campaignName, g.name AS adgroupName,",
+        "  MAX(c.targetingType) AS campaignTargetingType,",
         "  MAX(g.defaultBid) AS adgroupDefaultBid,",
         "  a.bydate AS bydate,",
         "  SUM(a.clicks) AS clicks, SUM(a.cost) AS cost,",
@@ -43,6 +44,7 @@ public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
         "WHERE a.profileid = #{profileid,jdbcType=BIGINT}",
         "  AND a.bydate BETWEEN #{startDate} AND #{endDate}",
         "  AND a.clicks IS NOT NULL",
+        "  AND (c.targetingType IS NULL OR UPPER(c.targetingType) <> 'AUTO')",
         "<if test='campaignid != null'> AND a.campaignId = #{campaignid,jdbcType=BIGINT} </if>",
         "<if test='adgroupid != null'> AND a.adGroupId = #{adgroupid,jdbcType=BIGINT} </if>",
         "GROUP BY q.id, q.query, a.campaignId, a.adGroupId, c.name, g.name, a.bydate",
@@ -62,4 +64,17 @@ public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
                              @Param("adgroupid") BigInteger adgroupid,
                              @Param("keywordText") String keywordText,
                              @Param("matchType") String matchType);
+
+    /** 某广告组本地关键词总数（用于识别亚马逊 SP 每广告组 1000 条关键词上限，已归档不计） */
+    @Select("SELECT COUNT(*) FROM db_amazon_adv.t_amz_adv_keywords " +
+            "WHERE profileid=#{profileid} AND adgroupid=#{adgroupid} " +
+            "AND (state IS NULL OR LOWER(state) <> 'archived')")
+    int countKeywordsInAdgroup(@Param("profileid") BigInteger profileid,
+                               @Param("adgroupid") BigInteger adgroupid);
+
+    /** 广告活动投放类型（AUTO 自动投放活动不允许手动添加关键词） */
+    @Select("SELECT targetingType FROM db_amazon_adv.t_amz_adv_campaigns " +
+            "WHERE profileid=#{profileid} AND campaignId=#{campaignid} LIMIT 1")
+    String selectCampaignTargetingType(@Param("profileid") BigInteger profileid,
+                                       @Param("campaignid") BigInteger campaignid);
 }
