@@ -411,10 +411,10 @@ if [ "$USE_SYSTEMD" -eq 1 ]; then
     log "[start] ui 档位，后端无需重启"
   else
     # P1-09 滚动重启：逐服务 stop→start→等 Actuator 健康 UP 再下一个，网关最后重启。
-    # 所需端口：gateway=8099 admin=8100 erp=8101 amazon=8102 amazon-adv=8103 data=8104 ai=8110
-    # context-path：admin=/admin erp=/erp amazon=/amazon amazon-adv=/amazonadv data=/mdata；gateway/ai 无。
-    svc_port() { case "$1" in gateway) echo 8099;; admin) echo 8100;; erp) echo 8101;; amazon) echo 8102;; amazon-adv) echo 8103;; data) echo 8104;; ai) echo 8110;; *) echo "";; esac; }
-    svc_ctx() { case "$1" in admin) echo "/admin";; erp) echo "/erp";; amazon) echo "/amazon";; amazon-adv) echo "/amazonadv";; data) echo "/mdata";; *) echo "";; esac; }
+    # 所需端口：gateway=8099 admin=8100 erp=8101 amazon=8102 amazon-adv=8103 data=8104 gen=8107 ai=8110
+    # context-path：admin=/admin erp=/erp amazon=/amazon amazon-adv=/amazonadv data=/mdata gen=/code；gateway/ai 无。
+    svc_port() { case "$1" in gateway) echo 8099;; admin) echo 8100;; erp) echo 8101;; amazon) echo 8102;; amazon-adv) echo 8103;; data) echo 8104;; gen) echo 8107;; ai) echo 8110;; *) echo "";; esac; }
+    svc_ctx() { case "$1" in admin) echo "/admin";; erp) echo "/erp";; amazon) echo "/amazon";; amazon-adv) echo "/amazonadv";; data) echo "/mdata";; gen) echo "/code";; *) echo "";; esac; }
     order=""; gw=""
     for svc in $RESTART_SVCS; do
       if [ "$svc" = "gateway" ]; then gw="gateway"; else order="$order $svc"; fi

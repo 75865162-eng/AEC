@@ -41,5 +41,18 @@ public interface IProductCatalogItemService extends IRunAmazonService{
 	 */
 	Map<String, Object> refreshAllMissingNames();
 
- 
+	/**
+	 * 从亚马逊 Catalog API（includedData=relationships）批量拉回父ASIN/父子关系，
+	 * 回填 t_product_info.parentAsin / parentMarketplace / isparent（子→父、父→子双向）。
+	 * 按 ASIN 批量查询（每批20），单批失败不阻断其它批；limit<=0 表示指定授权+站点全量。
+	 * @return 统计结果 scanned/batches/parentSet/parentMarked/childUpdated/standalone/failed
+	 */
+	Map<String, Object> refreshParentRelations(AmazonAuthority auth, String marketplaceid, int limit);
+
+	/**
+	 * 全量拉回所有 (授权,站点) 的父ASIN关系（异步由 controller 触发），
+	 * 每站点内部按 ASIN 批量查 Catalog relationships 并回填。
+	 */
+	Map<String, Object> refreshAllParentRelations();
+
 }

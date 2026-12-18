@@ -678,6 +678,218 @@ public class ProductCatalogItemServiceImpl implements IProductCatalogItemService
 	}
 
 	/**
+	 * 从亚马逊 Catalog API 拉回父ASIN/父子关系并回填商品主档。
+	 * 仅取 includedData=relationships（2022-04-01），按 ASIN 每批 20 个查询，
+	 * 子商品写入 parentAsin/parentMarketplace/isparent=false；父商品的子ASIN回填其 parentAsin 并置 isparent=true。
+	 */
+	@Override
+	public Map<String, Object> refreshParentRelations(AmazonAuthority auth, String marketplaceid, int limit) {
+		Map<String, Object> stat = new HashMap<String, Object>();
+		int scanned = 0, batches = 0, parentSet = 0, parentMarked = 0,
+				childUpdated = 0, standalone = 0, failed = 0, skipped = 0;
+		if (auth == null || StrUtil.isBlank(marketplaceid)) {
+			stat.put("error", "auth/marketplaceid required");
+			return stat;
+		}
+		LambdaQueryWrapper<ProductInfo> q = new LambdaQueryWrapper<ProductInfo>();
+		q.eq(ProductInfo::getAmazonAuthId, new BigInteger(auth.getId()))
+		 .eq(ProductInfo::getMarketplaceid, marketplaceid)
+		 .isNotNull(ProductInfo::getAsin).ne(ProductInfo::getAsin, "")
+		 .eq(ProductInfo::getInvalid, false)
+		 .orderByAsc(ProductInfo::getAsin);
+		if (limit > 0) q.last("LIMIT " + Math.min(limit, 5000));
+		List<ProductInfo> products = iProductInfoService.list(q);
+		if (products == null || products.isEmpty()) {
+			stat.put("scanned", 0);
+			return stat;
+		}
+		scanned = products.size();
+		// ASIN -> 该 ASIN 对应的全部商品行（同 ASIN 可能多 SKU 行）
+		Map<String, List<ProductInfo>> byAsin = new LinkedHashMap<String, List<ProductInfo>>();
+		for (ProductInfo p : products) {
+			if (p == null || StrUtil.isBlank(p.getAsin())) continue;
+			byAsin.computeIfAbsent(p.getAsin().trim(), k -> new ArrayList<ProductInfo>()).add(p);
+		}
+		List<String> asins = new ArrayList<String>(byAsin.keySet());
+		List<String> includedData = new ArrayList<String>();
+		includedData.add("relationships");
+		auth.setUseApi("searchCatalogItems");
+		CatalogApi api = apiBuildService.getCatalogApi(auth);
+		for (List<String> chunk : GeneralUtil.getListByPageSize(asins, 20)) {
+			batches++;
+			// searchCatalogItems 限流约 2 req/s，批间节流避免 429
+			if (batches > 1) {
+				try { Thread.sleep(600); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+			}
+			try {
+				ItemSearchResults res = api.searchCatalogItems(
+						Arrays.asList(marketplaceid), chunk, "ASIN", includedData,
+						null, null, null, null, null, 20, null, null);
+				if (res == null || res.getItems() == null) {
+					skipped += chunk.size();
+					continue;
+				}
+				Set<String> returned = new HashSet<String>();
+				for (Item item : res.getItems()) {
+					if (item == null || StrUtil.isBlank(item.getAsin())) continue;
+					String asin = item.getAsin().trim();
+					List<ProductInfo> rows = byAsin.get(asin);
+					if (rows == null || rows.isEmpty()) continue;
+					returned.add(asin);
+					int[] c = applyParentRelationships(auth, marketplaceid, asin, item, rows);
+					parentSet += c[0];
+					parentMarked += c[1];
+					childUpdated += c[2];
+					if (c[3] == 1) standalone++;
+				}
+				skipped += (chunk.size() - returned.size());
+			} catch (Exception e) {
+				failed += chunk.size();
+				log.warn("refreshParentRelations: batch failed market={}, asins={}, err={}",
+						marketplaceid, chunk.size(), e.getMessage());
+			}
+		}
+		stat.put("marketplaceid", marketplaceid);
+		stat.put("scanned", scanned);
+		stat.put("batches", batches);
+		stat.put("parentSet", parentSet);
+		stat.put("parentMarked", parentMarked);
+		stat.put("childUpdated", childUpdated);
+		stat.put("standalone", standalone);
+		stat.put("skipped", skipped);
+		stat.put("failed", failed);
+		log.info("refreshParentRelations 完成: market={}, scanned={}, batches={}, parentSet={}, parentMarked={}, childUpdated={}, standalone={}, skipped={}, failed={}",
+				marketplaceid, scanned, batches, parentSet, parentMarked, childUpdated, standalone, skipped, failed);
+		return stat;
+	}
+
+	@Override
+	public Map<String, Object> refreshAllParentRelations() {
+		Map<String, Object> stat = new HashMap<String, Object>();
+		int groups = 0, scanned = 0, parentSet = 0, parentMarked = 0, childUpdated = 0, standalone = 0, failed = 0;
+		// 取所有有效且有 ASIN 的商品，按 (授权,站点) 分组
+		LambdaQueryWrapper<ProductInfo> q = new LambdaQueryWrapper<ProductInfo>();
+		q.isNotNull(ProductInfo::getAsin).ne(ProductInfo::getAsin, "")
+		 .eq(ProductInfo::getInvalid, false);
+		List<ProductInfo> all = iProductInfoService.list(q);
+		if (all == null || all.isEmpty()) return stat;
+		Map<String, String[]> keys = new LinkedHashMap<String, String[]>();
+		for (ProductInfo p : all) {
+			if (p == null || StrUtil.isBlank(p.getAsin()) || p.getAmazonAuthId() == null
+					|| StrUtil.isBlank(p.getMarketplaceid())) continue;
+			String k = p.getAmazonAuthId() + "|" + p.getMarketplaceid();
+			keys.putIfAbsent(k, new String[]{String.valueOf(p.getAmazonAuthId()), p.getMarketplaceid()});
+		}
+		for (String[] key : keys.values()) {
+			AmazonAuthority auth = amazonAuthorityService.getById(key[0]);
+			if (auth == null) continue;
+			groups++;
+			try {
+				Map<String, Object> one = refreshParentRelations(auth, key[1], 0);
+				scanned += viaInt(one.get("scanned"));
+				parentSet += viaInt(one.get("parentSet"));
+				parentMarked += viaInt(one.get("parentMarked"));
+				childUpdated += viaInt(one.get("childUpdated"));
+				standalone += viaInt(one.get("standalone"));
+				failed += viaInt(one.get("failed"));
+			} catch (Exception e) {
+				log.warn("refreshAllParentRelations group failed: auth={}, market={}, err={}",
+						key[0], key[1], e.getMessage());
+			}
+		}
+		stat.put("groups", groups);
+		stat.put("scanned", scanned);
+		stat.put("parentSet", parentSet);
+		stat.put("parentMarked", parentMarked);
+		stat.put("childUpdated", childUpdated);
+		stat.put("standalone", standalone);
+		stat.put("failed", failed);
+		log.info("refreshAllParentRelations 完成: groups={}, scanned={}, parentSet={}, parentMarked={}, childUpdated={}, standalone={}, failed={}",
+				groups, scanned, parentSet, parentMarked, childUpdated, standalone, failed);
+		return stat;
+	}
+
+	private static int viaInt(Object o) { return o == null ? 0 : ((Number) o).intValue(); }
+
+	/**
+	 * 应用一条 Catalog Item 的 relationships 到对应商品行。
+	 * @return [parentSet, parentMarked, childUpdated, standaloneFlag]
+	 */
+	private int[] applyParentRelationships(AmazonAuthority auth, String marketplaceid,
+										   String asin, Item item, List<ProductInfo> rows) {
+		int parentSet = 0, parentMarked = 0, childUpdated = 0, standalone = 0;
+		List<ItemRelationshipsByMarketplace> relList = item.getRelationships();
+	boolean hasRelation = false;
+		if (relList != null) {
+			for (ItemRelationshipsByMarketplace rels : relList) {
+				if (rels == null || rels.getRelationships() == null) continue;
+				String mp = StrUtil.isBlank(rels.getMarketplaceId()) ? marketplaceid : rels.getMarketplaceId();
+				for (ItemRelationship rela : rels.getRelationships()) {
+					if (rela == null) continue;
+					List<String> parents = rela.getParentAsins();
+					if (parents != null && !parents.isEmpty()) {
+						String parentAsin = null;
+						for (String pa : parents) { if (StrUtil.isNotBlank(pa)) { parentAsin = pa.trim(); break; } }
+						if (parentAsin != null) {
+							hasRelation = true;
+							for (ProductInfo info : rows) {
+								if (!parentAsin.equals(info.getParentAsin())
+										|| !mp.equals(info.getParentMarketplace())
+										|| Boolean.TRUE.equals(info.getIsparent())) {
+									info.setParentAsin(parentAsin);
+									info.setParentMarketplace(mp);
+									info.setIsparent(false);
+									iProductInfoService.updateById(info);
+									parentSet++;
+								}
+							}
+							List<ProductInfo> pRows = iProductInfoService.selectByAsin(auth.getId(), parentAsin, mp);
+							if (pRows != null) {
+								for (ProductInfo p : pRows) {
+									if (StrUtil.isBlank(p.getParentAsin()) && !Boolean.TRUE.equals(p.getIsparent())) {
+										p.setIsparent(true);
+										iProductInfoService.updateById(p);
+										parentMarked++;
+									}
+								}
+							}
+						}
+					}
+					List<String> children = rela.getChildAsins();
+					if (children != null && !children.isEmpty()) {
+						for (String ca : children) {
+							if (StrUtil.isBlank(ca)) continue;
+							hasRelation = true;
+							List<ProductInfo> cRows = iProductInfoService.selectByAsin(auth.getId(), ca.trim(), mp);
+							if (cRows == null) continue;
+							for (ProductInfo c : cRows) {
+								if (!asin.equals(c.getParentAsin())
+										|| !mp.equals(c.getParentMarketplace())
+										|| Boolean.TRUE.equals(c.getIsparent())) {
+									c.setParentAsin(asin);
+									c.setParentMarketplace(mp);
+									c.setIsparent(false);
+									iProductInfoService.updateById(c);
+									childUpdated++;
+								}
+							}
+						}
+						for (ProductInfo info : rows) {
+							if (StrUtil.isBlank(info.getParentAsin()) && !Boolean.TRUE.equals(info.getIsparent())) {
+								info.setIsparent(true);
+								iProductInfoService.updateById(info);
+								parentMarked++;
+							}
+						}
+					}
+				}
+			}
+		}
+		if (!hasRelation) standalone = 1;
+		return new int[]{parentSet, parentMarked, childUpdated, standalone};
+	}
+
+	/**
 	 * 全量补全所有残缺商品名：遍历所有 name 为空且有 asin 的商品，按 (授权, 站点) 分组，
 	 * 逐组循环调用 fillMissingNames(200) 直到补不动。幂等（仅补 name IS NULL），
 	 * 供 quartz 无参自愈入口调用。

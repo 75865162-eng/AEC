@@ -50,7 +50,7 @@ public class ReplenishController {
 
     // ==================== 建议主页面 ====================
 
-    @ApiOperation("补货建议分页列表(groupBy=parentsku 时按父SKU=本地SKU 聚合)")
+    @ApiOperation("补货建议分页列表(groupBy=parentsku 时按亚马逊父ASIN关系聚合)")
     @PostMapping("/list")
     public Result<IPage<ReplenishResultVo>> list(@RequestBody ReplenishResultDTO dto) {
         UserInfo u = UserInfoContext.get();

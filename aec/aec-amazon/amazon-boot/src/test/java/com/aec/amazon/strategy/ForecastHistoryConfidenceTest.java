@@ -9,11 +9,11 @@ import java.math.BigDecimal;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 需求预测置信度单测（v1.3.0 口径：只衡量输入数据完备度）：
+ * 需求预测置信度单测（v1.5.0 口径：P0 加权日均唯一基数 + 只衡量输入数据完备度）：
  *   - 当前窗口齐备 + 历史同窗口三月齐全 → HIGH
  *   - 历史缺任一月 / 未取得 → MEDIUM（不报 NEEDS_DATA、不改 forecast）
- *   - 无目标权重 → LOW；低基数只标 lowBaseRisk 并限制放大，不再把置信度打成 LOW
- *   - 无有效月销量基准 → NEEDS_DATA（没有预测，不是低置信度）
+ *   - 无目标权重 → LOW；低基数只标 lowBaseRisk（权重系数仍按 1~10 倍），不再把置信度打成 LOW
+ *   - 无有效 P0 加权日均(avgSales) / data_enough=0 → NEEDS_DATA（没有预测，不是低置信度）
  */
 public class ForecastHistoryConfidenceTest {
 
@@ -26,8 +26,10 @@ public class ForecastHistoryConfidenceTest {
         f.setSalesSeven(210);
         f.setSalesFifteen(450);
         f.setSalesMonth(900); // 日均30 >= 30，非低基数
-        f.setMode(DemandForecastEngine.MODE_BASE_MONTH);
+        f.setAvgSales(new BigDecimal("30.00")); // P0 加权日均（唯一基数）
+        f.setDataEnough(true);                   // P0 数据充足
         f.setTargetWeight(BigDecimal.valueOf(100)); // 有目标权重，非 noTargetWeight
+        f.setBaseWeight(BigDecimal.valueOf(100));
         return f;
     }
 
@@ -63,16 +65,18 @@ public class ForecastHistoryConfidenceTest {
         f.setSalesMonth(10); // < 30 → 低基数
         engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true); // 历史齐全
         assertEquals(DemandForecastEngine.CONF_HIGH, f.getConfidence(),
-                "低基数是独立风险标记，数据完备仍应 HIGH（禁止放大由 lowBaseRisk 控制）");
+                "低基数是独立风险标记，数据完备仍应 HIGH");
         assertTrue(Boolean.TRUE.equals(f.getLowBaseRisk()));
-        // 低基数仍必须阻止权重放大：targetWeight=200 时 natural 不得被放大
+        // 权重用法统一：低基数不拦截权重系数，R=目标月50÷当前月10=5 倍
         ProductDemandForecast g = new ProductDemandForecast();
         g.setSalesMonth(10);
-        g.setMode(DemandForecastEngine.MODE_BASE_MONTH);
-        g.setTargetWeight(BigDecimal.valueOf(200));
+        g.setAvgSales(new BigDecimal("2.00"));
+        g.setDataEnough(true);
+        g.setTargetWeight(BigDecimal.valueOf(50));
+        g.setBaseWeight(BigDecimal.valueOf(10));
         engine.evaluate(g, null, 11, false, false, BigDecimal.ZERO, true);
-        assertEquals(0, g.getNaturalForecast().compareTo(new BigDecimal("10.00")),
-                "低基数时权重系数恒为1，不放大");
+        assertEquals(0, g.getNaturalForecast().compareTo(new BigDecimal("300.00")),
+                "低基数时权重仍按 50÷10=5 倍计算：P0加权日均2×30×5=300");
     }
 
     @Test
@@ -86,20 +90,40 @@ public class ForecastHistoryConfidenceTest {
     }
 
     @Test
-    public void no_month_sales_is_NEEDS_DATA_not_LOW() {
+    public void no_avg_sales_is_NEEDS_DATA_not_LOW() {
         ProductDemandForecast f = base();
-        f.setSalesMonth(0);
+        f.setAvgSales(null);
         engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true);
         assertEquals(DemandForecastEngine.CONF_NEEDS_DATA, f.getConfidence(),
-                "无月销量基准 → NEEDS_DATA（没有预测，不是低置信度）");
+                "无 P0 加权日均 → NEEDS_DATA（没有预测，不是低置信度）");
         assertNull(f.getForecast30());
     }
 
     @Test
-    public void no_target_weight_takes_precedence_over_history() {
+    public void data_not_enough_is_NEEDS_DATA() {
         ProductDemandForecast f = base();
-        engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true); // 历史齐全但下面清掉权重
-        // 用无权重输入重算：sw=null 且 f.targetWeight 未设
+        f.setDataEnough(false);
+        engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true);
+        assertEquals(DemandForecastEngine.CONF_NEEDS_DATA, f.getConfidence(),
+                "P0 data_enough=0 → NEEDS_DATA，与 P0 补货建议一致");
+        assertNull(f.getForecast30());
+    }
+
+    @Test
+    public void p0_base_single_formula_user_example() {
+        // 当月权重10、到货月权重50 → R=5；近30天销量50对应的P0加权日均=50/30≈1.67 → 自然需求=1.67×30×5=250.5
+        ProductDemandForecast f = base();
+        f.setAvgSales(new BigDecimal("1.6667"));
+        f.setTargetWeight(BigDecimal.valueOf(50));
+        f.setBaseWeight(BigDecimal.valueOf(10));
+        engine.evaluate(f, null, 11, false, false, BigDecimal.ZERO, true);
+        assertEquals(0, f.getNaturalForecast().compareTo(new BigDecimal("250.01")),
+                "P0加权日均1.6667×30×R5=250.01（四舍五入2位）");
+        assertEquals(DemandForecastEngine.MODE_P0_AVG_DAILY, f.getMode());
+    }
+
+    @Test
+    public void no_target_weight_takes_precedence_over_history() {
         ProductDemandForecast g = base();
         g.setTargetWeight(null);
         engine.evaluate(g, null, 11, false, false, BigDecimal.ZERO, true);
