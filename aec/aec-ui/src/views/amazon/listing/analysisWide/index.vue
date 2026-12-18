@@ -86,7 +86,7 @@
 
 		<div class="caliber-bar el-white-bg">
 			<el-tag type="success" size="small" effect="plain">口径：下单日 stat_date</el-tag>
-			<span class="caliber-text">销量/销售额/利润均按所选日期区间聚合（订单报表下单日）；毛利润 profit = 手册 28 项公式加项之和（费用为负，ASIN 行不含 G3 店铺级费用）；公式版本 <b>{{ profitFormulaVer || 'formula-v1.0-handbook-28' }}</b>；无结算费用/成本数据不补零，显示 “-”。</span>
+			<span class="caliber-text">销量/销售额/利润均按所选日期区间聚合（订单报表下单日）；销售额按手册口径 <b>排除取消/多渠道/Pending 金额</b>（Pending 计订单量与销量、不计金额）；毛利润 profit = 手册 28 项公式加项之和（费用为负，ASIN 行不含 G3 店铺级费用）；公式版本 <b>{{ profitFormulaVer || 'formula-v1.0-handbook-28' }}</b>；区间内订单未全部结算时毛利润不计算、不补零，显示 “-”。</span>
 			<el-button class="ic-btn" size="small" @click="openRecon">口径与对账 12 条</el-button>
 		</div>
 
@@ -469,9 +469,9 @@ const COL_DEF = {
 	adSales:{title:'广告销售额',width:'120',group:'ad',sortable:true,fmt:'money'},
 	adAcos:{title:'ACoS',width:'100',group:'ad',sortable:true,fmt:'ratio'},
 	/* 手册口径（2026-12-18）：下单日 stat_date 区间聚合，与销量/销售额同区间同源 */
-	salePrice:{title:'销售额',width:'110',group:'sale',fmt:'money'},
-	saleNum:{title:'区间销量',width:'95',group:'sale',fmt:'int'},
-	orderNum:{title:'区间订单量',width:'105',group:'sale',fmt:'int'},
+	salePrice:{title:'销售额(下单日)',width:'125',group:'sale',fmt:'money'},
+	saleNum:{title:'销量(下单日)',width:'110',group:'sale',fmt:'int'},
+	orderNum:{title:'订单量(下单日)',width:'120',group:'sale',fmt:'int'},
 	profit:{title:'毛利润(手册口径)',width:'130',group:'profit',fmt:'money'},
 	profitRate:{title:'毛利率',width:'95',group:'profit',fmt:'marginPct'},
 	refundPrice:{title:'退款',width:'100',group:'profit',fmt:'money'},
@@ -524,7 +524,7 @@ const COL_DEF = {
 
 // 涉及公式计算的列 -> 表头问号悬停展示的口径说明(与后端SQL口径保持一致)
 const FORMULA = {
-	sales7:'区间销量：所选日期区间（下单日 stat_date）内订单商品数之和（含 Pending 数量；取消/移除/多渠道剔除），来自 fact_order_asin_day 桥表',
+	sales7:'区间销量：所选日期区间（下单日 stat_date）内订单商品数之和（含 Pending 数量；取消/移除/多渠道剔除），来自 fact_order_asin_day 事实层，与销量(下单日)同源',
 	sales15:'15日销量：近15天订单商品数之和，取自销售汇总快照 t_product_in_order',
 	sales30:'30日销量：近30天订单商品数之和，取自销售汇总快照 t_product_in_order',
 	order7:'区间订单量：所选区间内 COUNT(DISTINCT order_id) 去重订单数（fact_order_asin_day 桥表）',
@@ -538,9 +538,9 @@ const FORMULA = {
 	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
 	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
 	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	profit:'毛利润 profit（手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 归集，G3 店铺级费用（月租、未归因广告等）不摊入 ASIN 行；无结算费用数据时返回 NULL 不补零。',
+	profit:'毛利润 profit（手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 归集，G3 店铺级费用（月租、未归因广告等）不摊入 ASIN 行；仅当该 SKU-日应结算订单已全部结算时输出，否则返回 NULL 不补零、不估算。',
 	profitRate:'毛利率 = 毛利润 profit ÷ 销售额 salePrice × 100%（同区间同口径）；销售额≤0 或无利润数据显示 --',
-	salePrice:'销售额 salePrice = Σ 订单行 item_price（订单报表），排除取消/多渠道，与日销汇总同口径；按所选区间（下单日 stat_date）聚合',
+	salePrice:'销售额 salePrice = Σ 订单行 item_price（订单报表），排除取消/多渠道/Pending 金额（Pending 计数量、不计金额，手册 §1.4）；按所选区间（下单日 stat_date）聚合',
 	refundPrice:'退款 refundPrice = 结算 Refund 交易 9 类金额行之和（Principal/Tax/Shipping/Promotion/Commission/RefundCommission/ShippingChargeback/Other 等），按退款日 posted_date 归集，费用为负',
 	refundNum:'退款量 refundNum = 退货报表（t_amz_returns_report）按退款日去重 quantity 之和（不按 9 类金额行数量计）',
 	purchaseRefundPrice:'原单退款 purchaseRefundPrice = 退款金额回挂原下单日 stat_date 的合计，与 refundPrice 互斥，不重复进利润公式',
@@ -872,6 +872,8 @@ const SUM_COLS = ['sales7','sales15','sales30','order7','order30','unitsOrdered'
 	'salePrice','saleNum','orderNum','profit','refundPrice','refundNum','promotionPrice','promotionTotalAmount',
 	'amazonCommissionPrice','shippingPrice','adTotalCost','storageFeeAmount','serviceFeeAmount','purchaseCost',
 	'headTripPrice','compensationAmount','revenueAmount','otherPriceAmount','taxPrice','withheldTaxAmount',
+	'giftWrapAmount','shippingChargeAmount','shippingChargebackAmount','giftwrapChargebackAmount',
+	'orderOtherPriceAmount','purchaseRefundPrice','evaluationFee','customAsinFee',
 	'fbaFulfillable','fbaAvailable','fbaInbound','reservedTransfers','reservedProcessing',
 	'reservedCustomerOrders','inboundWorking','inboundShipped','inboundReceiving','fbaUnsellable',
 	'researching','suggestedReplenish','age0to90','age91to180','age181to270','age271to365','age365plus',
@@ -880,16 +882,34 @@ function getSummaries({ columns, data }) {
 	const sums = [];
 	const sum = {};
 	SUM_COLS.forEach(k => sum[k] = 0);
+	// 手册 §4.5-b：合计行比率按 Σ分子 ÷ Σ分母 重算；缺利润的行不参与利润合计与毛利率分母
+	let profitValSum = 0, profitSaleBase = 0, hasProfit = false;
+	let finalProfitSum = 0, finalRevBase = 0, hasFinalProfit = false;
 	data.forEach(r => {
 		SUM_COLS.forEach(k => { const v = Number(r[k]); if (!isNaN(v)) sum[k] += v; });
+		if (r.profit !== null && r.profit !== undefined && r.profit !== '' && !isNaN(Number(r.profit))) {
+			hasProfit = true; profitValSum += Number(r.profit); profitSaleBase += Number(r.salePrice) || 0;
+		}
+		if (r.finalProfit !== null && r.finalProfit !== undefined && r.finalProfit !== '' && !isNaN(Number(r.finalProfit))) {
+			hasFinalProfit = true; finalProfitSum += Number(r.finalProfit); finalRevBase += Number(r.netRevenue) || 0;
+		}
 	});
 	columns.forEach((col, idx) => {
 		const p = col.property;
 		if (idx === 0) { sums[idx] = '合计'; return; }
-		if (SUM_COLS.includes(p)) { sums[idx] = fmtNumRaw(sum[p]); return; }
-		// 利润率为统一引擎口径，前端无 Σ最终利润/Σ净收入 分母，无法按"先汇总分子分母再相除"给出可信合计率。
-		// 算术平均会让小销售额 SKU 与大销售额 SKU 等权、误导经营判断，故合计行统一显示 '--'（NEEDS_DATA）。
-		if (p === 'finalMargin' || p === 'profitRate') { sums[idx] = '--'; return; }
+		if (SUM_COLS.includes(p)) {
+			const isMoney = COL_DEF[p] && COL_DEF[p].fmt === 'money';
+			sums[idx] = isMoney ? fmtMoneyRaw(sum[p]) : fmtNumRaw(sum[p]);
+			return;
+		}
+		if (p === 'profitRate') {
+			sums[idx] = (hasProfit && profitSaleBase > 0) ? (profitValSum / profitSaleBase * 100).toFixed(2) + '%' : '--';
+			return;
+		}
+		if (p === 'finalMargin') {
+			sums[idx] = (hasFinalProfit && finalRevBase > 0) ? (finalProfitSum / finalRevBase * 100).toFixed(2) + '%' : '--';
+			return;
+		}
 		if (p === 'adAcos') { sums[idx] = sum.adSales ? (sum.adSpend / sum.adSales * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCtr') { sums[idx] = sum.adImpressions ? (sum.adClicks / sum.adImpressions * 100).toFixed(2) + '%' : '-'; return; }
 		if (p === 'adCpc') { sums[idx] = sum.adClicks ? (sum.adSpend / sum.adClicks).toFixed(2) : '-'; return; }
@@ -899,6 +919,7 @@ function getSummaries({ columns, data }) {
 	return sums;
 }
 function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 1 }); }
+function fmtMoneyRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 </script>
 
 <style scoped="scoped">
