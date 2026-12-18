@@ -119,7 +119,9 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             BigDecimal avgSales = toDec(r.get("avgSales"));
             Integer salesMonth = toInt(r.get("salesMonth"));
             boolean dataEnough = isTrue(r.get("dataEnough"));
-            String confidence = fc == null ? "LOW" : str(fc.get("confidence"));
+            // 无预测记录按数据完备度记为 NEEDS_DATA（不是低置信度）
+            String confidence = fc == null ? "NEEDS_DATA" : str(fc.get("confidence"));
+            if (confidence.isEmpty()) confidence = "NEEDS_DATA";
             boolean lowBase = (salesMonth == null || salesMonth < 30) || !dataEnough
                     || (fc != null && isTrue(fc.get("lowBaseRisk")));
 
