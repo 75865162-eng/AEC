@@ -66,7 +66,9 @@
 						<template #default="{ row }">
 							<template v-if="col.prop === 'imageUrl'">
 								<el-image v-if="row.imageUrl" :src="row.imageUrl" :preview-src-list="[row.imageUrl]"
-									fit="cover" style="width:40px;height:40px" />
+									fit="cover" style="width:40px;height:40px" :hide-on-click-modal="true">
+									<template #error><span class="cell-null">无图</span></template>
+								</el-image>
 								<span v-else class="cell-null">-</span>
 							</template>
 							<template v-else-if="col.prop === 'profit'">
@@ -318,7 +320,7 @@ const COLUMNS = [
 
 // 表头口径提示（赛狐手册字段定义；缺失/未接入字段明确标注）
 const FORMULA = {
-	imageUrl: '商品主图：取自商品主档图片（t_picture），为当前快照（DIM 维度，不参与聚合）。',
+	imageUrl: '商品主图：取自商品主档图片（t_picture），经统一图片服务转为可访问 URL（同全站图片列规则），为当前快照（不参与聚合）。',
 	dimLabel: '当前统计维度值：ASIN / 父ASIN / MSKU / SKU / 店铺（分组名 · 站点）/ 业务员 / 开发员。',
 	title: '商品名称：商品主档标题（当前快照，DIM 维度）。',
 	asin: 'ASIN：订单行/商品主档 ASIN（DIM 维度，不参与数值聚合）。',

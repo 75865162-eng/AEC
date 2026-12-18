@@ -58,10 +58,13 @@ public class ProfitFactService {
 
     private final JdbcTemplate jdbc;
     private final ProfitFactMapper mapper;
+    /** 复用全站统一图片 URL 规则：localdisk/... → bucketPath（https://aecob.com/photo/...）；http 链接原样返回。 */
+    private final com.aec.common.mvc.FileUpload fileUpload;
 
-    public ProfitFactService(JdbcTemplate jdbc, ProfitFactMapper mapper) {
+    public ProfitFactService(JdbcTemplate jdbc, ProfitFactMapper mapper, com.aec.common.mvc.FileUpload fileUpload) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.fileUpload = fileUpload;
     }
 
     // =====================================================================
@@ -864,6 +867,7 @@ public class ProfitFactService {
             String brand = dm == null ? null : str(dm.get("brand"));
             String title = dm == null ? null : str(dm.get("title"));
             String image = dm == null ? null : str(dm.get("image"));
+            if (nonBlank(image)) image = fileUpload.getPictureImage(image); // 统一转可访问 URL，避免相对路径破图
             String ownerName = dm == null ? null : str(dm.get("ownerName"));
             String operatorName = dm == null ? null : str(dm.get("operatorName"));
             Object ownerRaw = dm == null ? null : dm.get("owner");
