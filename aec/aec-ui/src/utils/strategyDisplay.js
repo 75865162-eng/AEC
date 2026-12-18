@@ -22,9 +22,15 @@ export async function enrichRowsWithImages(rows, opts = {}) {
 	}
 	if (skus.length === 0) return rows;
 	try {
-		const res = await p1StrategyApi.productImages(skus);
-		const d = res && (res.data !== undefined ? res.data : res);
-		const map = (d && typeof d === 'object') ? d : {};
+		// 分批请求：整页 SKU 一次拼进 GET 查询串会超过服务端 URL 上限（8KB）返回 414
+		const map = {};
+		const BATCH = 60;
+		for (let i = 0; i < skus.length; i += BATCH) {
+			const chunk = skus.slice(i, i + BATCH);
+			const res = await p1StrategyApi.productImages(chunk);
+			const d = res && (res.data !== undefined ? res.data : res);
+			if (d && typeof d === 'object') Object.assign(map, d);
+		}
 		for (const r of rows) {
 			if (!r || formatSkuImage(r)) continue; // 已有图片字段，不覆盖
 			const s = r[skuKey] == null ? '' : String(r[skuKey]);

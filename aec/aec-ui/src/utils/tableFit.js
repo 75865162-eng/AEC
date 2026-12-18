@@ -49,9 +49,11 @@ function fitOne(table) {
 		}
 	}
 	const reserve = Math.max(0, bottom - rect.bottom);
-	const avail = vh - rect.top - reserve - 6;
+	// 底部预留 24px：吸收表格数据加载后工具栏/统计卡换行导致的布局位移，避免分页被挤出视口
+	const footPad = 24;
+	const avail = vh - rect.top - reserve - footPad;
 	// 只放大不缩小；最小 180，最大不超过视口剩余
-	const target = Math.max(orig, Math.min(avail, vh - rect.top - 6), 180);
+	const target = Math.max(orig, Math.min(avail, vh - rect.top - footPad), 180);
 	if (Math.abs(target - rect.height) < 2) return;
 	style.height = Math.round(target) + 'px';
 }
