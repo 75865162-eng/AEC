@@ -230,6 +230,9 @@
 						<div class="recon-card highlight"><span>店铺经营利润</span><b>{{ fmtPlain(shopSummary.shopProfit) }}</b></div>
 						<div class="recon-card"><span>区间销售额 salePrice</span><b>{{ fmtPlain(shopSummary.salePrice) }}</b></div>
 					</div>
+					<div class="pdd-hint-inline" v-if="shopSummary.noSaleFee != null" style="margin-top:6px">
+						口径勾稽：列表毛利润合计仅统计有销售额行（无销售额行按手册不计算利润）；无销售额行费用 {{ fmtPlain(shopSummary.noSaleFee) }} 已计入店铺经营利润。
+					</div>
 				</div>
 				<div class="pdd-section">
 					<div class="pdd-section-title">对账验收 12 条 <span class="pdd-hint-inline">（PASS 通过 / FAIL 不通过 / SKIP 未接入或数据不足）</span></div>
@@ -646,7 +649,14 @@ function handleQuery() {
 		params.compareBegin = cmpRange.value[0];
 		params.compareEnd = cmpRange.value[1];
 	}
-	return productAnalysisWideApi.wideListByPeriod(params).then(res => {
+	const doWide = (p, retries) => productAnalysisWideApi.wideListByPeriod(p).catch(err => {
+		// 仅网络层失败（无响应，如服务滚动重启瞬间）重试 2 次；业务/HTTP 错误直接抛出
+		if (retries > 0 && (!err || !err.response)) {
+			return new Promise(r => setTimeout(r, 2000)).then(() => doWide(p, retries - 1));
+		}
+		throw err;
+	});
+	return doWide(params, 2).then(res => {
 		const rows = (res.data && res.data.records) || [];
 		state.tableData.records = rows;
 		state.tableData.total = (res.data && res.data.total) || 0;

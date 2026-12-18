@@ -626,18 +626,29 @@ public class ProfitFactService {
                 + "GROUP BY f.fee_code, d.fee_name, d.formula_field, d.group_name ORDER BY amount", begin, end);
         BigDecimal g3Total = BigDecimal.ZERO;
         for (Map<String, Object> m : detail) g3Total = g3Total.add(dec(m.get("amount")) == null ? BigDecimal.ZERO : dec(m.get("amount")));
+        // 与对账 01 一致：ΣASIN 毛利润 = Σ(salePrice + 全部 ASIN 费用项)，不含 G3；此前漏加 salePrice 会把费用合计误当利润
         BigDecimal asinProfit = jdbc.queryForObject(
-                "SELECT SUM(value) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric IN ("
-                + metricInList() + ") AND metric <> 'salePrice' AND metric <> 'customShopFee'", BigDecimal.class, begin, end);
+                "SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric IN ("
+                + metricInList() + ")", BigDecimal.class, begin, end);
         if (asinProfit == null) asinProfit = BigDecimal.ZERO;
         BigDecimal salePrice = jdbc.queryForObject(
-                "SELECT SUM(value) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='salePrice'", BigDecimal.class, begin, end);
+                "SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='salePrice'", BigDecimal.class, begin, end);
+        if (salePrice == null) salePrice = BigDecimal.ZERO;
+        // 无销售额行费用：行级按手册不计算利润(profit=NULL)，店铺级汇总仍承担该费用；单列披露，便于与列表毛利润合计勾稽
+        BigDecimal noSaleFee = jdbc.queryForObject(
+                "SELECT IFNULL(SUM(x.fee),0) FROM (SELECT f.sku, f.marketplace_id, f.amazon_auth_id, "
+                + " SUM(CASE WHEN f.metric='salePrice' THEN f.value ELSE 0 END) sp, "
+                + " SUM(CASE WHEN f.metric<>'salePrice' THEN f.value ELSE 0 END) fee "
+                + " FROM fact_metric_daily f WHERE f.stat_date BETWEEN ? AND ? AND f.metric IN (" + metricInList() + ") "
+                + " GROUP BY f.sku, f.marketplace_id, f.amazon_auth_id) x WHERE x.sp <= 0", BigDecimal.class, begin, end);
+        if (noSaleFee == null) noSaleFee = BigDecimal.ZERO;
         Map<String, Object> head = new LinkedHashMap<>();
         head.put("begin", begin); head.put("end", end);
         head.put("asinProfit", asinProfit);
         head.put("g3Profit", g3Total);
         head.put("shopProfit", asinProfit.add(g3Total));
         head.put("salePrice", salePrice);
+        head.put("noSaleFee", noSaleFee);
         head.put("g3Detail", detail);
         return List.of(head);
     }
