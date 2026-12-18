@@ -44,7 +44,7 @@ import lombok.RequiredArgsConstructor;
  *  - 补货总周期 leadDays 按实际物流路径，两条路径不叠加：
  *    路径1 国内直发FBA = 采购 + 国内处理 + 头程 + FBA接收
  *    路径2 海外仓中转 = 采购 + 国内处理 + 头程(国内->海外仓) + 海外仓处理 + FBA接收
- *  - 目标库存 targetStock = avgSales * (leadDays + targetCoverDays)
+ *  - 目标库存 targetStock = avgSales * (leadDays + targetCoverDays + safeDays)
  *  - 建议补货 suggestQty = MAX(0, targetStock - inventoryPosition)
  *  - 最终量 finalQty = 按 MOQ 与包装倍数向上取整（MOQ 优先）
  *  - 覆盖天数 coverDays = inventoryPosition / avgSales（avgSales<=0 时为 null，不除零）
@@ -431,7 +431,7 @@ public class ReplenishCalcServiceImpl {
 
         // ---- 建议补货量（库存位置法 + MOQ/包装取整；日均已按淡旺季因子调整）----
         if (dataEnough && effAvg > 0) {
-            int target = (int) Math.ceil(effAvg * (leadDays + coverTarget));
+            int target = (int) Math.ceil(effAvg * (leadDays + coverTarget + safeDays));
             int suggest = Math.max(0, target - position);
             r.setTargetStock(target);
             r.setSuggestQty(suggest);

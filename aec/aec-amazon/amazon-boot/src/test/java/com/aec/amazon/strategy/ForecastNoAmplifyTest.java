@@ -45,8 +45,9 @@ public class ForecastNoAmplifyTest {
         assertEquals(0, f.getForecast90().compareTo(f.getForecast30()),
                 "forecast90 必须等于 forecast30（不放大）");
         assertTrue(DemandForecastEngine.CALC_VERSION.startsWith("v1.1.0")
-                        || DemandForecastEngine.CALC_VERSION.startsWith("v1.2.0"),
-                "版本应为 v1.1.0+（冻结不放大口径），v1.2.0 起额外纳入历史同窗口置信度");
+                        || DemandForecastEngine.CALC_VERSION.startsWith("v1.2.0")
+                        || DemandForecastEngine.CALC_VERSION.startsWith("v1.3.0"),
+                "版本应为 v1.1.0+（冻结不放大口径），v1.2.0 纳入历史同窗口，v1.3.0 置信度与低基数解耦");
     }
 
     /** P1 需求预测：带广告增量时，60/90 同样沿用含广告的 30 日总需求 */

@@ -96,15 +96,15 @@
 					<el-tooltip placement="top" popper-class="formula-tip-popper">
 						<template #content>
 							<div class="formula-tip">
-								<div><b>【到货月预估月销量】</b>（可手工反推）</div>
+								<div><b>【到货月预估月销量】</b>（仅本页 P0 补货引擎口径）</div>
 								<div>① 基准月销量 B = 近30天销量（列“30日销量”，不含广告增量）</div>
-								<div>② 当前月档位 Ct = 当前自然月权重（W1~W12，10~100，100=中性；未维护默认10）</div>
-								<div>③ 到货月档位 Tt = 到货月权重，到货月=今天 + 总补货周期 leadDays（生产+国内+头程+清关+FBA入仓各段之和）</div>
-								<div>④ <b>预估月销量 = B × 档位比 R</b>，其中 <b>R = Tt ÷ Ct</b>（保留 2 位小数）</div>
-								<div>⑤ 影响因子 F = <b>1 + (R − 1) × 强度</b>（强度=补货规则→影响因子页“影响强度”，0~100% 对应系数 0~1，默认 0%）</div>
-								<div>⑥ 生效日均 = 加权日均 × F；建议补货量 = ⌈生效日均 × (总补货周期 + 目标覆盖天数)⌉ − 库存位置（再按 MOQ/包装取整）</div>
-								<div><b>例</b>：B=100 件，Ct=10，Tt=20 → R=20÷10=2，预估月销量=100×2=200 件；若强度=20% → F=1+(2−1)×0.2=1.2 → 加权日均×1.2 参与补货量</div>
-								<div><b>不生效（R=1、F=1，按原销量不调整）</b>：影响因子开关关闭 / 强度=0 / 档位缺失或≤0 / 近30天销量≤0</div>
+								<div>② 当前月档位 Ct = 当前自然月权重（W1~W12，10~100，100=中性；按 ASIN 匹配权重表，无则回退工作簿 peakSeasonWeights）</div>
+								<div>③ 到货月档位 Tt = 到货月权重，到货月=今天 + 总补货周期 leadDays（采购+国内处理+头程+FBA接收；海外中转路径另加海外仓处理）</div>
+								<div>④ <b>预估月销量 = B × 档位比 R</b>，其中 <b>R = Tt ÷ Ct</b></div>
+								<div>⑤ 影响因子 F = <b>1 + (R − 1) × 强度</b>（强度=补货规则→淡旺季“影响强度”，0~100% 对应系数 0~1；F≤0 时取 0.0001）</div>
+								<div>⑥ 生效日均 = 加权日均 × F（再乘历史系数 histCoef）；建议补货量 = ⌈生效日均 × (补货总周期 + 目标覆盖天数 + 安全库存天数)⌉ − 库存位置（再按 MOQ/包装取整）</div>
+								<div><b>例</b>：B=100 件，Ct=10，Tt=20 → R=2，预估月销量=200 件；强度=20% → F=1+(2−1)×0.2=1.2 → 加权日均×1.2 参与补货量</div>
+								<div><b>不生效（显示“-”，F=1 按原销量不调整）</b>：淡旺季开关关闭 / 强度=0 / 当前月或到货月权重缺失(≤0) / 近30天销量≤0 / 权重数据缺失</div>
 							</div>
 						</template>
 						<el-icon><QuestionFilled /></el-icon>
@@ -124,11 +124,11 @@
 						<template #content>
 							<div class="formula-tip">
 								<div><b>【历史同期销量叠加系数 histCoef】</b></div>
-								<div>① 历史指数 = 去年同窗口(到货月及后2月)日均销量 ÷ 去年全年日均销量（销量取自 t_orders_summary_month，参考年=到货年度-1）</div>
-								<div>② 系统指数 = 窗口月权重日历天数加权均值 ÷ 全年权重日历天数加权均值</div>
-								<div>③ <b>histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)</b>（α=补货规则→历史权重页“影响权重”，0~50%，默认20%）</div>
-								<div>④ 最终预测日均 = 加权日均 × 影响因子 F × histCoef</div>
-								<div><b>不生效（1.00）</b>：历史权重开关关闭 / α=0 / 去年同窗口三个月销量缺失或为0 / SKU/站点/店铺不匹配</div>
+								<div>① 历史指数 = 去年同窗口（到货年度上一年的到货月及后2月）日均销量 ÷ 去年全年日均销量（销量取自销量月表 t_orders_summary_month，按 ASIN 聚合，参考年到货年度-1，跨年窗口自动取次年1/2月）</div>
+								<div>② 系统指数 = 窗口月权重日历天数加权均值 ÷ 全年权重日历天数加权均值（W1~W12）</div>
+								<div>③ <b>histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)</b>（α=补货规则→历史权重“影响权重”，0~100%，默认20%）</div>
+								<div>④ 最终预测日均 = 加权日均 × 季节影响因子 F × histCoef（P3 智能补货另乘到货窗口季节系数）</div>
+								<div><b>不生效（1.00）</b>：历史权重开关关闭 / α=0 / 去年同窗口三个月任一缺失或窗口销量为0 / 全年销量为0 / SKU/站点/店铺不匹配</div>
 							</div>
 						</template>
 						<el-icon><QuestionFilled /></el-icon>
@@ -174,7 +174,7 @@
 			<el-table-column v-if="col('priority')" label="优先级" width="110" align="center">
 				<template #header>
 					<span>优先级</span>
-					<el-tooltip content="点击状态标签可置顶该状态" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
+					<el-tooltip content="点击优先级标签可置顶该优先级（再次点击取消置顶）" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
 				</template>
 				<template #default="scope">
 					<el-tag :type="priorityType(scope.row.priority)" size="small"

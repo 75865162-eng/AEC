@@ -58,8 +58,9 @@ public class ReplenishScenarioEngine {
         s.setConfidence(confidence);
         s.setLowBaseRisk(lowBaseRisk);
 
-        // 无有效自然需求 → NEEDS_DATA，不补零
+        // 无有效自然需求 → NEEDS_DATA，不补零；置信度记为 NEEDS_DATA（没有预测，不是低置信度）
         if (natural30 == null || natural30.compareTo(BigDecimal.ZERO) <= 0) {
+            s.setConfidence("NEEDS_DATA");
             s.setNaturalForecast30(null);
             s.setAdIncremental30(null);
             s.setForecast30(null); s.setForecast60(null); s.setForecast90(null);

@@ -219,7 +219,7 @@
 		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
 		<if test="confidence != null and confidence != ''"> AND confidence = #{confidence} </if>
 		<if test="marketplaceid != null and marketplaceid != ''"> AND marketplaceid = #{marketplaceid} </if>
-		ORDER BY FIELD(confidence,'LOW','MEDIUM','HIGH'), sku
+		ORDER BY FIELD(confidence,'LOW','MEDIUM','HIGH','NEEDS_DATA'), sku
 		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
 	</select>
 	<insert id="upsertForecast" parameterType="com.aec.amazon.strategy.pojo.entity.ProductDemandForecast">

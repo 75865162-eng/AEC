@@ -119,7 +119,8 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             Map<String, Object> fc = forecastMap.get(key(sku, market));
             BigDecimal natural = fc == null ? null : toDec(fc.get("naturalForecast"));
             BigDecimal adInc = fc == null ? null : toDec(fc.get("adIncremental"));
-            String confidence = fc == null ? "LOW" : str(fc.get("confidence"));
+            String confidence = fc == null ? "NEEDS_DATA" : str(fc.get("confidence"));
+            if (confidence.isEmpty()) confidence = "NEEDS_DATA";
             boolean lowBase = fc != null && isTrue(fc.get("lowBaseRisk"));
 
             // 季节权重：asin+站点精确 → asin 回灌 → 父级继承 → 阶段判定 + 数量系数
