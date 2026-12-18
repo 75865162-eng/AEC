@@ -32,6 +32,9 @@ public class DqDetectEngine {
     private final JdbcTemplate jdbcTemplate;
     private final DqIssueMapper issueMapper;
 
+    @jakarta.annotation.Resource
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     public DqDetectEngine(JdbcTemplate jdbcTemplate, DqIssueMapper issueMapper) {
         this.jdbcTemplate = jdbcTemplate;
         this.issueMapper = issueMapper;
@@ -74,6 +77,19 @@ public class DqDetectEngine {
             }
             throw new IllegalStateException("规则 check_sql 执行失败: " + rule.getRuleCode() + " -> " + e.getMessage(), e);
         }
+        // 性能：逐行 upsert + evidence 若自动提交，每条都走一次网络往返；大规则（2700+ 行）
+        // 单条耗时 30-40s，全量扫描 143s 超出调度 HTTP 读超时。整条规则的写入放在一个事务内提交，
+        // 单次扫描可降到秒级；SQL 查询错误仍在事务外记录 SYNC_ERROR，不随回滚丢失。
+        if (transactionManager != null) {
+            org.springframework.transaction.support.TransactionTemplate tt =
+                    new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            Integer result = tt.execute(status -> writeIssueRows(rule, rows, runId));
+            return result == null ? 0 : result;
+        }
+        return writeIssueRows(rule, rows, runId);
+    }
+
+    private int writeIssueRows(DqRule rule, List<Map<String, Object>> rows, Long runId) {
         int n = 0;
         Date now = new Date();
         for (Map<String, Object> row : rows) {

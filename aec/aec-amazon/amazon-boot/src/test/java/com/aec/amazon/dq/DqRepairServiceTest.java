@@ -31,8 +31,8 @@ public class DqRepairServiceTest {
     public void capabilityPurchaseCostTargetsSourceTableNotDerived() {
         Map<String, Object> c = svc.repairCapability("PROFIT_COST_MISSING");
         assertEquals(Boolean.TRUE, c.get("supported"));
-        // 关键：必须写成本源表，不能写派生利润结果表（否则被重算覆盖）
-        assertEquals("t_amz_settlement_summary_sku_month.local_fifo_cost", c.get("targetTable"));
+        // 关键：必须写真实成本源表（本地物料主档 price，事实层/ProfitV2 均以此兜底），不能写派生利润结果表
+        assertEquals("db_erp.t_erp_material.price", c.get("targetTable"));
         assertTrue(((Collection<?>) c.get("fields")).contains("purchaseCost"));
     }
 
