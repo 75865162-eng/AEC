@@ -6,12 +6,15 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -34,6 +37,7 @@ import com.aec.amazon.adv.batch.dq.ConditionEvaluator;
 import com.aec.amazon.adv.batch.action.AutoKeywordAction;
 import com.aec.amazon.adv.batch.service.IAutoKeywordService;
 import com.aec.amazon.adv.common.pojo.BaseException;
+import com.aec.amazon.adv.sp.pojo.AmzAdvKeywords;
 import com.aec.amazon.adv.sp.service.IAmzAdvKeywordsService;
 import com.aec.common.user.UserInfo;
 import com.github.miemiedev.mybatis.paginator.domain.PageBounds;
@@ -323,10 +327,11 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                     // 错误随返回值 error 字段带回，供定时任务汇总与页面右上角展示。
                     writeError = truncate(String.valueOf(ex.getMessage()), 500);
                     log.error("[auto-keyword] 规则{}写Amazon失败: {}", ruleId, writeError, ex);
+                    String failReason = shortWriteError(ex);
                     for (AutoKeywordLog lg : pendingLogs) {
                         // P0 表达层：失败原因用简短中文短句，不回显异常对象/JSON；
                         // 技术明细仍由 writeError 经返回值 error 字段与服务端日志记录。
-                        lg.setReason(Reason.WRITE_FAILED);
+                        lg.setReason(failReason);
                     }
                     // 独立事务写 FAILED，确保失败日志不被主事务回滚吞掉（页面右上角告警依赖此记录）
                     auditWriter.writeAudits(pendingLogs, "FAILED");
@@ -455,11 +460,12 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
                 ruleMapper.updateByPrimaryKeySelective(upd);
             } catch (Exception ex) {
                 log.error("[auto-keyword] 规则{}手动执行候选词失败: {}", ruleId, ex.getMessage(), ex);
+                String failReason = shortWriteError(ex);
                 for (AutoKeywordLog lg : pendingLogs) {
-                    lg.setReason(Reason.WRITE_FAILED); // P0：短句，不回显异常/JSON
+                    lg.setReason(failReason); // P0：短句，不回显异常/JSON
                     upsertManualAudit(lg, "FAILED");
                 }
-                throw new BaseException(Reason.WRITE_FAILED);
+                throw new BaseException(failReason);
             }
         }
 
@@ -472,6 +478,119 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
         res.put("preview", 0);
         res.put("skipped", skipped + (wanted.size() - toCreate.size()));
         res.put("execTime", execTime);
+        return res;
+    }
+
+    /**
+     * 手动再次执行选中的失败日志：按日志里已保存的档案/活动/广告组/搜索词/匹配方式/竞价逐条重新写 Amazon。
+     * 不做整体事务：远程调用逐条成功或失败，分别落审计（ADDED/FAILED/SKIP_DUP），互不影响。
+     * 单次最多 50 条，前端会按 10 条分批调用，避免 Nginx 60s 超时。
+     */
+    @Override
+    public Map<String, Object> retryFailed(List<Long> logIds, UserInfo operator) {
+        if (logIds == null || logIds.isEmpty()) throw new BaseException("请先勾选要再次执行的失败记录");
+        Set<Long> ids = new LinkedHashSet<Long>();
+        for (Long id : logIds) if (id != null) ids.add(id);
+        if (ids.isEmpty()) throw new BaseException("请先勾选要再次执行的失败记录");
+        if (ids.size() > 50) throw new BaseException("单次最多再次执行 50 条，请分批重试");
+        UserInfo user = (operator != null) ? operator : systemUser();
+
+        int added = 0, failed = 0, skipped = 0;
+        List<Map<String, Object>> details = new ArrayList<Map<String, Object>>();
+        for (Long id : ids) {
+            AutoKeywordLog lg = logMapper.selectByPrimaryKey(id);
+            Map<String, Object> detail = new HashMap<String, Object>();
+            detail.put("id", id);
+            if (lg == null) {
+                skipped++;
+                detail.put("result", "SKIP");
+                detail.put("reason", "记录不存在");
+                details.add(detail);
+                continue;
+            }
+            detail.put("queryText", lg.getQueryText());
+            detail.put("adgroupId", lg.getAdgroupid() == null ? null : String.valueOf(lg.getAdgroupid()));
+            if (!"FAILED".equalsIgnoreCase(String.valueOf(lg.getAction()))) {
+                skipped++;
+                detail.put("result", "SKIP");
+                detail.put("reason", "仅失败记录可再次执行");
+                details.add(detail);
+                continue;
+            }
+            String queryText = lg.getKeywordText() != null && !lg.getKeywordText().trim().isEmpty()
+                    ? lg.getKeywordText().trim()
+                    : (lg.getQueryText() == null ? null : lg.getQueryText().trim());
+            if (queryText == null || queryText.isEmpty() || lg.getProfileid() == null
+                    || lg.getCampaignid() == null || lg.getAdgroupid() == null || lg.getBid() == null) {
+                failed++;
+                String msg = "信息不全，无法再次执行";
+                lg.setAction("FAILED");
+                lg.setReason(msg);
+                lg.setExecTime(new Date());
+                auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                detail.put("result", "FAILED");
+                detail.put("reason", msg);
+                details.add(detail);
+                continue;
+            }
+            String matchType = normalizeMatchType(lg.getMatchType(), true);
+            // 本地关键词表已存在同名同匹配：不重复写 Amazon，日志转为 SKIP_DUP
+            if (ruleMapper.countExistingKeyword(lg.getProfileid(), lg.getAdgroupid(), queryText, matchType) > 0) {
+                skipped++;
+                lg.setAction("SKIP_DUP");
+                lg.setReason(Reason.DUP);
+                lg.setExecTime(new Date());
+                auditWriter.writeAudits(Collections.singletonList(lg), "SKIP_DUP");
+                detail.put("result", "SKIPPED");
+                detail.put("reason", Reason.DUP);
+                details.add(detail);
+                continue;
+            }
+            try {
+                JSONObject kw = new JSONObject();
+                kw.put("keywordtext", queryText);
+                kw.put("matchtype", matchType);
+                kw.put("bid", lg.getBid());
+                kw.put("campaignid", lg.getCampaignid());
+                kw.put("adgroupid", lg.getAdgroupid());
+                kw.put("state", "ENABLED");
+                JSONArray arr = new JSONArray();
+                arr.add(kw);
+                List<AmzAdvKeywords> created = amzAdvKeywordsService.amzCreateKeywords(
+                        user, String.valueOf(lg.getProfileid()), arr);
+                if (created != null && !created.isEmpty() && created.get(0).getKeywordid() != null) {
+                    lg.setKeywordId(created.get(0).getKeywordid());
+                }
+                added++;
+                lg.setKeywordText(queryText);
+                lg.setMatchType(matchType);
+                lg.setAction("ADDED");
+                lg.setReason("再次执行成功：" + statsReason(lg));
+                lg.setExecTime(new Date());
+                auditWriter.writeAudits(Collections.singletonList(lg), "ADDED");
+                detail.put("result", "ADDED");
+                detail.put("reason", "再次执行成功");
+            } catch (Exception ex) {
+                failed++;
+                String failReason = shortWriteError(ex);
+                log.error("[auto-keyword] 规则{}再次执行失败 logId={}: {}", lg.getRuleId(), id,
+                        truncate(String.valueOf(ex.getMessage()), 500), ex);
+                lg.setAction("FAILED");
+                lg.setReason(failReason);
+                lg.setExecTime(new Date());
+                auditWriter.writeAudits(Collections.singletonList(lg), "FAILED");
+                detail.put("result", "FAILED");
+                detail.put("reason", failReason);
+            }
+            details.add(detail);
+        }
+        Map<String, Object> res = new HashMap<String, Object>();
+        res.put("ok", true);
+        res.put("requested", ids.size());
+        res.put("added", added);
+        res.put("failed", failed);
+        res.put("skipped", skipped);
+        res.put("details", details);
         return res;
     }
 
@@ -894,6 +1013,32 @@ public class AutoKeywordServiceImpl implements IAutoKeywordService {
     }
 
     // ---------- 工具 ----------
+    /** 把亚马逊/接口异常收敛为运营可读的短原因，避免只显示笼统的“写入失败” */
+    private static String shortWriteError(Throwable ex) {
+        String m = ex == null || ex.getMessage() == null ? "" : String.valueOf(ex.getMessage());
+        String lower = m.toLowerCase();
+        if (lower.contains("exceeds the limit") || lower.contains("too_high")) {
+            return "广告组关键词数量已达上限";
+        }
+        if (lower.contains("already exists") || m.contains("已存在")) {
+            return "关键词已存在";
+        }
+        if (lower.contains("unauthorized") || lower.contains("invalid_client")
+                || lower.contains("access denied") || lower.contains("401")) {
+            return "授权失效，请重新授权";
+        }
+        if (lower.contains("timeout") || lower.contains("timed out")) {
+            return "亚马逊接口超时，请稍后重试";
+        }
+        return Reason.WRITE_FAILED;
+    }
+
+    private static String statsReason(AutoKeywordLog lg) {
+        return "点击" + (lg.getClicks() == null ? 0 : lg.getClicks())
+                + " 转化" + (lg.getConversions() == null ? 0 : lg.getConversions())
+                + " ACOS" + pct(lg.getAcos());
+    }
+
     /** 按列长度截断，避免写入 varchar(N) 时 Data too long */
     private static String truncate(String s, int max) {
         if (s == null) return null;

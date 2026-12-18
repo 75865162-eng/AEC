@@ -28,6 +28,9 @@ public interface IAutoKeywordService {
     /** 手动执行候选清单中选中的词；仍受全局 dryRun 开关约束 */
     Map<String, Object> executeCandidates(Long ruleId, List<String> candidateKeys, UserInfo operator);
 
+    /** 手动再次执行选中的失败日志（真实写入 Amazon，逐条更新审计结果） */
+    Map<String, Object> retryFailed(List<Long> logIds, UserInfo operator);
+
     /** 定时入口：扫描所有 ENABLED 规则 */
     Map<String, Object> executeAll();
 
