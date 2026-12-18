@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# =============================================================================
+# 云电脑（WorkBuddy 沙箱）一键交付：编辑升级 -> 合并远端 -> commit/push -> 构建 -> 传包 -> 部署 -> 验收
+# =============================================================================
+# 目标：把散落在 README 的手工命令串成一条可复用、幂等、带门禁的链路。
+#       服务器零编译红线不变：本脚本所有编译都在云电脑侧完成，服务器只接收+切换。
+#
+# 用法:
+#   bash scripts/cloud-deliver.sh [阶段] [--apply]
+#   阶段（默认 all）:
+#     preflight  环境/凭据/端口自检，只读，不联网改动
+#     sync       git fetch + 合并远端 main（保留双方修改，冲突则停）
+#     build      前端 pnpm build + build-release.sh 构建 thin 发布包
+#     push       commit（若有改动）+ push（PAT 临时注入）+ 校验 0/0；默认 dry-run 只打印
+#     transfer   传 tar.gz + .sha256 到服务器 incoming
+#     deploy     服务器 dry-run 校验；--apply 时执行实际切换
+#     accept     服务器 acceptance.sh 验收（默认轻量；CHECK_FULL=1 走 --full）
+#     all        依次 sync -> build -> push -> transfer -> deploy -> accept
+#
+# 门禁（--apply）:
+#   不带 --apply：push/deploy 只做预演与校验，不写 GitHub、不切生产。默认安全。
+#   带 --apply  ：按阶段真正执行 push 与生产切换。
+#
+# 凭据（均不入库、不回显）:
+#   PAT  : 环境变量 AEC_GITHUB_PAT，或 /opt/aec/config/github-pat（600）
+#   SSH  : /opt/aec/config/ssh.env（600，导出 AEC_SSH_HOST/USER/PASS/PORT）
+#         也可直接由外部环境变量注入（优先级：环境变量 > 受控文件）
+#
+# 关联脚本（均已存在，勿重复造轮子）:
+#   scripts/build-release.sh            云电脑预构建 thin 发布包
+#   scripts/preflight-audit.sh          静态问题扫描
+#   scripts/ssh_run.py                  paramiko 传输/执行封装
+#   deploy/aec-p0/deploy-release.sh     生产端接收（dry-run/--apply）
+#   deploy/aec-p0/acceptance.sh         生产端 9+ 项验收
+# =============================================================================
+set -uo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CFG="/opt/aec/config"
+PAT_FILE="$CFG/github-pat"
+SSH_ENV_FILE="$CFG/ssh.env"
+SG_BRANCH="${AEC_BRANCH:-main}"
+SERVER_REMOTE="${AEC_SERVER_REMOTE:-origin}"
+INCOMING="/opt/aec/incoming"
+APPLY=0
+
+log() { echo "[$(date '+%H:%M:%S')] $*"; }
+fail() { echo "[FATAL] $*" >&2; exit 1; }
+
+# ---- 参数解析 ----
+STAGE="all"
+for a in "$@"; do
+  case "$a" in
+    --apply) APPLY=1 ;;
+    preflight|sync|build|push|transfer|deploy|accept|all) STAGE="$a" ;;
+    -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) fail "未知参数: $a" ;;
+  esac
+done
+
+# ---- 凭据装载（不回显）----
+load_pat() {
+  [ -n "${AEC_GITHUB_PAT:-}" ] && return
+  [ -f "$PAT_FILE" ] && AEC_GITHUB_PAT="$(tr -d '\r\n' < "$PAT_FILE")"
+  [ -n "${AEC_GITHUB_PAT:-}" ] || fail "缺少 GitHub PAT：设置 AEC_GITHUB_PAT 或 $PAT_FILE"
+}
+load_ssh() {
+  if [ -f "$SSH_ENV_FILE" ]; then
+    set -a; . "$SSH_ENV_FILE"; set +a
+  fi
+  : "${AEC_SSH_HOST:=43.143.28.153}" "${AEC_SSH_USER:=ubuntu}" "${AEC_SSH_PORT:=22}"
+  : "${AEC_SSH_PASS:?缺少 AEC_SSH_PASS：设置环境变量或 $SSH_ENV_FILE}"
+  export AEC_SSH_HOST AEC_SSH_USER AEC_SSH_PORT AEC_SSH_PASS
+}
+ssh_exec() { python3.11 "$REPO/scripts/ssh_run.py" "$@"; }
+git_remote_with_pat() {
+  # token 临时注入 URL，不写入 git config；用完即弃
+  echo "https://x-access-token:${AEC_GITHUB_PAT}@github.com/75865162-eng/aec.git"
+}
+
+# ---- 阶段实现 ----
+stage_preflight() {
+  log "=== preflight 自检 ==="
+  local rc=0
+  command -v git >/dev/null && echo "  [OK] git" || { echo "  [FAIL] git"; rc=1; }
+  command -v mvn >/dev/null && echo "  [OK] mvn" || { echo "  [FAIL] mvn"; rc=1; }
+  command -v node >/dev/null && echo "  [OK] node $(node -v)" || { echo "  [FAIL] node"; rc=1; }
+  command -v pnpm >/dev/null && echo "  [OK] pnpm $(pnpm -v)" || { echo "  [FAIL] pnpm"; rc=1; }
+  [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] && echo "  [OK] JDK17 $JAVA_HOME" \
+    || echo "  [WARN] JAVA_HOME 未设（build 阶段会尝试探测）"
+  python3.11 -c 'import paramiko' 2>/dev/null && echo "  [OK] paramiko" || { echo "  [FAIL] paramiko"; rc=1; }
+  # 静态问题扫描（失败仅告警，交由人工确认，不阻断）
+  bash "$REPO/scripts/preflight-audit.sh" "$REPO" >/tmp/aec-preflight-audit.log 2>&1 \
+    && echo "  [OK] preflight-audit 静态扫描" \
+    || echo "  [WARN] preflight-audit 有问题，详见 /tmp/aec-preflight-audit.log"
+  # 磁盘
+  local avail; avail="$(df -Pk "$REPO" | awk 'NR>1{print $4}')"
+  echo "  [INFO] 可用磁盘 $(( ${avail:-0} / 1024 / 1024 ))G（构建建议 ≥ 10G）"
+  # 凭据连通性（只读）
+  load_pat
+  local code
+  code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -H "Authorization: Bearer $AEC_GITHUB_PAT" https://api.github.com/user 2>/dev/null || echo 000)
+  [ "$code" = "200" ] && echo "  [OK] GitHub PAT 有效" || { echo "  [FAIL] GitHub PAT 无效(HTTP $code)"; rc=1; }
+  load_ssh
+  ssh_exec test >/dev/null 2>&1 && echo "  [OK] SSH 连通 $AEC_SSH_HOST" || { echo "  [FAIL] SSH 不通"; rc=1; }
+  echo "  [INFO] 远端同步: $(git -C "$REPO" rev-list --left-right --count HEAD...@{u} 2>/dev/null || echo 'n/a') (ahead/behind)"
+  return $rc
+}
+
+stage_sync() {
+  log "=== sync: fetch + 合并远端 $SG_BRANCH（保留双方） ==="
+  cd "$REPO" || fail "无法进入 $REPO"
+  [ -z "$(git status --porcelain)" ] || fail "工作区不干净，合并前请先 commit 或 stash 本地改动"
+  git fetch "$SERVER_REMOTE" "$SG_BRANCH" || fail "fetch 失败"
+  local before; before="$(git rev-parse HEAD)"
+  git merge --no-edit --no-ff "$SERVER_REMOTE/$SG_BRANCH" || fail "合并冲突/失败：请手动解决后重跑"
+  local after; after="$(git rev-parse HEAD)"
+  log "  HEAD $before -> $after（远端变更已并入，本地提交保留）"
+}
+
+detect_java_home() {
+  if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ]; then echo "$JAVA_HOME"; return; fi
+  local d
+  d="$(ls -1d /root/.sdkman/candidates/java/*-tem 2>/dev/null | sort | tail -1)"
+  [ -n "$d" ] && { echo "$d"; return; }
+  [ -x /usr/lib/jvm/java-17-openjdk-amd64/bin/javac ] && { echo /usr/lib/jvm/java-17-openjdk-amd64; return; }
+  fail "未找到 JDK17，请设置 JAVA_HOME"
+}
+
+stage_build() {
+  log "=== build: 前端 dist + thin 发布包（云电脑编译，服务器零编译） ==="
+  cd "$REPO" || fail "cd repo 失败"
+  export JAVA_HOME="$(detect_java_home)"
+  export PATH="$JAVA_HOME/bin:$PATH"
+  log "  JAVA_HOME=$JAVA_HOME"
+  log "  [ui] pnpm install + build"
+  ( cd "$REPO/aec/aec-ui" \
+      && NODE_OPTIONS="--max-old-space-size=6144" pnpm install --frozen-lockfile \
+      && NODE_OPTIONS="--max-old-space-size=6144" pnpm run build ) \
+    || fail "前端构建失败"
+  log "  [release] build-release.sh"
+  bash "$REPO/scripts/build-release.sh" || fail "发布包构建失败"
+  local tar; tar="$(ls -1t "$REPO"/artifacts/release-*.tar.gz 2>/dev/null | head -1)"
+  [ -n "$tar" ] || fail "未找到发布包 tar.gz"
+  log "  [OK] 发布包: $tar ($(du -sh "$tar" | cut -f1))"
+  echo "$tar" > /tmp/aec-release-tar
+}
+
+stage_push() {
+  log "=== push: commit + push + 校验同步 ==="
+  cd "$REPO" || fail "cd repo 失败"
+  load_pat
+  local dirty; dirty="$(git status --porcelain)"
+  if [ -n "$dirty" ]; then
+    local msg="${AEC_COMMIT_MSG:-chore: cloud-deliver 自动提交 $(date '+%Y%m%d-%H%M%S')}"
+    log "  提交本地改动: $msg"
+    git add -A || fail "git add 失败"
+    git commit -m "$msg" || fail "git commit 失败"
+  else
+    log "  工作区干净，无新提交"
+  fi
+  local url; url="$(git_remote_with_pat)"
+  if [ "$APPLY" -ne 1 ]; then
+    log "  [DRY-RUN] 不推送。将执行: git push $url HEAD:$SG_BRANCH（--apply 生效）"
+    return 0
+  fi
+  log "  推送到 $SG_BRANCH"
+  GIT_TERMINAL_PROMPT=0 git push "$url" "HEAD:$SG_BRANCH" \
+    || fail "push 失败"
+  git fetch "$SERVER_REMOTE" "$SG_BRANCH" >/dev/null 2>&1
+  local sync; sync="$(git rev-list --left-right --count HEAD...@{u} 2>/dev/null)"
+  [ "$sync" = "0	0" ] || fail "push 后未同步（ahead/behind=$sync）"
+  log "  [OK] 远端同步 0/0"
+}
+
+stage_transfer() {
+  log "=== transfer: 传发布包到服务器 incoming ==="
+  load_ssh
+  local tar; tar="$(cat /tmp/aec-release-tar 2>/dev/null)"
+  [ -n "$tar" ] && [ -f "$tar" ] || tar="$(ls -1t "$REPO"/artifacts/release-*.tar.gz 2>/dev/null | head -1)"
+  [ -n "$tar" ] || fail "无发布包可传，请先 build"
+  local base; base="$(basename "$tar")"
+  ssh_exec put "$tar" "$INCOMING/$base" || fail "上传 tar.gz 失败"
+  [ -f "$tar.sha256" ] && ssh_exec put "$tar.sha256" "$INCOMING/$base.sha256"
+  echo "$base" > /tmp/aec-release-name
+  log "  [OK] 已传 $base"
+}
+
+stage_deploy() {
+  log "=== deploy: 服务器接收部署 ==="
+  load_ssh
+  local base; base="$(cat /tmp/aec-release-name 2>/dev/null)"
+  [ -n "$base" ] || fail "无发布包名，请先 transfer"
+  log "  [dry-run] 校验+预检（不切换不重启）"
+  ssh_exec "cd /opt/aec && sudo -n bash deploy/aec-p0/deploy-release.sh $INCOMING/$base" \
+    || fail "服务器 dry-run 失败"
+  if [ "$APPLY" -ne 1 ]; then
+    log "  [DRY-RUN] 预检通过；未切换。带 --apply 执行实际部署"
+    return 0
+  fi
+  log "  [apply] 实际切换 + 重启 + 自愈 + 验收"
+  ssh_exec "cd /opt/aec && sudo -n bash deploy/aec-p0/deploy-release.sh $INCOMING/$base --apply" \
+    || fail "服务器部署失败（deploy-release 会按设计回滚）"
+  log "  [OK] 部署完成"
+}
+
+stage_accept() {
+  log "=== accept: 服务器端验收 ==="
+  load_ssh
+  local flag=""; [ "${CHECK_FULL:-0}" = "1" ] && flag="--full"
+  local out; out="$(ssh_exec "sudo -n bash /opt/aec/deploy/aec-p0/acceptance.sh $flag" 2>&1)"
+  echo "$out"
+  local fails; fails="$(echo "$out" | grep -c '^RESULT|.*|FAIL|')"
+  local pass; pass="$(echo "$out" | grep -c '^RESULT|.*|PASS|')"
+  log "  验收汇总: PASS=$pass FAIL=$fails"
+  [ "$fails" -eq 0 ] || fail "验收存在 FAIL 项（$fails），请排查"
+  log "  [OK] 验收全部通过"
+}
+
+# ---- 调度 ----
+case "$STAGE" in
+  preflight) stage_preflight ;;
+  sync)      stage_sync ;;
+  build)     stage_build ;;
+  push)      stage_push ;;
+  transfer)  stage_transfer ;;
+  deploy)    stage_deploy ;;
+  accept)    stage_accept ;;
+  all)
+    stage_sync
+    stage_build
+    stage_push
+    stage_transfer
+    stage_deploy
+    if [ "$APPLY" -eq 1 ]; then stage_accept; else log "[DRY-RUN] all 完成（未 push/未切换/未验收；加 --apply 真正执行）"; fi
+    ;;
+esac
+log "=== 完成: stage=$STAGE apply=$APPLY ==="

@@ -29,6 +29,34 @@
 
 > **唯一链路**：所有编译在本地沙箱 / CI 侧完成，产出 `cloud-prebuilt` 发布包；生产服务器**只接收、不编译**（严禁在服务器跑 `mvn` / `npm` / `pnpm` / `vite`，内存不足会 OOM 并拖垮 10 个生产 JVM）。权威说明见 `scripts/build-release.sh` 与 `deploy/aec-p0/deploy-release.sh` 头部注释。
 
+### 云电脑一键交付（推荐入口）
+
+在云电脑（WorkBuddy 沙箱）改完代码后，用 `scripts/cloud-deliver.sh` 把整条链路串成一条命令，替代下面散装的手工步骤。它复用已有的 `build-release.sh` / `deploy-release.sh` / `acceptance.sh`，不重复造轮子。
+
+```bash
+# 0) 一次性：确认受控凭据存在（不入库、不回显）
+#    /opt/aec/config/github-pat   (600, GitHub PAT)
+#    /opt/aec/config/ssh.env      (600, 导出 AEC_SSH_HOST/USER/PASS/PORT)
+#    也可直接用环境变量 AEC_GITHUB_PAT / AEC_SSH_* 注入
+
+# 1) 只读自检（工具链/凭据/PAT/SSH/同步状态），不改动任何东西
+bash scripts/cloud-deliver.sh preflight
+
+# 2) 全流程预演：合并远端 -> 构建 -> 传包 -> 服务器 dry-run；不 push、不切换
+bash scripts/cloud-deliver.sh all
+
+# 3) 确认无误后真正交付：push + 生产切换 + 验收，并校验 push 后 0/0 同步
+bash scripts/cloud-deliver.sh all --apply
+
+# 也可单阶段执行排错：sync | build | push | transfer | deploy | accept
+#   push/deploy 默认 dry-run，只有带 --apply 才写 GitHub / 切生产
+#   CHECK_FULL=1 让 accept 走 130 页逐页验收
+```
+
+阶段含义：`sync` 合并远端（保留双方，冲突即停）→ `build` 前端+thin 发布包 → `push` commit+push+校验 0/0 → `transfer` 传包 → `deploy` 服务器 dry-run/`--apply` 切换 → `accept` 服务器端验收。任一阶段失败即中止；发布包校验/备份/原子切换/回滚全部由生产端脚本保证。
+
+下面是各阶段的等价手工命令，便于理解脚本行为与排错。
+
 部署顺序：本地合并远端 → commit/push → 本地预构建 → 传包 → 服务器接收。
 
 环境要求：本地需 **JDK 17**、Maven、Node 22 + pnpm；生产服务器只需 Docker + Compose v2、数据库已初始化（无需 JDK/Maven/Node 参与编译）。
