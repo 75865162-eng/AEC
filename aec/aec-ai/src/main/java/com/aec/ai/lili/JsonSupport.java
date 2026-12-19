@@ -71,6 +71,8 @@ public final class JsonSupport {
         if (value == null) { sb.append("null"); return; }
         if (value instanceof String) { quote((String) value, sb); return; }
         if (value instanceof Boolean || value instanceof Integer || value instanceof Long) { sb.append(value); return; }
+        if (value instanceof java.math.BigInteger) { sb.append(value.toString()); return; }
+        if (value instanceof java.math.BigDecimal) { sb.append(((java.math.BigDecimal) value).toPlainString()); return; }
         if (value instanceof Number) {
             double d = ((Number) value).doubleValue();
             if (Double.isFinite(d) && d == Math.rint(d) && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) sb.append((long) d);

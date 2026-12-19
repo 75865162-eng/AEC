@@ -66,6 +66,18 @@
 		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
 	</select>
 
+	<!-- 读经营标签（按子SKU/ASIN/站点过滤） -->
+	<select id="selectTagsByFilter" resultType="com.aec.amazon.strategy.pojo.entity.ProductStrategyTag">
+		SELECT * FROM product_strategy_tags
+		WHERE 1=1
+		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
+		<if test="asin != null and asin != ''"> AND asin = #{asin} </if>
+		<if test="marketplaceid != null and marketplaceid != ''"> AND marketplaceid = #{marketplaceid} </if>
+		<if test="dimension != null and dimension != ''"> AND dimension = #{dimension} </if>
+		ORDER BY dimension, sku
+		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
+	</select>
+
 	<!-- 标签幂等写入：人工锁定(locked=1)的行不覆盖，保护人工决策 -->
 	<insert id="upsertTag" parameterType="com.aec.amazon.strategy.pojo.entity.ProductStrategyTag">
 		INSERT INTO product_strategy_tags (

@@ -187,6 +187,11 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         return baseMapper.selectTags(sku, dimension, limit);
     }
 
+    @Override
+    public List<ProductStrategyTag> queryTags(String sku, String asin, String marketplaceid, String dimension, Integer limit) {
+        return baseMapper.selectTagsByFilter(sku, asin, marketplaceid, dimension, limit);
+    }
+
     // ===== 人工标签维护（标签选择闭环）=====
 
     /** 合法标签代码白名单：与 A/B/C/F 四维引擎输出严格一致，防臆造（季节 D 维已下线） */

@@ -21,13 +21,13 @@ class StoreWriteToolsTest {
     private static final String[] EXPECTED = {
         "ads_create_campaign", "ads_update_campaign", "ads_delete_campaigns",
         "ads_create_budget_rule", "ads_update_budget_rule",
-        "ads_create_bidding_rule", "ads_update_bidding_rule"
+        "ads_create_bidding_rule", "ads_update_bidding_rule", "ads_update_keywords"
     };
 
     @Test
-    void registersExactlySevenWriteToolsAllWriteGated() {
+    void registersExactlyEightWriteToolsAllWriteGated() {
         List<ExtraSkillTool> list = tools.extraSkillTools();
-        assertEquals(7, list.size());
+        assertEquals(8, list.size());
         for (String name : EXPECTED) {
             ExtraSkillTool t = list.stream().filter(x -> x.definition.name.equals(name)).findFirst().orElse(null);
             assertNotNull(t, "missing " + name);

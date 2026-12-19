@@ -18,6 +18,9 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
     /** 查询经营标签 */
     List<ProductStrategyTag> queryTags(String sku, String dimension, Integer limit);
 
+    /** 查询经营标签（支持子SKU / 本地产品ASIN / 站点过滤，供 MCP 与前端共用） */
+    List<ProductStrategyTag> queryTags(String sku, String asin, String marketplaceid, String dimension, Integer limit);
+
     /**
      * 人工保存经营标签（最高优先级，落库并 locked=1 防重算覆盖，写变化历史）。
      * 校验维度 A/B/C/F 与标签代码合法性，非法输入拒绝，不臆造。

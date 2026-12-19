@@ -44,6 +44,7 @@ class ErpReadOnlyTransportTest {
         assertTrue(names.contains("strategy_weight"));
         assertTrue(names.contains("strategy_forecasts"));
         assertTrue(names.contains("strategy_health"));
+        assertTrue(names.contains("profit_fact_list"));
     }
 
     @Test

@@ -40,6 +40,58 @@ List targets to lower or raise, with current and suggested bids.
 3. 改出价、否定或预算时生成预览，放进审批。 变更类调用 `ads_prepare_changes` / 对应 prepare 工具生成预览。
 4. 用三句话结论和按优先级排的动作收尾。
 
+## 本店执行增强：四项标签 + 销售利润 + 库存 + 广告 → 竞价调整 → 后台更新
+
+> 面向 AEC ERP 的 lili MCP：只在只读数据充分时给出针对性竞价调整；缺数据如实标 `NEEDS_DATA`/`NEEDS_REVIEW`，不臆造。写操作必须经 prepare→运营确认→confirm。
+
+### 1. 先定位店铺与本地产品
+
+- `meta_list_stores` → 取 `profileid` 作为 `store_scope`，`groupid` 原样复制整串（超过 JS 安全整数的 ID 是字符串，不要改写/截断/转数字）。
+- `erp__product_local_list` / `erp__product_local_detail` → 本地产品主档，`sku` 即 ASIN；记录目标产品的 ASIN、SKU、名称。
+
+### 2. 拉四项经营标签（A 生命周期 / B 库存健康 / C 经营策略 / F 经营目标）
+
+- 调 `erp__strategy_tags`，本地产品传 `asin=<本地产品SKU/ASIN>`，可加 `marketplaceid` 精确到站点；返回每维的 `dimension`、`tagCode`、`source`、`locked`。
+- 若按子SKU(msku)查询则传 `sku=<msku>`；标签按「子SKU + 站点」存储。`locked=true` 的人工标签优先级最高，不得推翻。
+- 某维无记录或 `NEEDS_DATA` → 该维标记 `NEEDS_DATA`，不补零、不猜测。
+
+### 3. 拉销售利润
+
+- 店铺级：`finance_get_balances`（服务端已注入店铺 groupid）或 `erp__settlement_profit`（传 `groupid`/`marketplaceid`/`fromDate`/`endDate`）。
+- 单品级：`erp__profit_fact_list`（必填 `groupid`、`begin`、`end`；`dim=asin` 或 `sku`，`search=<ASIN/SKU>`）返回销售额、费用、利润等；用于判断该产品的利润底线与广告可承受空间。
+- 区间缺失/结果为空 → 标注数据缺失，不编造利润率。
+
+### 4. 拉库存
+
+- `restock_query_plan`（`query=<ASIN>`）→ 得到 msku/sku/asin、FBA 可售/在途、`cover_days`、`suggest_qty`、`stockout_status`。
+- 需要更细库存：`erp__product_inventory`（`groupid`、`marketplaceid`、`sku=<msku>`）或 `erp__strategy_health`（`sku=<msku>`，可加 `marketplaceid`）。
+- 注意：本地产品 SKU 是 ASIN，而库存/健康表按子SKU(msku) 存储，需先用 `restock_query_plan` 取 msku。
+
+### 5. 拉广告数据（关键词 → 广告组 → ASIN）
+
+- `ads_get_connection_status` / `meta_list_stores` → `store_scope`（profileid）。
+- `ads_list_entities`：`entity_type=sp_product_ads`（limit 为整数）取 `adGroupId ↔ asin` 映射；`entity_type=sp_keywords` 取 `keywordId/keywordText/adGroupId/bid/state`；`sp_campaigns`、`sp_ad_groups` 补活动/广告组信息。
+- 表现数据：`ads_get_bid_recommendations`（`store_scope`、`keyword_ids` 逗号分隔；基于最近30天真实报表推导 current_bid/suggested_bid/action，缺数据标 insufficient_data）；或 `erp__ads_keyword_list` / `erp__ads_campaign_summary`（`groupid`、`profileid`、`fromDate`、`endDate`、`campaignType=SP`，日期 YYYY-MM-DD）。
+- 先排除同步延迟造成的假警报，再用同一日期区间/币种对比。
+
+### 6. 结合四项标签与利润/库存做针对性竞价规则
+
+1. **库存红线优先**：B=`B_OUT_OF_STOCK`/`B_LOW` 或库存健康=马上断货/不足 → 禁止提价/扩量；只允许降低低效词出价或暂停高花费无转化词。
+2. **清仓/衰退只降不升**：C=`C_CLEAR`/`C_DECLINE_REVIEW`/`C_CONTROL` 或 F=`F_CLEARANCE` 或 A=`A_DECLINE` → 仅降价或维持，不提价。
+3. **新品保护**：A=`A_NEW` → 控预算测词，不追 ROAS；小幅调整且单次幅度≤10%；数据不足不调。
+4. **利润底线**：单品利润为负或低于经营主档 `minProfit`/目标利润率 → 只降不升；缺利润数据不出具提价建议。
+5. **效率规则**：ACOS 明显高于目标/盈亏平衡或有花费无归因转化 → 降价 15%~20%；点击多但 CVR 低 → 降价 10%~15%；在投但 30 天无曝光且库存健康、非清仓/衰退 → 仅可小幅提价≤10%；有转化且 ACOS 健康且库存合适/冗余 → 维持或小幅提价（≤10%）。
+6. 每条调整必须写明当前出价、建议出价、依据（四项标签 + 库存档 + 利润 + ACOS/CVR 数据）与置信度；三态区分 `可执行草稿`/`需人工审核`/`禁止操作`。只挑变化/浪费最大的 Top 3–5，避免一次改太多。
+
+### 7. 输出结构化竞价调整并传到后台更新广告
+
+先输出给运营确认的清单（每条含 keyword_id、keyword_text、ad_group_id、campaign_id、sku/asin、current_bid、suggested_bid、action、四项标签、理由、置信度）。确认后：
+
+1. （可选）`ads_prepare_changes` 用 `changes_json` 做只读校验预览。
+2. 调 `ads_update_keywords`，`phase=prepare`，传 `store_scope`、`campaign_type=SP/SB`、`changes_json`（JSON 数组，如 `[{"keyword_id":"123","bid":"0.45"}]`，单次≤50条）。服务端会校验关键词属于该店铺并返回每条 `before_bid → after_bid` 预览与 `plan_id`/`confirm_phrase`，此时**不写入**。
+3. 只有运营明确确认预览后，才调 `ads_update_keywords`，`phase=confirm`，原样回传 `plan_id` 与 `confirm_phrase` 才真正写入亚马逊并回写本地库；不得由模型自行 confirm。
+4. 失败如实回显原因；不伪造成功。
+
 ### 流程补充（分类手册）
 
 - 先拉实体与健康状态，确认不是同步延迟造成的假警报。
@@ -93,3 +145,13 @@ List targets to lower or raise, with current and suggested bids.
     - `store_scope`（必填）：which store this call targets — an id from meta_list_stores. This tool takes an ads_profile id. Omit only when…
 
 > 工具调用与审批纪律见本目录顶层 `README.md`（全局规则，仅此一份）。
+
+## 本店数据/写工具补充（经 `lili` MCP server）
+
+- `meta_list_stores` — 店铺 + store_scope(profileid) + groupid（原样字符串）。
+- `erp__product_local_list` / `erp__product_local_detail` — 本地产品（sku 即 ASIN）。
+- `erp__strategy_tags` — 四项经营标签（A/B/C/F）；本地产品传 `asin`，子SKU 传 `sku`，可选 `marketplaceid`。
+- `erp__profit_fact_list` — 销售利润列表（按 asin/sku/msku/shop 聚合，需 groupid+begin+end）。
+- `restock_query_plan` — 按 ASIN 查库存/补货（返回 msku、FBA 可售/在途、cover_days、库存状态）。
+- `ads_list_entities` / `ads_get_bid_recommendations` / `ads_prepare_changes` — 广告实体、竞价建议与只读预览。
+- `ads_update_keywords` — 关键词竞价更新（真实写端点，必须 prepare→confirm，单次≤50，由服务端校验归属与补全载荷）。
