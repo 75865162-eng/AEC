@@ -8,7 +8,7 @@
 			<span v-else class="ptp-site-single">{{ sites.length === 1 ? (siteLabel(sites[0]) + (sites[0].sku !== sku ? ' · ' + sites[0].sku : '')) : '无在售站点' }}</span>
 			<span v-if="currentSite && currentSite.asin" class="ptp-asin">ASIN {{ currentSite.asin }}</span>
 		</div>
-		<div class="ptp-tip">选择标签后即落库并锁定（人工），系统重算不再覆盖；标签按子SKU + 站点存储并归属 ASIN {{ sku }}，商品策略中心可直接读取。所有写入只落本系统标签表，不写亚马逊。</div>
+		<div class="ptp-tip">选择标签后即落库并锁定（人工），系统重算不再覆盖；库存健康由系统按实际库存与销量自动计算，不提供人工选择。标签按子SKU + 站点存储并归属 ASIN {{ sku }}，商品策略中心可直接读取。所有写入只落本系统标签表，不写亚马逊。</div>
 
 		<div class="ptp-dims">
 			<div v-for="d in dims" :key="d.k" class="ptp-dim-row">
@@ -101,8 +101,9 @@ const props = defineProps({
 	marketplaceid: { type: String, default: '' }
 });
 
+// 库存健康(B)由系统按库存/销量自动分档，编辑页不提供人工选择，故仅保留 A/C/F 三维人工可调
 const dims = [
-	{ k: 'A', l: '生命周期' }, { k: 'B', l: '库存健康' }, { k: 'C', l: '经营策略' },
+	{ k: 'A', l: '生命周期' }, { k: 'C', l: '经营策略' },
 	{ k: 'F', l: '经营目标' }
 ];
 const options = {

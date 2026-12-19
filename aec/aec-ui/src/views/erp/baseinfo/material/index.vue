@@ -143,11 +143,11 @@
 			<span class="edit-text" @click.stop="editTags(scope.row)" :class="scope.row.active">修改</span>
 	       </template>
 	    </el-table-column>
-		<el-table-column v-else-if="col.dim" :label="col.label" :width="col.width" >
+		<el-table-column v-else-if="col.dim" :label="col.label" :width="col.width" :prop="col.prop" sortable="custom" :sort-orders="['ascending','descending']">
 		   <template #default="scope">
 			 <el-tag v-if="tagOf(scope.row, col.dim)" size="small" effect="plain"
 			   :title="tagOf(scope.row, col.dim).label+'：'+tagOf(scope.row, col.dim).text+(tagOf(scope.row, col.dim).source==='MANUAL'?'（人工锁定）':'')"
-			   :type="tagOf(scope.row, col.dim).source==='MANUAL'?'warning':'info'">{{tagOf(scope.row, col.dim).text}}</el-tag>
+			   :type="tagTypeOf(tagOf(scope.row, col.dim))" :style="tagStyleOf(tagOf(scope.row, col.dim))">{{tagOf(scope.row, col.dim).text}}</el-tag>
 			 <span v-else>-</span>
 		   </template>
 		</el-table-column>
@@ -215,7 +215,7 @@
 	import {getAllTags} from '@/api/sys/admin/tag.js';
 	import {dateFormat} from "@/utils/index";
 	import inventoryApi from '@/api/erp/inventory/inventoryApi.js';
-	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf} from "./components/strategyTagCols.js";
+	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf,tagTypeOf,tagStyleOf,tagSortRank} from "./components/strategyTagCols.js";
 	const emitter = inject("emitter");
 	// 自定义列设置元数据：顺序即默认列顺序；locked 为固定列（始终显示、位置固定）
 	// 经营标签四维分列：A生命周期/B库存健康/C经营策略/F经营目标（季节 D 维已下线）
@@ -343,7 +343,44 @@ function loadData(params){
 	
 	
 }
+const STRATEGY_SORTS = ['strategy_A', 'strategy_B', 'strategy_C', 'strategy_F'];
+function isStrategySort(sort) { return !!sort && STRATEGY_SORTS.indexOf(sort) > -1; }
+// 拉取全量本地产品并按四维经营标签排序（服务端无该标签字段，前端按标签业务权重排序后分页）
+function loadStrategySorted(params) {
+	const dim = params.sort.slice(-1);
+	const asc = String(params.order || 'asc').toLowerCase() !== 'desc';
+	const { sort, order, loadType, ...rest } = params;
+	materialApi.getMaterialList({ ...rest, currentpage: 1, pagesize: 5000 }).then((res) => {
+		const all = (res.data && res.data.records) || [];
+		getStrategyTagIndex().then((idx) => {
+			state.strategyTagIndex = idx;
+			applyStrategyTags(all, idx);
+			const ranked = all.map((row, i) => {
+				const tag = (row.strategyTags || []).find(t => t && t.dim === dim);
+				return { row, rank: tagSortRank(dim, tag && tag.code), i };
+			});
+			ranked.sort((a, b) => (a.rank !== b.rank ? (asc ? a.rank - b.rank : b.rank - a.rank) : a.i - b.i));
+			const size = Number(params.pagesize) || 10;
+			const page = Number(params.currentpage) || 1;
+			state.tableData.records = ranked.slice((page - 1) * size, page * size).map(x => x.row);
+			state.tableData.total = all.length;
+		}).catch(() => {});
+	});
+}
+function applyStrategyTags(records, idx) {
+	(records || []).forEach(row => {
+		row.strategyTags = tagListOf(row.sku || row.asin, idx);
+	});
+}
+function ensureStrategyIndex() {
+	if (state.strategyTagIndex) return Promise.resolve(state.strategyTagIndex);
+	return getStrategyTagIndex().then(idx => { state.strategyTagIndex = idx; return idx; });
+}
 function loadTableData(params){
+	if (isStrategySort(params && params.sort)) {
+		loadStrategySorted(params);
+		return;
+	}
 	materialApi.getMaterialList(params).then((res)=>{
 		state.tableData.records = res.data.records
 		state.tableData.total =res.data.total
@@ -352,11 +389,8 @@ function loadTableData(params){
 }
 // 按本页 SKU(即ASIN) 填充经营标签，索引一次加载多页复用，不逐行请求
 function fillStrategyTags(){
-	getStrategyTagIndex().then((idx)=>{
-		state.strategyTagIndex=idx;
-		(state.tableData.records||[]).forEach(row=>{
-			row.strategyTags=tagListOf(row.sku||row.asin, idx);
-		});
+	ensureStrategyIndex().then((idx)=>{
+		applyStrategyTags(state.tableData.records, idx);
 	}).catch(()=>{ /* 标签索引加载失败不影响列表主数据展示 */ });
 }
 // 页面被重新激活时（如从详情/编辑页打标后返回）强制刷新索引，让经营标签列同步最新打标结果
@@ -365,9 +399,7 @@ function refreshTagColumn(){
 	if(!tagColumnActivated){ tagColumnActivated=true; return; } // 首次激活由 fillStrategyTags 加载，避免重复请求
 	refreshStrategyTagIndex().then((idx)=>{
 		state.strategyTagIndex=idx;
-		(state.tableData.records||[]).forEach(row=>{
-			row.strategyTags=tagListOf(row.sku||row.asin, idx);
-		});
+		applyStrategyTags(state.tableData.records, idx);
 	}).catch(()=>{});
 }
 onActivated(refreshTagColumn);

@@ -26,6 +26,44 @@ function labelOf(code) {
 	return LABELS[code] || code;
 }
 
+// 标签颜色：库存健康分档用不同颜色区分（断货红/不足橙/合适绿/冗余蓝/待补灰），其余维度沿用灰/人工黄
+const TAG_TYPES = {
+	B_OUT_OF_STOCK: 'danger',
+	B_LOW: 'warning',
+	B_HEALTHY: 'success',
+	B_OVERSTOCK: 'primary',
+	NEEDS_DATA: 'info'
+};
+
+// 同维度标签排序权重（列头点击排序时按业务口径：断货 > 不足 > 合适 > 冗余 > 待补）
+const TAG_RANKS = {
+	A: { A_NEW: 1, A_GROWTH: 2, A_MATURE: 3, A_DECLINE: 4 },
+	B: { B_OUT_OF_STOCK: 1, B_LOW: 2, B_HEALTHY: 3, B_OVERSTOCK: 4 },
+	C: { C_NEW_PROTECT: 1, C_NEW_ACCELERATE: 2, C_NEW_TEST: 3, C_DECLINE_REVIEW: 4, C_CONTROL: 5, C_DEFEND: 6, C_CLEAR: 7, C_BALANCE: 8 },
+	F: { F_GROWTH: 1, F_PROFIT: 2, F_CLEARANCE: 3, F_HOLD: 4 }
+};
+
+export function tagTypeOf(tag) {
+	if (!tag || !tag.code) return 'info';
+	const t = TAG_TYPES[tag.code];
+	if (t) return t;
+	return tag.source === 'MANUAL' ? 'warning' : 'info';
+}
+
+// 库存冗余用蓝色区分（主题 primary 与 warning 同为橙色，易混淆）
+export function tagStyleOf(tag) {
+	if (tag && tag.code === 'B_OVERSTOCK') {
+		return { color: '#3370ff', backgroundColor: '#eef4ff', borderColor: '#b8d0ff' };
+	}
+	return null;
+}
+
+export function tagSortRank(dim, code) {
+	if (!code || code === 'NEEDS_DATA') return 999;
+	const m = TAG_RANKS[dim];
+	return (m && m[code]) || 900;
+}
+
 // 同一 ASIN 跨站点合并时的标签选择（本地产品主档不区分站点，只能展示一个标签）：
 // 1) 人工(MANUAL)优先，保护人工决策；
 // 2) 非 NEEDS_DATA 的真实分档优先于待补数据（避免 BR 等无销量站点的 NEEDS_DATA 覆盖 US 有效分档）；
