@@ -1,38 +1,38 @@
 {
-  "release": "73d8c0dcd76b",
-  "generated_at": "20261219-091324",
-  "snapshot_dir": "/opt/aec/config-snapshots/73d8c0dcd76b-20261219-091324",
+  "release": "27cc404994da",
+  "generated_at": "20261219-202038",
+  "snapshot_dir": "/opt/aec/config-snapshots/27cc404994da-20261219-202038",
   "file_count": 22,
   "files": [
     {
       "path": "aec-admin.service",
-      "size": 1761,
-      "sha256": "71f2e12a425ac26e8880b25a895993f8aa8ec7e99cf5d1040da911fcd43875b7"
+      "size": 1801,
+      "sha256": "a6cdb3d12058b63f914fdd1ee95b998d329525e6656d76067dc1c38203063916"
     },
     {
       "path": "aec-ai.service",
-      "size": 1716,
-      "sha256": "dcbc1295296fa0d9a07401b4951c37a1b9331492def38fd780b50368c8737d34"
+      "size": 1717,
+      "sha256": "dd27860d1ce25b2f6701a1fcda8afad147cdc2164b563adc61ba1d54826e0625"
     },
     {
       "path": "aec-amazon-adv.service",
-      "size": 1738,
-      "sha256": "fcdfeb32248dd1661eb255eca356892a5e23574de1a24f48e05fb166ebf87fd9"
+      "size": 1739,
+      "sha256": "bea2cbc01e0b54239e9287276a5bd34b670e1d69c293a130143e8f2841616377"
     },
     {
       "path": "aec-amazon.service",
-      "size": 1781,
-      "sha256": "48293019d31e00f5d661c96bebfa1dcfebd4a91c95a4765ec8f272eb0d675752"
+      "size": 1782,
+      "sha256": "7ba3666bf7a740bbe42fbdd2d8fd6bf0995561ccaa85c0a8fffa5485bf4046bd"
     },
     {
       "path": "aec-data.service",
-      "size": 1684,
-      "sha256": "10d0b050f14c55a0aae6f48d67a245d48034dc86aa981a8362bbbdafa6e87304"
+      "size": 1685,
+      "sha256": "19758af45fc99fe56c6f238974bda6c8449068d21e092b2fec8fde3f99b034f4"
     },
     {
       "path": "aec-erp.service",
-      "size": 1747,
-      "sha256": "bc0530a3d9e9e789d2b4f82e108a57bd54a4473496c837c9390c5a8c326487d1"
+      "size": 1748,
+      "sha256": "d36f86e4ab90f40ea28a2ba822d3f9af04e576369535a1f93ee1261fffee5414"
     },
     {
       "path": "aec-firewall.service",
@@ -41,13 +41,13 @@
     },
     {
       "path": "aec-gateway.service",
-      "size": 1728,
-      "sha256": "94274ce92a032a26e733fad10414bc75eef158e10f8d9c3c83b24036b999bbbd"
+      "size": 1729,
+      "sha256": "7e629c8cb54493dba97f9365bcfb49574e9e7c8193ec40e091ba1bcd0e2d98f0"
     },
     {
       "path": "aec-gen.service",
-      "size": 1680,
-      "sha256": "b1b132276c6d2d2018b1cf5ff858d947c8c210714a514c5d0a793121eea7e320"
+      "size": 1681,
+      "sha256": "7dbaf64ba3b35c95619a5e24e57bc6b0bfa17f8a208752706455e8a38fc931e3"
     },
     {
       "path": "aec-port80.service",
