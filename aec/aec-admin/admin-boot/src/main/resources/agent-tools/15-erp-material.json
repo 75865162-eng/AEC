@@ -6,6 +6,7 @@
                   {
                       "name":  "material_list",
                       "description":  "查询ERP产品/物料列表（注意：这是ERP域工具，不是Amazon商品查询！查询ERP物料必须使用此工具，不要使用amz_开头的工具）。支持按SKU、名称、分类、品牌、标签等条件筛选，返回产品基本信息。重要：查询正常物料时必须传isDelete=0，否则可能返回空数据。当用户提到SKU时，必须同时传search和searchtype=\u0027sku\u0027，只传search不传searchtype会导致搜索条件被忽略，返回全部数据。",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/material/list",
                       "method":  "POST",
                       "params":  {
@@ -113,6 +114,7 @@
                   {
                       "name":  "material_detail",
                       "description":  "查询单个产品的详细信息，包括基本信息、库存信息、供应商信息、尺寸重量等",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/material/getMaterialInfo",
                       "method":  "GET",
                       "params":  {
@@ -146,6 +148,7 @@
                   {
                       "name":  "category_list",
                       "description":  "查询产品分类列表，支持按分类名称和类型筛选，返回实体对象",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/materialCategory/list",
                       "method":  "POST",
                       "params":  {
@@ -179,6 +182,7 @@
                   {
                       "name":  "brand_list",
                       "description":  "查询产品品牌列表，支持按品牌名称筛选，返回实体对象",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/materialBrand/list",
                       "method":  "POST",
                       "params":  {
@@ -210,6 +214,7 @@
                   {
                       "name":  "customer_list",
                       "description":  "查询供应商列表，支持按名称等条件筛选",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/customer/list",
                       "method":  "POST",
                       "params":  {
@@ -255,6 +260,7 @@
                   {
                       "name":  "consumables_list",
                       "description":  "查询耗材列表，支持按SKU、名称等条件筛选，仅查询mtype=1的辅料产品。当用户提到SKU时，必须同时传search和searchtype=\u0027sku\u0027，否则搜索条件被忽略。",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/material/consumableList",
                       "method":  "POST",
                       "params":  {
@@ -340,6 +346,7 @@
                   {
                       "name":  "customs_list",
                       "description":  "查询产品报关信息，根据主SKU和国家获取海关编码、申报要素等。返回单个MaterialCustoms对象(非列表)",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/material/getCustoms",
                       "method":  "GET",
                       "params":  {
@@ -376,6 +383,7 @@
                   {
                       "name":  "mark_list",
                       "description":  "查询产品标签信息，根据产品ID获取关联的标签ID列表。返回类型为String，内容为逗号分隔的标签ID",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/material/findMaterialTags",
                       "method":  "GET",
                       "params":  {
@@ -394,6 +402,7 @@
                   {
                       "name":  "purchase_info_list",
                       "description":  "查询产品阶梯价格列表，展示不同采购量对应的价格",
+                      "menu_id":  98,
                       "endpoint":  "/erp/api/v1/material/getWisePriceList",
                       "method":  "GET",
                       "params":  {
