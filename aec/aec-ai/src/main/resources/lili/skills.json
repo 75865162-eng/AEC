@@ -1332,29 +1332,38 @@
     "zhSum": "列出该降和该加的投放，写明当前出价和建议出价。",
     "enSum": "List targets to lower or raise, with current and suggested bids.",
     "tools": [
-      "ads_get_bid_recommendations",
-      "ads_prepare_changes",
-      "ads_list_recommendations",
       "meta_list_stores",
-      "erp__product_local_list",
-      "erp__strategy_tags",
-      "erp__profit_fact_list",
-      "restock_query_plan",
+      "ads_get_connection_status",
+      "ads_get_data_health",
       "ads_keyword_performance",
       "ads_list_entities",
-      "ads_update_keywords"
+      "ads_get_bid_recommendations",
+      "ads_prepare_changes",
+      "ads_update_keywords",
+      "ads_list_recommendations",
+      "erp__product_local_list",
+      "erp__product_local_detail",
+      "erp__strategy_tags",
+      "erp__profit_fact_list",
+      "finance_get_balances",
+      "erp__settlement_profit",
+      "restock_query_plan",
+      "erp__product_inventory",
+      "erp__strategy_health",
+      "erp__ads_keyword_list",
+      "erp__ads_campaign_summary"
     ],
     "stepsZh": [
-      "先确认店铺/广告同步新鲜度，用 ads_keyword_performance 拉全店分桶摘要（可投放链路/有报表/有花费/有曝光零点击/无报表），不得把 ads_list_entities 前200条当全量。",
+      "核对店铺/站点/数据新鲜度，用 ads_keyword_performance 拉全店分桶摘要（可投放链路/有报表/有花费/有曝光零点击/无报表），不得把 ads_list_entities 前200条当全量。",
       "按 bucket 分页取候选：有花费词全量进规则评估；有曝光零点击仅取低曝光可试探池；无报表词只做结构评审不逐词提价。",
-      "按本地产品ASIN读取四项经营标签(A/B/C/F)、销售利润、库存，结合库存红线、清仓/衰退/新品/利润底线输出规则命中的竞价调整清单（分批，单批≤500行）。",
-      "调 ads_update_keywords 的 prepare 生成预览（单次≤50条），运营确认后再 confirm 传入后台更新广告。"
+      "按本地产品ASIN关联四项经营标签(A/B/C/F)、单品销售利润与库存补货，按规则矩阵(P0库存红线/P1清仓衰退/P2利润底线/P3新品/P4效率/P5低曝光试探)与冲突裁决输出规则命中清单，默认稳健档并给激进/防守三档。",
+      "输出分桶摘要+三句话结论+命中行动表+批量上传表（单批≤500行），再调 ads_update_keywords 的 prepare 生成预览（单次≤50条），运营确认后再 confirm 传入后台更新广告，7天复核并定义回滚条件。"
     ],
     "stepsEn": [
-      "Confirm store and ads sync freshness, then call ads_keyword_performance for the store-wide tier summary (active chain / reported / has_cost / zero_click / no_report); never treat the 200-row ads_list_entities sample as full coverage.",
-      "Page candidates by bucket: evaluate all has_cost keywords, only shortlist zero_click low-impression keywords for small raise tests, and never apply per-keyword raises to no_report keywords.",
-      "For each local product ASIN read four strategy tags (A/B/C/F), sales profit and inventory; apply stock redlines, clearance/decline/new-product/profit rules to output only rule-hit bid adjustments (batched, <=500 rows per file).",
-      "Call ads_update_keywords prepare for preview (<=50 rows per call); only after operator confirmation call confirm to update ads."
+      "Verify store/marketplace and ads sync freshness; call ads_keyword_performance for the store-wide tier summary (active chain / reported / has_cost / zero_click / no_report). Never treat the 200-row ads_list_entities sample as full coverage.",
+      "Page candidates by bucket: evaluate all has_cost keywords, shortlist only low-impression zero_click keywords for small raise tests, and keep no_report keywords for structural review only (no per-keyword raises).",
+      "Map each ASIN to four strategy tags (A/B/C/F), unit profit and inventory/restock; apply the rule matrix (P0 stock redline / P1 clearance-decline / P2 profit floor / P3 new product / P4 efficiency / P5 low-impression test) with conflict resolution, default to the steady tier and give aggressive/defensive alternatives.",
+      "Output the bucket summary, three-sentence conclusion, rule-hit action table and batch upload sheet (<=500 rows per file); then call ads_update_keywords prepare for preview (<=50 rows per call) and confirm only after operator approval; review after 7 days with rollback conditions."
     ]
   },
   {
