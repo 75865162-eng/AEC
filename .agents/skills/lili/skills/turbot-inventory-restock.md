@@ -79,6 +79,15 @@ Help me with amazon inventory management for my e-commerce business.
 - `erp__strategy_health` — 库存健康五档（马上断货/不足/合适/冗余/严重积压）。断货风险优先于一切扩量。
 - 广告数据：`erp__ads_campaign_summary` / `erp__ads_keyword_list` / `erp__ads_product_report`（曝光/CTR/CVR/ACOS/花费/订单）。用 profileid + 日期区间查询。
 
+### 工具与口径更新（2026-12-19，增量在原有 skill 上补充）
+
+- **站点过滤已生效，必须显式传**：`restock_get_plan` / `restock_query_plan` / `restock_get_forecast` / `restock_get_stockout_alerts` / `restock_get_clearance` / `restock_get_hygiene` 的 `pool` 参数已生效，传 `pool='US'`（或 CA/MX/BR/UK/DE/EU、marketplaceid）即只取该站点，单站点返回上限 500 行；不传时可能混入多站点，禁止把跨站点结果当作单站点结论。
+- **策略工具支持站点**：`erp__strategy_health`、`erp__strategy_forecasts`、`erp__strategy_tags` 均支持 `marketplaceid`（US=ATVPDKIKX0DER、CA=A2EUQ1WTGCTBG2、MX=A1AM78C64UM0Y8、BR=A2Q3Y263D00KWC）。查询时传 `marketplaceid`，避免跨 4 站点混合截断。
+- **排序口径**：`strategy_health` 按风险优先（马上断货→不足→合适→冗余→NEEDS_DATA 最后）；`strategy_forecasts` 按 HIGH→MEDIUM→LOW→NEEDS_DATA；`strategy_tags` 具体标签优先、NEEDS_DATA 最后。
+- **销量为 0 就写 0**：销量字段真实值为 0（无销量）时直接显示/记录 0，不写成 NEEDS_DATA；只有字段为 null/缺失时才标 NEEDS_DATA。销量 0 的 SKU 健康档位/覆盖天/建议量按报表口径显示「销量0」「—」，不要补零猜测。
+- **补货公式摘要（P0 引擎）**：加权日均 = 30日销×0.2/30 + 15日销×0.3/15 + 7日销×0.5/7；淡旺季 R = 到货月权重 ÷ 当前月权重（<1 按 1、>10 按 10）；历史系数 histCoef = 去年同窗口（3 个月、权重 0.20）；目标库存 = ceil(加权日均 × R × histCoef × (补货周期 33 天 + 目标覆盖 30 + 安全 10))；建议量 = max(0, 目标库存 − 库存位置)。命中 C_CLEAR / F_CLEARANCE 标签强制建议量 = 0；7/15/30 日销量合计为 0 不出建议量（保留空值）。
+- **淡旺季说明**：`season_enabled=1` 时按上式计算 R；US 当前 12 月到货月 1 月，权重表 w1≤w12 全部成立（按 R<1 按 1 计），故 R=1 表示“规则生效但不放大”，不得解释为“未启用”。
+
 ### 经营规则（写死，不可自行推翻）
 
 1. **库存红线优先**：库存健康=马上断货/不足，或标签 B=断货风险时，禁止任何广告扩量；只降低效广告、保留高利润广告，绝不盲目全停。
