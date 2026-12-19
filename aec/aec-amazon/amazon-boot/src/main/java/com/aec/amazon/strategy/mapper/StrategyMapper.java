@@ -29,6 +29,7 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
     // ===== 读：经营标签 =====
     List<ProductStrategyTag> selectTags(@Param("sku") String sku,
                                         @Param("dimension") String dimension,
+                                        @Param("marketplaceid") String marketplaceid,
                                         @Param("limit") Integer limit);
 
     // ===== 写：标签幂等（人工锁定行不覆盖，由 SQL 条件保证）=====

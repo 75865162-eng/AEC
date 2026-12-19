@@ -62,6 +62,7 @@
 		WHERE 1=1
 		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
 		<if test="dimension != null and dimension != ''"> AND dimension = #{dimension} </if>
+		<if test="marketplaceid != null and marketplaceid != ''"> AND marketplaceid = #{marketplaceid} </if>
 		ORDER BY dimension, sku
 		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
 	</select>
@@ -221,7 +222,7 @@
 		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
 		<if test="confidence != null and confidence != ''"> AND confidence = #{confidence} </if>
 		<if test="marketplaceid != null and marketplaceid != ''"> AND marketplaceid = #{marketplaceid} </if>
-		ORDER BY FIELD(confidence,'LOW','MEDIUM','HIGH','NEEDS_DATA'), sku
+		ORDER BY FIELD(confidence,'HIGH','MEDIUM','LOW','NEEDS_DATA'), sku
 		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
 	</select>
 	<insert id="upsertForecast" parameterType="com.aec.amazon.strategy.pojo.entity.ProductDemandForecast">

@@ -43,8 +43,9 @@ public class P1StrategyController {
     public Result<List<ProductStrategyTag>> tags(
             @RequestParam(required = false) String sku,
             @RequestParam(required = false) String dimension,
+            @RequestParam(required = false) String marketplaceid,
             @RequestParam(required = false, defaultValue = "500") Integer limit) {
-        return Result.success(p1StrategyService.queryTags(sku, dimension, limit));
+        return Result.success(p1StrategyService.queryTags(sku, dimension, limit, marketplaceid));
     }
 
     @ApiOperation("人工保存经营标签（A/B/C/F，落库并锁定防重算覆盖，写变化历史）")
