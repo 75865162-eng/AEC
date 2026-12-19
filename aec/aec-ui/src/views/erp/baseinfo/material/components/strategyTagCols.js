@@ -50,6 +50,14 @@ export function tagTypeOf(tag) {
 	return tag.source === 'MANUAL' ? 'warning' : 'info';
 }
 
+// 库存冗余用蓝色区分（主题 primary 与 warning 同为橙色，易混淆）
+export function tagStyleOf(tag) {
+	if (tag && tag.code === 'B_OVERSTOCK') {
+		return { color: '#3370ff', backgroundColor: '#eef4ff', borderColor: '#b8d0ff' };
+	}
+	return null;
+}
+
 export function tagSortRank(dim, code) {
 	if (!code || code === 'NEEDS_DATA') return 999;
 	const m = TAG_RANKS[dim];

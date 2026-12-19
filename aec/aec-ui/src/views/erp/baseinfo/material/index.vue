@@ -147,7 +147,7 @@
 		   <template #default="scope">
 			 <el-tag v-if="tagOf(scope.row, col.dim)" size="small" effect="plain"
 			   :title="tagOf(scope.row, col.dim).label+'：'+tagOf(scope.row, col.dim).text+(tagOf(scope.row, col.dim).source==='MANUAL'?'（人工锁定）':'')"
-			   :type="tagTypeOf(tagOf(scope.row, col.dim))">{{tagOf(scope.row, col.dim).text}}</el-tag>
+			   :type="tagTypeOf(tagOf(scope.row, col.dim))" :style="tagStyleOf(tagOf(scope.row, col.dim))">{{tagOf(scope.row, col.dim).text}}</el-tag>
 			 <span v-else>-</span>
 		   </template>
 		</el-table-column>
@@ -215,7 +215,7 @@
 	import {getAllTags} from '@/api/sys/admin/tag.js';
 	import {dateFormat} from "@/utils/index";
 	import inventoryApi from '@/api/erp/inventory/inventoryApi.js';
-	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf,tagTypeOf,tagSortRank} from "./components/strategyTagCols.js";
+	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf,tagTypeOf,tagStyleOf,tagSortRank} from "./components/strategyTagCols.js";
 	const emitter = inject("emitter");
 	// 自定义列设置元数据：顺序即默认列顺序；locked 为固定列（始终显示、位置固定）
 	// 经营标签四维分列：A生命周期/B库存健康/C经营策略/F经营目标（季节 D 维已下线）
