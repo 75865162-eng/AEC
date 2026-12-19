@@ -30,12 +30,12 @@
 					<el-descriptions-item label="基准月销量(近30天)">{{ data.baseMonthSales == null ? '-' : data.baseMonthSales }}</el-descriptions-item>
 					<el-descriptions-item label="当前月权重">{{ data.currentMonthTier == null ? '-' : data.currentMonthTier }}</el-descriptions-item>
 					<el-descriptions-item label="到货月权重">{{ data.targetMonthTier == null ? '-' : data.targetMonthTier }}</el-descriptions-item>
-					<el-descriptions-item label="淡旺季权重比 R"><b class="hl">{{ data.seasonFactor }}</b></el-descriptions-item>
-					<el-descriptions-item label="预估月销量(近30天×R)"><b class="hl">{{ data.forecastMonthSales == null ? '-' : data.forecastMonthSales }}</b></el-descriptions-item>
-					<el-descriptions-item label="影响强度">已停用（不再使用）</el-descriptions-item>
+					<el-descriptions-item label="淡旺季生效倍数"><b class="hl">{{ data.seasonFactor }}</b></el-descriptions-item>
+					<el-descriptions-item label="预估月销量(近30天×生效倍数)"><b class="hl">{{ data.forecastMonthSales == null ? '-' : data.forecastMonthSales }}</b></el-descriptions-item>
+					<el-descriptions-item label="影响因子">{{ data.seasonIntensity == null ? '-' : data.seasonIntensity }}</el-descriptions-item>
 				</el-descriptions>
 				<el-alert :closable="false" type="info" style="margin-top:8px"
-					title="淡旺季（权重比直达）：淡旺季权重比 R = 到货月权重 ÷ 当前月权重（权重 W1~W12，10~100；系数 1~10 倍，低于1按1、高于10按10；到货月=今天+补货总周期所在月份）；预估月销量 = 近30天销量 × R（例：近30天销量50、当前月权重10、到货月权重50 → R=5 → 预估月销量250）；最终日均 = 加权日均 × R × 历史系数 histCoef；目标库存 = ⌈最终日均 × (补货周期+目标覆盖天数+安全库存天数)⌉；库存位置 = max(0, FBA可用+在途W/S/R−预留)；建议补货量 = max(0, 目标库存−库存位置)，不做 MOQ/包装取整；清库存标签 C_CLEAR/F_CLEARANCE 强制 0；开关关闭/无权重/当前月或到货月权重≤0/近30天销量≤0 时 R=1。" />
+					title="淡旺季（权重比直达+影响因子）：淡旺季权重比 R = 到货月权重 ÷ 当前月权重（权重 W1~W12，10~100；系数 1~10 倍，低于1按1、高于10按10）；影响因子仅对放大打折：R>1 时 生效倍数 = R × 影响因子（例 5×0.8=4），R≤1 按1；预估月销量 = 近30天销量 × 生效倍数；最终日均 = 加权日均 × 生效倍数 × 历史系数 histCoef；目标库存 = ⌈最终日均 × (补货周期+目标覆盖天数+安全库存天数)⌉；库存位置 = max(0, FBA可用+在途W/S/R−预留)；建议补货量 = max(0, 目标库存−库存位置)，不做 MOQ/包装取整；清库存标签 C_CLEAR/F_CLEARANCE 强制 0；开关关闭/无权重/当前月或到货月权重≤0/近30天销量≤0/影响因子≤0 时系数=1。" />
 			</template>
 
 			<!-- P2 历史同期叠加层：乘在已算结果上的额外一层，捕捉促销等非季节波动 -->

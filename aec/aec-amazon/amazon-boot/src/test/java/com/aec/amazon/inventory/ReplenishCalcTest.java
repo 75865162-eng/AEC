@@ -302,7 +302,7 @@ class ReplenishCalcTest {
         return m;
     }
 
-    @Test @DisplayName("场景18 淡旺季-权重比直达 R=到货月权重÷当前月权重")
+    @Test @DisplayName("场景18 淡旺季-权重比直达 R=到货月权重÷当前月权重，影响因子仅对放大打折")
     void s18_seasonFactorApplied() {
         // 用户口径示例：当月权重10, 近30天实际销量50, 到货月权重50 => R=5 => 销量目标250
         ReplenishCalcSourceVo s = src(0, 0, 50, 0);
@@ -313,24 +313,34 @@ class ReplenishCalcTest {
         assertEquals(50, r.getTargetMonthTier().intValue());
         assertEquals(5.0, r.getSeasonFactor().doubleValue(), 0.0001, "淡旺季权重比 R=50÷10=5");
         assertEquals(250, r.getForecastMonthSales().intValue(), "预估月销量=50×5=250");
-        // 强度已取消：intensity 不同不改变权重比
-        ReplenishResultVo r2 = service.calculateOne(s, defaultRules(), noFormula(), "1", seasonCfg(true, 0.2));
-        assertEquals(5.0, r2.getSeasonFactor().doubleValue(), 0.0001, "影响强度已取消，权重比不受其影响");
+        // 影响因子 0.8：只对放大打折 → 5×0.8=4 倍，预估月销量=50×4=200
+        ReplenishResultVo r2 = service.calculateOne(s, defaultRules(), noFormula(), "1", seasonCfg(true, 0.8));
+        assertEquals(4.0, r2.getSeasonFactor().doubleValue(), 0.0001, "影响因子仅对放大打折：5×0.8=4");
+        assertEquals(200, r2.getForecastMonthSales().intValue(), "预估月销量=50×4=200");
+        // 用户完整例：11月权重10、真实销量150、到货月(12月)权重50 → 理论5倍=750；影响因子0.8 → 补货按当月4倍=600
+        ReplenishCalcSourceVo ex = src(0, 0, 150, 0);
+        ex.setWorkbookDetail(workbookWithTiers(10, 50));
+        ReplenishResultVo re = service.calculateOne(ex, defaultRules(), noFormula(), "1", seasonCfg(true, 0.8));
+        assertEquals(4.0, re.getSeasonFactor().doubleValue(), 0.0001, "生效倍数=5×0.8=4");
+        assertEquals(600, re.getForecastMonthSales().intValue(), "预估月销量=150×4=600");
+        // 影响因子<=0 → 零影响（系数=1）
+        ReplenishResultVo rz = service.calculateOne(s, defaultRules(), noFormula(), "1", seasonCfg(true, 0.0));
+        assertEquals(1.0, rz.getSeasonFactor().doubleValue(), 0.0001, "影响因子0=零影响");
     }
 
     @Test @DisplayName("场景20 淡旺季-权重比系数范围1~10倍且不拦截低基数")
     void s20_seasonRatioCapAndLowBase() {
-        // 当前月10, 到货月100 => R=10（上限10）
+        // 当前月10, 到货月100 => R=10（上限10）；影响因子0.8 → 生效倍数 10×0.8=8
         ReplenishCalcSourceVo s = src(0, 0, 290, 0);
         s.setWorkbookDetail(workbookWithTiers(10, 100));
         ReplenishResultVo r = service.calculateOne(s, defaultRules(), noFormula(), "1", seasonCfg(true, 0.8));
-        assertEquals(10.0, r.getSeasonFactor().doubleValue(), 0.0001, "权重比上限10");
-        // 低基数(近30天<30)：权重用法一致，不拦截，仍按 100÷10=10 倍
+        assertEquals(8.0, r.getSeasonFactor().doubleValue(), 0.0001, "权重比上限10×影响因子0.8=8");
+        // 低基数(近30天<30)：权重用法一致，不拦截，仍按 100÷10=10 倍×0.8=8
         ReplenishCalcSourceVo low = src(0, 0, 20, 0);
         low.setWorkbookDetail(workbookWithTiers(10, 100));
         ReplenishResultVo rl = service.calculateOne(low, defaultRules(), noFormula(), "1", seasonCfg(true, 0.8));
-        assertEquals(10.0, rl.getSeasonFactor().doubleValue(), 0.0001, "低基数不拦截权重比");
-        // 到货月权重低于当前月：系数下限1（不缩小）
+        assertEquals(8.0, rl.getSeasonFactor().doubleValue(), 0.0001, "低基数不拦截权重比");
+        // 到货月权重低于当前月：系数下限1（不缩小），影响因子不参与
         ReplenishCalcSourceVo down = src(0, 0, 290, 0);
         down.setWorkbookDetail(workbookWithTiers(100, 50));
         ReplenishResultVo rd = service.calculateOne(down, defaultRules(), noFormula(), "1", seasonCfg(true, 0.8));

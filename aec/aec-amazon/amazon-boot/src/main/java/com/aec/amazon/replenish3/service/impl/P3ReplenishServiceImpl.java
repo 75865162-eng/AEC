@@ -160,9 +160,10 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
             String phase = adviceEngine.seasonPhase(targetMonth, weightOf);
             Integer targetWeight = weightOf.apply(targetMonth);
 
-            // 淡旺季权重比 R（唯一定义 SeasonWeightRatio：系数1~10倍，低于1按1、高于10按10；开关关闭→1）
+            // 淡旺季生效倍数（唯一定义 SeasonWeightRatio：先夹逼1~10倍，再由影响因子 season_intensity 对放大打折：R>1 时 R×因子、R≤1 按1；开关关闭→1）
             int[] w12 = parseWeights(fw);
-            double weightRatio = seasonEnabled ? SeasonWeightRatio.ratio(w12, monthOf(today), targetMonth) : 1.0;
+            double intensity = seasonIntensityOf(cfg);
+            double weightRatio = seasonEnabled ? SeasonWeightRatio.ratio(w12, monthOf(today), targetMonth, intensity) : 1.0;
 
             // 基准 30 天需求 = 加权日均(店铺日销公式) × 30 × 淡旺季权重比 R；广告增量当前恒 0（不与历史总销量重复）
             BigDecimal natural = null;
@@ -306,7 +307,8 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
         }
         Map<String, Object> cfgSim = mapper.selectReplenishConfig(str(hit.get("shopid")));
         boolean seasonOnSim = isTrue(cfgSim == null ? null : cfgSim.get("season_enabled"));
-        double ratioSim = seasonOnSim ? SeasonWeightRatio.ratio(parseWeights(wSim), monthOf(todaySim), targetMonthSim) : 1.0;
+        double ratioSim = seasonOnSim ? SeasonWeightRatio.ratio(parseWeights(wSim), monthOf(todaySim), targetMonthSim,
+                seasonIntensityOf(cfgSim)) : 1.0;
         BigDecimal base = null;
         if (dataEnough && avgSales != null && avgSales.compareTo(BigDecimal.ZERO) > 0) {
             base = avgSales.multiply(BigDecimal.valueOf(30)).multiply(BigDecimal.valueOf(ratioSim))
@@ -361,6 +363,14 @@ public class P3ReplenishServiceImpl implements IP3ReplenishService {
     private double doubleVal(Object o) {
         if (o == null) return 0;
         try { return new BigDecimal(o.toString()).doubleValue(); } catch (Exception e) { return 0; }
+    }
+
+    /** 淡旺季影响因子 season_intensity（0~1，缺省 0=零影响） */
+    private double seasonIntensityOf(Map<String, Object> cfg) {
+        double v = cfg == null ? 0 : doubleVal(cfg.get("season_intensity"));
+        if (v < 0) return 0;
+        if (v > 1) return 1;
+        return v;
     }
 
     /** 从 Map 取 int，缺省 defaultVal */

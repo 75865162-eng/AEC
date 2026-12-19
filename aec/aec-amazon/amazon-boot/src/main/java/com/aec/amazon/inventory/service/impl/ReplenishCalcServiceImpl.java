@@ -48,9 +48,10 @@ import lombok.RequiredArgsConstructor;
  *    路径1 国内直发FBA = 采购 + 国内处理 + 头程 + FBA接收
  *    路径2 海外仓中转 = 采购 + 国内处理 + 头程(国内->海外仓) + 海外仓处理 + FBA接收
  *  - 淡旺季权重比 R：到货月权重 ÷ 当前月权重（SeasonWeightRatio；系数1~10倍，低于1按1、高于10按10；开关关闭/无权重→1）
+ *  - 影响因子 season_intensity：仅对放大生效，R>1 时 生效倍数 = R × 影响因子（例 R=5、因子0.8 → 4倍）；R≤1 按1
  *  - 历史系数 histCoef：去年同窗口叠加层（HistorySeasonEngine，见 P2）
- *  - 最终日均 effAvg = avgSales × R × histCoef
- *  - 预估月销量 forecastMonthSales = 近30天销量 × R
+ *  - 最终日均 effAvg = avgSales × 生效倍数 × histCoef
+ *  - 预估月销量 forecastMonthSales = 近30天销量 × 生效倍数
  *  - 目标库存 targetStock = ceil(effAvg × (leadDays + targetCoverDays + safeDays))
  *  - 建议补货 suggestQty = MAX(0, targetStock - inventoryPosition)
  *  - 最终量 finalQty = suggestQty（2026-12-18 起不再按 MOQ/包装取整）；清库存标签强制 0
@@ -547,26 +548,28 @@ public class ReplenishCalcServiceImpl {
     }
 
     /**
-     * 两条淡旺季路径共用核心计算（v3 权重比直达，口径与 P3 统一）：
-     * - 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（SeasonWeightRatio：系数1~10倍，低于1按1、高于10按10）；
-     * - 预估月销量 = 近30天销量 × R；最终日均 = 加权日均 × R × 历史系数；
-     * - 开关关闭/无权重/档位<=0/近30天销量<=0 → R=1（零影响）。
-     * 注：season_intensity 保留落库快照，但已不参与计算（季节系数/影响强度已取消）。
+     * 两条淡旺季路径共用核心计算（v3 权重比直达 + 影响因子对放大打折，口径与 P3 统一）：
+     * - 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（SeasonWeightRatio：先夹逼1~10倍）；
+     * - 影响因子 season_intensity（0~1）仅对放大生效：R>1 时 生效倍数 = clamp(R × 影响因子, 1, 10)，R≤1 仍为 1；
+     *   例：当月权重10、到货月权重50、近30天销量150、因子0.8 → R=5 → 生效倍数=4 → 预估月销量600；
+     * - 预估月销量 = 近30天销量 × 生效倍数；最终日均 = 加权日均 × 生效倍数 × 历史系数；
+     * - 开关关闭/影响因子≤0/无权重/档位<=0/近30天销量<=0 → 系数=1（零影响）。
      */
     private SeasonInfo calcSeasonFromWeights(int[] weights, int baseSales, Date today, Date arriveDate,
                                              int coverDays, Map<String, Object> seasonCfg,
                                              SeasonInfo s) {
-        s.intensity = BigDecimal.valueOf(seasonIntensityOf(seasonCfg)).setScale(2, RoundingMode.HALF_UP);
+        double intensity = seasonIntensityOf(seasonCfg);
+        s.intensity = BigDecimal.valueOf(intensity).setScale(2, RoundingMode.HALF_UP);
         boolean enabled = seasonCfg != null && boolVal(seasonCfg.get("season_enabled"));
-        if (!enabled || baseSales <= 0 || weights == null) return s;
+        if (!enabled || intensity <= 0 || baseSales <= 0 || weights == null) return s;
         int currentMonth = monthOf(today);
         int targetMonth = monthOf(arriveDate);
         s.currentTier = weights[currentMonth - 1];
         s.targetTier = weights[targetMonth - 1];
         if (s.currentTier == null || s.currentTier <= 0 || s.targetTier == null || s.targetTier <= 0) return s;
-        double ratio = SeasonWeightRatio.ratio(weights, currentMonth, targetMonth);
-        s.factor = ratio;
-        s.forecast = baseSales * ratio;
+        double factor = SeasonWeightRatio.ratio(weights, currentMonth, targetMonth, intensity);
+        s.factor = factor;
+        s.forecast = baseSales * factor;
         if (s.factor <= 0) s.factor = 0.0001;
         return s;
     }
