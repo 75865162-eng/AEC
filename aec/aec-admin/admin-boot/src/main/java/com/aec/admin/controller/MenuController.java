@@ -107,7 +107,7 @@ public class MenuController {
 
     @ApiOperation(value = "新增菜单")
     @PostMapping
-    @CacheEvict(cacheNames = "system",key = "'routeList'")
+    @CacheEvict(cacheNames = "system", allEntries = true)
     public Result<?> add(@RequestBody SysMenu menu) {
         boolean result = menuService.saveMenu(menu);
         return Result.judge(result);
@@ -115,7 +115,7 @@ public class MenuController {
 
     @ApiOperation(value = "修改菜单")
     @PutMapping(value = "/{id}")
-    @CacheEvict(cacheNames = "system",key = "'routeList'")
+    @CacheEvict(cacheNames = "system", allEntries = true)
     public Result<?> update( @PathVariable Long id,@RequestBody SysMenu menu) {
         boolean result = menuService.updateMenu(menu);
         return Result.judge(result);
@@ -124,7 +124,7 @@ public class MenuController {
     @ApiOperation(value = "删除菜单")
     @ApiImplicitParam(name = "ids", value = "id集合字符串，以,分割", required = true, paramType = "query", dataType = "String")
     @DeleteMapping("/{ids}")
-    @CacheEvict(cacheNames = "system",key = "'routeList'")
+    @CacheEvict(cacheNames = "system", allEntries = true)
     public Result<?> delete(@PathVariable("ids") String ids) {
         boolean result = menuService.removeByIds(Arrays.asList(ids.split(",")));
         if(result){
@@ -135,7 +135,7 @@ public class MenuController {
 
     @ApiOperation(value = "选择性修改菜单")
     @PatchMapping(value = "/{id}")
-    @CacheEvict(cacheNames = "system",key = "'routeList'")
+    @CacheEvict(cacheNames = "system", allEntries = true)
     public Result<?> patch(@PathVariable Integer id, @RequestBody SysMenu menu) {
         LambdaUpdateWrapper<SysMenu> updateWrapper = new LambdaUpdateWrapper<SysMenu>().eq(SysMenu::getId, id);
         updateWrapper.set(menu.getVisible() != null, SysMenu::getVisible, menu.getVisible());

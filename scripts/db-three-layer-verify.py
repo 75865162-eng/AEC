@@ -1,11 +1,15 @@
-import paramiko, json
+import json, os, shlex
+from ssh_run import connect
+
+mysql_pw = os.environ.get('MYSQL_ROOT_PASSWORD')
+if not mysql_pw:
+    raise SystemExit('缺少环境变量 MYSQL_ROOT_PASSWORD（可 source /opt/aec/config/db.env）')
 
 exp = json.load(open('/workspace/aec/outputs/db-expected.json'))
 skus = sorted(exp.keys())
 print('期望SKU数', len(skus))
 
-c = paramiko.SSHClient(); c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-c.connect('43.143.28.153', 22, username='ubuntu', password='qGNX4*U[7-xv', timeout=25, allow_agent=False, look_for_keys=False)
+c = connect()
 
 db = {}  # sku -> (day7, rate7) 取有值的那条
 for i in range(0, len(skus), 120):
@@ -14,7 +18,8 @@ for i in range(0, len(skus), 120):
     q = ("SELECT i.sku,ses.session_day7,ses.session_rate7 FROM t_product_info i "
          "INNER JOIN t_product_in_ses ses ON ses.pid=i.id "
          "WHERE i.sku IN (%s) AND ses.session_day7 IS NOT NULL" % inlist)
-    cmd = "sudo docker exec wm-p0-mysql mysql -uroot -p123456 -D db_amazon -N -e " + '"' + q + '"' + " 2>/dev/null"
+    cmd = ("sudo docker exec -e MYSQL_PWD=%s wm-p0-mysql mysql -uroot -D db_amazon -N -e %s 2>/dev/null"
+           % (shlex.quote(mysql_pw), shlex.quote(q)))
     stdin, stdout, stderr = c.exec_command(cmd, timeout=60)
     for line in stdout.read().decode(errors='ignore').splitlines():
         parts = line.split('\t')

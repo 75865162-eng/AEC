@@ -204,11 +204,15 @@ if [ -n "$CHANGE_SVCS" ]; then
   CHANGE_SVCS="${FILTERED#,}"
 fi
 if [ "$CHANGE_TIER" = "svc" ] && [ -n "$CHANGE_SVCS" ]; then
-  RESTART_SVCS="$CHANGE_SVCS"
+  RESTART_SVCS="${CHANGE_SVCS//,/ }"
 elif [ "$CHANGE_TIER" = "ui" ]; then
   RESTART_SVCS=""
 else
   RESTART_SVCS="$ALL_SVCS"
+fi
+# 新密钥在 admin 下次启动时才生效；即使发布仅改 UI，也纳入滚动重启。
+if [ -f /etc/aec/assistant-restart-pending ] && ! svc_is_disabled admin; then
+  case " $RESTART_SVCS " in *' admin '*) ;; *) RESTART_SVCS="${RESTART_SVCS:+$RESTART_SVCS }admin" ;; esac
 fi
 log "[scope] 档位=$CHANGE_TIER 受影响服务=${CHANGE_SVCS:-无} 本次重启=${RESTART_SVCS:-无(仅前端)}"
 [ -n "${DISABLED_SVCS:-}" ] && log "[scope] 长期禁用（不拉起、主动停）: $DISABLED_SVCS"
@@ -437,6 +441,9 @@ if [ "$USE_SYSTEMD" -eq 1 ]; then
         done
       else
         up=1
+      fi
+      if [ "$svc" = admin ] && [ "$up" = 1 ] && systemctl is-active --quiet aec-admin; then
+        rm -f /etc/aec/assistant-restart-pending
       fi
       log "[roll] $svc 重启完成 health=${up}(port=${port:-n/a} ctx=${ctx:-/})"
     done

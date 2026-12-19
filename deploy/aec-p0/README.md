@@ -8,6 +8,15 @@
 - `mysql-init/01-init.sql`：空库初始化（8 库表结构 + db_admin 系统数据，**不迁历史业务数据**）
 - 后端服务镜像与前端 nginx：编译/构建后按下方步骤加入
 
+## GitHub 生产发布：AEC 助手密钥
+
+助手默认使用 togoapi 的 OpenAI Responses 接口，模型 `gpt-6.1-terra`。密钥由 **aec-admin 后端**读取。不要写入 Vue/Vite 环境变量、数据库初始化 SQL、发布包或 Git。
+
+1. 在 GitHub → Settings → Environments → **production** → Environment secrets 设置 `AEC_ASSISTANT_API_KEY`（单行原始 token，不带 `Bearer `）。同时设置 `PRODUCTION_SSH_KNOWN_HOSTS`：填入包含实际 `PRODUCTION_SERVER_HOST` 主机名/IP 及其 SSH 公钥的一整行 OpenSSH known_hosts 记录。应通过可信的服务器控制台独立核对指纹，不要直接信任网络扫描结果。建议限制此环境的部署分支并启用审批。
+2. Actions → **Build Aec Java+MySQL Stack** → Run workflow → 勾选 `deploy_production`。普通 push/PR 不传密钥。手动部署在发布包 dry-run 通过后，才通过已校验主机的 SSH 标准输入将密钥写到 `/etc/aec/assistant.env`（root 管理，0600），不写入 runner 工件或命令行。systemd 仅为 `aec-admin.service` 引用该文件。
+3. 轮换：更换同名 Secret 后重新手动部署；值改变时 admin 会被纳入本次滚动重启。验证时检查 `systemctl is-active aec-admin`，由已登录用户发送一条不含业务数据的测试提问；无需读取或打印密钥。不要将进程环境、请求头或令牌粘到工单。
+4. 未设置 Secret 时不覆写服务器密钥，也不阻止其他功能的发布。**删除 GitHub Secret 或回滚代码不会撤销密钥**。停用时还须由运维撤销供应商 token、移除服务器环境文件并重启 admin。非 GitHub 手动部署也可由运维预置上述 root-only 文件（单行 `AEC_ASSISTANT_API_KEY=...`）并通过 systemd 重启 admin；本地调试则仅向后端进程注入同名环境变量。
+
 ## 一键起基础设施
 
 ```bash

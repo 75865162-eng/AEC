@@ -1,11 +1,17 @@
-import paramiko, sys
-c=paramiko.SSHClient();c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-c.connect('43.143.28.153',22,username='ubuntu',password='qGNX4*U[7-xv',timeout=25,allow_agent=False,look_for_keys=False)
-query = sys.argv[1] if len(sys.argv)>1 else "SELECT 1"
-# 用单引号包住SQL，SQL内部避免单引号冲突：外部交给shell时用双引号包 -e 内容
-cmd = "sudo docker exec wm-p0-mysql mysql -uroot -p123456 -D db_amazon -e " + '"' + query + '"' + " 2>&1"
-i,o,e=c.exec_command(cmd,timeout=40)
+import os, shlex, sys
+from ssh_run import connect
+
+# 凭据全部从环境变量读取：AEC_SSH_HOST/AEC_SSH_USER/AEC_SSH_PORT/AEC_SSH_PASS 见 ssh_run.py
+mysql_pw = os.environ.get('MYSQL_ROOT_PASSWORD')
+if not mysql_pw:
+    raise SystemExit('缺少环境变量 MYSQL_ROOT_PASSWORD（可 source /opt/aec/config/db.env）')
+
+c = connect()
+query = sys.argv[1] if len(sys.argv) > 1 else "SELECT 1"
+cmd = ("sudo docker exec -e MYSQL_PWD=%s wm-p0-mysql mysql -uroot -D db_amazon -e %s 2>&1"
+       % (shlex.quote(mysql_pw), shlex.quote(query)))
+i, o, e = c.exec_command(cmd, timeout=40)
 print(o.read().decode(errors='ignore'))
-err=e.read().decode(errors='ignore')
-if err.strip(): print('ERR:',err[:300])
+err = e.read().decode(errors='ignore')
+if err.strip(): print('ERR:', err[:300])
 c.close()
