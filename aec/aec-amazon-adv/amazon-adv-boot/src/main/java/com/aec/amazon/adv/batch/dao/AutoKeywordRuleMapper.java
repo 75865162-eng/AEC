@@ -44,7 +44,7 @@ public interface AutoKeywordRuleMapper extends BaseMapper<AutoKeywordRule> {
         "WHERE a.profileid = #{profileid,jdbcType=BIGINT}",
         "  AND a.bydate BETWEEN #{startDate} AND #{endDate}",
         "  AND a.clicks IS NOT NULL",
-        "  AND (c.targetingType IS NULL OR UPPER(c.targetingType) <> 'AUTO')",
+        "  AND (c.targetingType IS NULL OR UPPER(c.targetingType) != 'AUTO')",
         "<if test='campaignid != null'> AND a.campaignId = #{campaignid,jdbcType=BIGINT} </if>",
         "<if test='adgroupid != null'> AND a.adGroupId = #{adgroupid,jdbcType=BIGINT} </if>",
         "GROUP BY q.id, q.query, a.campaignId, a.adGroupId, c.name, g.name, a.bydate",
