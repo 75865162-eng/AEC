@@ -20,6 +20,8 @@ async function getUseUserStore() {
 let downloadLoadingInstance
 const CancelToken = axios.CancelToken;
 let cancelMap = new Map();
+// 取消键按「方法 + URL」区分：同一 URL 的 GET/POST（如 /ai/api/v1/mcp 读注册信息与 JSON-RPC）可并行，不被误取消
+const cancelKey = (config) => String(config?.method || 'get').toUpperCase() + ' ' + (config?.url || '');
 
 // ===== 全站搜索关键词归一化：不分大小写、不分空格 =====
 // 仅处理"纯搜索用途"的参数名，避免误伤保存/编辑实体时同名字段。
@@ -258,17 +260,18 @@ request.interceptors.request.use(async config => {
 			}
 		}
 	}
-	if (cancelMap.has(config.url)) {
+	const reqKey = cancelKey(config);
+	if (cancelMap.has(reqKey)) {
 		let isIgnoreReportUrl = config.url.indexOf("ignoreRepeat") >= 0 || (config.params && config.params.ignoreRepeat);
 		if (!isWhiteMutiUrl(config.url) && !isIgnoreReportUrl) {
-			cancelMap.get(config.url)();// 取消请求
+			cancelMap.get(reqKey)();// 取消请求
 		}
-		cancelMap.delete(config.url); // 仓库里删除链接
+		cancelMap.delete(reqKey); // 仓库里删除链接
 	}
 	// 统一在请求前添加 cancelToken 方法
 	config.cancelToken = new CancelToken(function executor(c) {
 		// executor 函数接收一个 cancel 函数作为参数
-		cancelMap.set(config.url, c)
+		cancelMap.set(reqKey, c)
 	})
 
 	// 全站搜索关键词归一化：GET params 与 POST body 均处理，实现不分大小写、不分空格
@@ -286,8 +289,8 @@ request.interceptors.response.use(
 	response => {
 		let res = response.data;
 		// 如果是返回的文件
-		if (cancelMap.has(response.config.url)) {
-			cancelMap.delete(response.config.url);
+		if (response.config && cancelMap.has(cancelKey(response.config))) {
+			cancelMap.delete(cancelKey(response.config));
 		}
 
 		if (response.config.responseType === 'blob') {
@@ -329,8 +332,8 @@ request.interceptors.response.use(
 		}
 	},
 	error => {
-		if (error.config && cancelMap.has(error.config.url)) {
-			cancelMap.delete(error.config.url);
+		if (error.config && cancelMap.has(cancelKey(error.config))) {
+			cancelMap.delete(cancelKey(error.config));
 		}
 
 		// 有 HTTP 响应时，优先按状态码处理（不依赖 response.data 是否为空）
