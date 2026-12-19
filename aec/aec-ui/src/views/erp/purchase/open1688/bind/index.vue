@@ -56,7 +56,6 @@
                 </el-table-column>
             </el-table>
         </el-row>
-		 <el-alert title="授权绑定您的阿里巴巴1688平台账号后,即可到采购单中查看物流信息!" type="info" :closable="false" />
     </div>
 	<!-- 弹窗添加账号绑定 -->
 	<el-dialog v-model="bindVisible" title="采购绑定" destroy-on-close='true' width="560px" @close='closeDialog'>

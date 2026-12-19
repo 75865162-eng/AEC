@@ -5,10 +5,12 @@ import com.aec.amazon.report.pojo.entity.DataHealRule;
 import com.aec.amazon.report.service.IDataHealService;
 import com.aec.amazon.report.service.IHandlerReportService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.Resource;
+import java.time.LocalDate;
 import java.util.*;
 
 /**
@@ -74,6 +76,12 @@ public class DataHealServiceImpl implements IDataHealService {
                 int todayHeals = dataHealMapper.countTodayHeals(rule.getRuleCode(), todayStart(now));
                 int budget = rule.getMaxRunsPerDay() == null ? 6 : rule.getMaxRunsPerDay();
                 Collections.sort(days);
+                // 订单报表走 SP-API createReport（约 60 秒/次限流）：单次巡检只补最早一天，
+                // 其余日期留给后续巡检，避免连续调用被限流静默跳过却误记 HEAL。
+                if (("ORDER_DAY_MISSING".equals(rule.getRuleCode()) || "ORDER_AMOUNT".equals(rule.getRuleCode()))
+                        && days.size() > 1) {
+                    days = new ArrayList<>(days.subList(0, 1));
+                }
                 List<String> healed = new ArrayList<>();
                 for (String day : days) {
                     if (todayHeals + healed.size() >= budget) {
@@ -89,11 +97,12 @@ public class DataHealServiceImpl implements IDataHealService {
                 s.put("healDates", healed);
 
                 // 4) 更新规则运行痕迹
-                DataHealRule upd = new DataHealRule();
-                upd.setId(rule.getId());
-                upd.setLastRun(now);
-                upd.setLastHealDates(String.join(",", healed));
-                dataHealMapper.updateById(upd);
+                // 注意：不能 new 一个只带 id 的实体 updateById —— 生产全局 update-strategy=IGNORED 会把 null
+                // 一并写回，rule_code 等 NOT NULL 列会报错，导致每次巡检都在这里失败、规则永不更新。
+                dataHealMapper.update(null, new LambdaUpdateWrapper<DataHealRule>()
+                        .eq(DataHealRule::getId, rule.getId())
+                        .set(DataHealRule::getLastRun, now)
+                        .set(DataHealRule::getLastHealDates, String.join(",", healed)));
             } catch (Exception e) {
                 log.error("data heal rule failed: " + rule.getRuleCode(), e);
                 audit(rule.getRuleCode(), null, "ERROR", String.valueOf(e.getMessage()), now);
@@ -111,8 +120,10 @@ public class DataHealServiceImpl implements IDataHealService {
                 handlerReportService.requestTrafficBackfill(start, end);
                 break;
             case "ORDER_AMOUNT":
-                // 通用报表指定日期强制重拉，ignore=true 跳过6小时去重
-                handlerReportService.requestReport("OrdersByOrderDateReport", start, end, true);
+            case "ORDER_DAY_MISSING":
+                // 指定日期强制重拉订单报表（ignore=true 跳过6小时去重）；区间需覆盖整天 [day, day+1)
+                String endExclusive = LocalDate.parse(start).plusDays(1).toString();
+                handlerReportService.requestReport("OrdersByOrderDateReport", start, endExclusive, true);
                 break;
             default:
                 log.warn("no heal handler for rule: " + rule.getRuleCode());

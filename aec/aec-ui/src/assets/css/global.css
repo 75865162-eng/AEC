@@ -1366,3 +1366,36 @@ input:-webkit-autofill:active {
 .mb8 {
 	margin-bottom: 8px;
 }
+/* ============================================================
+   战略级 UI 密度升级：全站紧凑排版（不改变任何业务逻辑）
+   目标：减少表格/表单/卡片/弹窗内边距与行高，增加首屏信息密度
+   ============================================================ */
+.el-table .el-table__cell { padding: 4px 0; }
+.el-table .cell { padding: 0 6px; line-height: 20px; }
+.el-table .el-table__header .cell { line-height: 18px; }
+.el-table__empty-text { padding: 12px 0; line-height: 1.5; }
+.el-table__empty-block { min-height: 80px; }
+.el-pagination { --el-pagination-button-height: 26px; --el-pagination-font-size: 12px; padding: 0; }
+.el-pagination .el-pagination__sizes .el-select { width: 96px; }
+.el-pagination button, .el-pagination .el-pager li { height: 26px; line-height: 26px; }
+.el-tabs__header { margin-bottom: 8px; }
+.el-tabs__item { height: 36px; line-height: 36px; }
+.el-tabs--card > .el-tabs__header .el-tabs__item { height: 32px; line-height: 32px; }
+.el-form-item { margin-bottom: 10px; }
+.el-form--inline .el-form-item { margin-bottom: 4px; margin-right: 10px; }
+.el-card__header { padding: 8px 12px; }
+.el-dialog { padding: 0; }
+.el-dialog__header { padding: 12px 16px 8px; margin-right: 0; }
+.el-dialog__body { padding: 10px 16px; }
+.el-dialog__footer { padding: 8px 16px 12px; }
+.el-drawer__header { margin-bottom: 0; padding: 10px 14px; }
+.el-drawer__body { padding: 10px 14px; }
+.el-descriptions__cell { padding-bottom: 6px !important; }
+.el-descriptions__label { padding: 5px 8px !important; }
+.el-descriptions__content { padding: 5px 8px !important; }
+.el-alert { padding: 8px 12px; }
+.el-empty { padding: 16px 0; }
+.el-divider--horizontal { margin: 10px 0; }
+.el-dropdown-menu__item { padding: 5px 14px; }
+.main-sty, .app-container { margin: 6px; padding: 6px; }
+.con-header .el-row { margin-bottom: 8px; }

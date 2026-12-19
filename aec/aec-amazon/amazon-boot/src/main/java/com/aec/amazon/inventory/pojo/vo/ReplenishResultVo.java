@@ -2,6 +2,7 @@ package com.aec.amazon.inventory.pojo.vo;
 
 import java.math.BigDecimal;
 import java.util.Date;
+import java.util.List;
 
 import io.swagger.annotations.ApiModel;
 import io.swagger.annotations.ApiModelProperty;
@@ -55,9 +56,9 @@ public class ReplenishResultVo {
     private Integer targetMonthTier;
     /** 淡旺季：本次应用强度快照 */
     private BigDecimal seasonIntensity;
-    /** 淡旺季：影响因子=1+(档位比-1)×强度 */
+    /** 淡旺季：权重比 R=到货月权重÷当前月权重（系数1~10倍，低于1按1、高于10按10；开关关闭/无权重→1） */
     private BigDecimal seasonFactor;
-    /** 淡旺季：到货月预估月销量=近30天销量×档位比 */
+    /** 淡旺季：预估月销量=近30天销量×R */
     private BigDecimal forecastMonthSales;
 
     private Integer fbaAvailable;
@@ -108,4 +109,12 @@ public class ReplenishResultVo {
     private String historyDataStatus;     // 历史数据质量状态
     private String historyDetail;         // 历史系数溯源JSON
     private String calcVersion;           // 计算引擎版本
+
+    // ---- 父SKU聚合（仅 groupBy=parentsku 列表返回，不落库）----
+    /** 父SKU键=亚马逊Catalog API回填的父关系(t_product_info.parentAsin，父行存在时映射为父商品本地SKU)，空则回退自身 msku */
+    private String parentMsku;
+    /** 聚合行包含的子SKU数量 */
+    private Integer childCount;
+    /** 聚合行包含的子行 id 列表（详情/加入计划用） */
+    private List<Long> childIds;
 }

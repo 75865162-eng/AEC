@@ -1,9 +1,5 @@
 <template>
 	<div class="main-sty">
-		<div class="stat-bar">
-			<span class="title">补货建议</span>
-		</div>
-
 		<el-tabs v-model="activeTab" type="card" class="merge-tabs">
 			<!-- ============ Tab 1：原补货建议主列表（P0：统计卡/筛选/补货规则/补货计划/详情/导出） ============ -->
 			<el-tab-pane name="legacy">
@@ -52,61 +48,61 @@
 				</el-form>
 
 				<el-table :data="rows" border stripe size="small" v-loading="loading" height="calc(100vh - 430px)" @row-click="onRowClick">
-					<el-table-column label="ASIN" width="180" fixed="left" prop="asin" sortable>
+					<el-table-column label="ASIN" width="160" fixed="left" prop="asin" sortable>
 						<template #default="{ row }"><SkuImageCell :row="row" :sku="row.asin || row.sku" /></template>
 					</el-table-column>
-					<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+					<el-table-column label="站点" width="108" prop="marketplaceid" sortable>
 						<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
 					</el-table-column>
-					<el-table-column label="场景" width="110">
+					<el-table-column label="场景" width="70">
 						<template #default="{ row }"><el-tag size="small" :type="scenarioTag(row.scenario)">{{ scenarioName(row.scenario) }}</el-tag></template>
 					</el-table-column>
-					<el-table-column width="110" align="right">
+					<el-table-column width="92" align="right">
 						<template #header><tip-head label="30天总需求" :tip="tips.forecast30" /></template>
 						<template #default="{ row }">{{ num(row.forecast30) }}</template>
 					</el-table-column>
-					<el-table-column width="90" align="right">
+					<el-table-column width="80" align="right">
 						<template #header><tip-head label="自然" :tip="tips.natural30" /></template>
 						<template #default="{ row }">{{ num(row.naturalForecast30) }}</template>
 					</el-table-column>
-					<el-table-column width="90" align="right">
+					<el-table-column width="80" align="right">
 						<template #header><tip-head label="广告增量" :tip="tips.adIncremental30" /></template>
 						<template #default="{ row }">{{ num(row.adIncremental30) }}</template>
 					</el-table-column>
-					<el-table-column width="110">
+					<el-table-column width="82">
 						<template #header><tip-head label="置信度" :tip="tips.confidence" /></template>
 						<template #default="{ row }">
 							<span class="conf-cell" @click.stop="openConfidenceDiagnosis(row)">
-								<el-tag size="small" :type="confType(row.confidence)">{{ row.confidence }}</el-tag>
+								<el-tag size="small" :type="confType(row.confidence)">{{ confLabel(row.confidence) }}</el-tag>
 								<i class="el-icon-question conf-q" />
 							</span>
 						</template>
 					</el-table-column>
-					<el-table-column width="110">
+					<el-table-column width="82">
 						<template #header><tip-head label="首次断货" :tip="tips.firstStockoutDay" /></template>
 						<template #default="{ row }">{{ row.firstStockoutDay == null ? '模拟期内不断' : ('第' + row.firstStockoutDay + '天') }}</template>
 					</el-table-column>
-					<el-table-column width="90" align="right">
+					<el-table-column width="78" align="right">
 						<template #header><tip-head label="缺口量" :tip="tips.gapQty" /></template>
 						<template #default="{ row }">{{ num(row.gapQty) }}</template>
 					</el-table-column>
-					<el-table-column width="100" align="right">
+					<el-table-column width="82" align="right">
 						<template #header><tip-head label="建议补货" :tip="tips.suggestQty" /></template>
 						<template #default="{ row }">{{ row.suggestQty == null ? '--' : row.suggestQty }}</template>
 					</el-table-column>
-					<el-table-column width="120">
+					<el-table-column width="102">
 						<template #header><tip-head label="最晚发货日" :tip="tips.latestShipDate" /></template>
-						<template #default="{ row }">{{ row.latestShipDate || '--' }}</template>
+						<template #default="{ row }">{{ fmtDay(row.latestShipDate) }}</template>
 					</el-table-column>
-					<el-table-column width="120">
+					<el-table-column width="98">
 						<template #header><tip-head label="旺季阶段" :tip="tips.seasonPhase" /></template>
 						<template #default="{ row }">{{ phaseName(row.seasonPhase) }}</template>
 					</el-table-column>
-					<el-table-column width="120">
+					<el-table-column width="76">
 						<template #header><tip-head label="预警" :tip="tips.alertType" /></template>
 						<template #default="{ row }"><el-tag size="small" :type="alertTagType(row.alertType)">{{ alertLabel(row.alertType) }}</el-tag></template>
 					</el-table-column>
-					<el-table-column prop="reason" label="说明" min-width="200" show-overflow-tooltip />
+					<el-table-column prop="reason" label="说明" min-width="120" show-overflow-tooltip />
 				</el-table>
 
 				<el-drawer :title="'逐日模拟推演 - ' + curAsin" v-model="drawerVisible" size="55%" v-if="curAsin">
@@ -125,18 +121,12 @@
 			<el-tab-pane name="forecast">
 				<template #label><i class="el-icon-trend-charts"></i> 需求预测</template>
 				<div class="stat-bar inner">
-					<span class="tip">权重取值 10~100（100=中性不放大）；缺失月份留空=NEEDS_DATA，不伪造预销量。权重变更留版本，不自动触发预算/采购。</span>
+					<span class="tip">唯一口径：P0加权日均×30×权重比R（1~10倍）；权重取值 10~100，缺失目标月权重时系数=1并判LOW，不伪造预销量。</span>
 					<el-button size="small" @click="dryRunForecast">预测预演(不写库)</el-button>
 					<el-button size="small" type="primary" @click="writeForecast">正式重算写库</el-button>
 				</div>
 
 				<el-form :inline="true" class="filter-bar" size="small">
-					<el-form-item label="模式">
-						<el-select v-model="fcForm.mode" style="width:200px">
-							<el-option label="基准月对比 BASE_MONTH" value="BASE_MONTH" />
-							<el-option label="全年标准化 YEAR_NORMALIZED" value="YEAR_NORMALIZED" />
-						</el-select>
-					</el-form-item>
 					<el-form-item label="目标月">
 						<el-select v-model="fcForm.targetMonth" style="width:110px">
 							<el-option v-for="m in 12" :key="m" :label="m + '月'" :value="m" />
@@ -147,6 +137,7 @@
 							<el-option label="HIGH" value="HIGH" />
 							<el-option label="MEDIUM" value="MEDIUM" />
 							<el-option label="LOW" value="LOW" />
+							<el-option label="数据不足 NEEDS_DATA" value="NEEDS_DATA" />
 						</el-select>
 					</el-form-item>
 					<el-form-item label="国家">
@@ -160,64 +151,68 @@
 					<el-tag>扫描 {{ recalcStat.scanned }}</el-tag>
 					<el-tag type="warning">低基数风险 {{ recalcStat.lowBaseRisk }}</el-tag>
 					<el-tag type="danger">数据不足 {{ recalcStat.needsData }}</el-tag>
-					<el-tag type="info">{{ recalcStat.mode }} / 目标月{{ recalcStat.targetMonth }}</el-tag>
-					<span class="tip">低基数商品禁止按权重放大，须人工确认——杜绝误备货。</span>
+					<el-tag type="info">单一口径 P0加权日均 / 目标月{{ recalcStat.targetMonth }}</el-tag>
+					<span class="tip">低基数商品仅标风险不拦截权重比（仍按 1~10 倍），须人工确认。</span>
 				</div>
 
 				<el-table :data="fcRows" border stripe size="small" v-loading="fcLoading" height="calc(100vh - 470px)">
-					<el-table-column label="ASIN" width="180" fixed prop="asin" sortable>
+					<el-table-column label="ASIN" width="160" fixed prop="asin" sortable>
 						<template #default="{ row }"><SkuImageCell :row="row" :sku="row.asin || row.sku" /></template>
 					</el-table-column>
-					<el-table-column label="站点" width="120" prop="marketplaceid" sortable>
+					<el-table-column label="站点" width="108" prop="marketplaceid" sortable>
 						<template #default="{ row }">{{ formatSiteLabel(row) }}</template>
 					</el-table-column>
-					<el-table-column label="近7天" width="90" align="right" prop="salesSeven" sortable>
+					<el-table-column label="近7天" width="76" align="right" prop="salesSeven" sortable>
 						<template #default="{ row }">{{ row.salesSeven ?? '--' }}</template>
 					</el-table-column>
-					<el-table-column label="近15天" width="90" align="right" prop="salesFifteen" sortable>
+					<el-table-column label="近15天" width="76" align="right" prop="salesFifteen" sortable>
 						<template #default="{ row }">{{ row.salesFifteen ?? '--' }}</template>
 					</el-table-column>
-					<el-table-column label="近30天" width="90" align="right" prop="salesMonth" sortable>
+					<el-table-column label="近30天" width="76" align="right" prop="salesMonth" sortable>
 						<template #default="{ row }">{{ row.salesMonth ?? '--' }}</template>
 					</el-table-column>
-					<el-table-column width="110" align="right" prop="forecast30" sortable>
-						<template #header><tip-head label="30天预测" :tip="tips.forecast30" /></template>
+					<el-table-column width="102" align="right" prop="avgSales" sortable>
+						<template #header><tip-head label="P0加权日均" :tip="tips.avgSalesP1" /></template>
+						<template #default="{ row }">{{ num(row.avgSales) }}</template>
+					</el-table-column>
+					<el-table-column width="90" align="right" prop="forecast30" sortable>
+						<template #header><tip-head label="30天预测" :tip="tips.forecast30P1" /></template>
 						<template #default="{ row }">{{ num(row.forecast30) }}</template>
 					</el-table-column>
-					<el-table-column width="110" align="right" prop="forecast90" sortable>
+					<el-table-column width="90" align="right" prop="forecast90" sortable>
 						<template #header><tip-head label="90天预测" :tip="tips.forecast90" /></template>
 						<template #default="{ row }">{{ num(row.forecast90) }}</template>
 					</el-table-column>
-					<el-table-column width="110" align="right" prop="naturalForecast" sortable>
-						<template #header><tip-head label="自然需求" :tip="tips.natural30" /></template>
+					<el-table-column width="88" align="right" prop="naturalForecast" sortable>
+						<template #header><tip-head label="自然需求" :tip="tips.natural30P1" /></template>
 						<template #default="{ row }">{{ num(row.naturalForecast) }}</template>
 					</el-table-column>
-					<el-table-column width="110" align="right" prop="adIncremental" sortable>
-						<template #header><tip-head label="广告增量" :tip="tips.adIncremental30" /></template>
+					<el-table-column width="88" align="right" prop="adIncremental" sortable>
+						<template #header><tip-head label="广告增量" :tip="tips.adIncrementalP1" /></template>
 						<template #default="{ row }">{{ num(row.adIncremental) }}</template>
 					</el-table-column>
-					<el-table-column width="130" prop="confidence" sortable>
+					<el-table-column width="92" prop="confidence" sortable>
 						<template #header><tip-head label="置信度" :tip="tips.confidence" /></template>
 						<template #default="{ row }">
 							<span class="conf-cell" @click.stop="openConfidenceDiagnosis(row)">
-								<el-tag :type="confType(row.confidence)" size="small">{{ row.confidence }}</el-tag>
+								<el-tag :type="confType(row.confidence)" size="small">{{ confLabel(row.confidence) }}</el-tag>
 								<i class="el-icon-question conf-q" />
 							</span>
 						</template>
 					</el-table-column>
-					<el-table-column width="80" prop="trend" sortable>
+					<el-table-column width="68" prop="trend" sortable>
 						<template #header><tip-head label="趋势" :tip="tips.trend" /></template>
 						<template #default="{ row }">{{ trendIcon(row.trend) }}</template>
 					</el-table-column>
-					<el-table-column width="100" prop="lowBaseRisk" sortable>
+					<el-table-column width="86" prop="lowBaseRisk" sortable>
 						<template #header><tip-head label="低基数风险" :tip="tips.lowBaseRisk" /></template>
 						<template #default="{ row }">
-							<el-tag v-if="row.lowBaseRisk" type="danger" size="small">禁止放大</el-tag>
+							<el-tag v-if="row.lowBaseRisk" type="danger" size="small">场景放大受限</el-tag>
 							<span v-else>--</span>
 						</template>
 					</el-table-column>
-					<el-table-column prop="formulaVersion" label="公式版本" width="150" sortable />
-					<el-table-column label="说明" min-width="180">
+					<el-table-column prop="formulaVersion" label="公式版本" width="128" sortable />
+					<el-table-column label="说明" min-width="130">
 						<template #default="{ row }">
 							<el-tooltip :content="row.reason || '数据充分'" placement="top"><span class="reason-cell">{{ row.reason || '--' }}</span></el-tooltip>
 						</template>
@@ -231,8 +226,8 @@
 			<div v-loading="diagLoading" class="diag-wrap">
 				<template v-if="diagForecast">
 					<div class="diag-summary">
-						<el-tag :type="confType(diagForecast.confidence)" size="small">置信度 {{ diagForecast.confidence || '--' }}</el-tag>
-						<el-tag v-if="diagForecast.lowBaseRisk" type="danger" size="small">低基数风险·禁止放大</el-tag>
+						<el-tag :type="confType(diagForecast.confidence)" size="small">置信度 {{ confLabel(diagForecast.confidence) }}</el-tag>
+						<el-tag v-if="diagForecast.lowBaseRisk" type="danger" size="small">低基数风险·场景放大受限</el-tag>
 						<el-tag :type="diagForecast.dataEnough ? 'success' : 'warning'" size="small">数据完整：{{ diagForecast.dataEnough === true ? '是' : diagForecast.dataEnough === false ? '否' : '未知' }}</el-tag>
 						<span class="tip">规则版本：{{ diagForecast.formulaVersion || '--' }}</span>
 					</div>
@@ -267,6 +262,7 @@ import fcApi from '@/api/amazon/profit/p1ForecastApi';
 import Market from '@/components/header/market.vue';
 import LegacyReplenish from '../replenish/index.vue';
 import * as echarts from 'echarts';
+import { dateFormat } from '@/utils/index.js';
 
 // 表头字段说明组件：字段名右侧问号，悬停展示该字段的计算公式与业务含义。
 // 用渲染函数实现，避免在每个 el-table-column 里重复写 tooltip 模板。
@@ -299,19 +295,23 @@ export default {
 		return {
 			// 表头问号说明：字段来源 + 计算公式 + 业务含义（与后端引擎口径一致）
 			tips: {
-				forecast30: '【30天总需求】公式=场景微调后自然需求 + 场景调整后广告增量。基准场景=自然+广告增量；自然按场景系数微调（保守×0.85、基准×1、增长×1.15，上限×1.30）；低基数/低置信度时系数恒为1不放大。含义：未来30天预计总销量，作为补货与逐日模拟的需求基准。来源：场景引擎 v1.1.0。',
-				natural30: '【自然需求】公式=基准需求(近7日日均×0.3 + 近15日日均×0.3 + 近30日日均×0.4，多窗口加权降噪、归一到月)。自然需求保持"去季节基准"，淡旺季系数统一在补货建议层按"到货窗口"加权乘入（季节只作用一次，避免多重叠加）。不含广告归因。来源：需求预测引擎 v1.2.0。',
-				adIncremental30: '【广告增量】公式=相对当前广告策略带来的新增销量预测，不是历史广告归因销售额，不与历史总销量重复相加；可为空按0处理，负数按0。场景调整：保守=0、基准=原值、增长=原值×1.15（低基数/低置信度不提升）。含义：广告投放额外拉动的销量，与自然需求相加得总需求。来源：需求预测引擎 v1.2.0 + 场景引擎 v1.1.0。',
-				confidence: '【置信度】三级判定：HIGH=近7/15日窗口齐备 且 去年同窗口（到货年度上一年的到货月及后2月，如 2026-12 补 2027 年 1~3 月货→取 2026-01/02/03）3个月销量齐全；MEDIUM=窗口有波动或缺去年同窗口销量；LOW=低基数（月销<30/新品/断货）或无目标月权重。含义：数据可信度，LOW 或低基数时禁止按权重放大、增长场景退化为基准，须人工确认。点击单元格内问号可查看诊断与补录方向。来源：需求预测引擎 v1.2.0。',
-				firstStockoutDay: '【首次断货】公式=逐日库存模拟中预计库存首次转负的天数。日均销量=30天总需求÷30，每天扣减销量、按到货日加入在途（晚于需求日的在途不提前抵扣）。含义：预计第几天开始断货；显示"模拟期内不断"表示整个模拟周期(90~180天)库存始终≥0。来源：模拟引擎 v1.0.0。',
-				gapQty: '【缺口量】公式=max(0, 目标覆盖量 − 模拟期内最低预计库存)。目标覆盖量=日均销量 × 30 × 目标覆盖月数（默认3个月）。含义：为达到目标覆盖所缺的件数，衡量断货缺口大小。来源：模拟引擎 v1.0.0。',
-				suggestQty: '【建议补货】公式=max(0, 目标库存 − FBA可售(扣预留) − 有效在途)。目标库存=日均销量×(补货周期+目标覆盖天数+安全库存天数)；日均已乘历史同期叠加系数与到货窗口季节系数(你填的W1~W12淡旺季权重)。含义：建议补货件数；只生成草稿不自动下采购单；清库存标签(C_CLEAR/F_CLEARANCE)强制=0。来源：补货建议引擎 v1.1.0。',
-				latestShipDate: '【最晚发货日】公式=预计断货日 − 总补货周期。总周期=生产+国内+头程+清关+FBA入仓（分段相加，各段不重复扣减）。含义：为不断货，最晚必须发货的日期。来源：补货建议引擎 v1.0.0。',
-				seasonPhase: '【旺季阶段】按到货月及前后月的季节权重(10~100)判定：下月转旺=旺季前(提前备货)、当月旺=旺季中、上月旺本月回落=旺季后、否则常态；无权重=NEEDS_DATA。季节数量系数另按"到货窗口"逐日加权乘入日均(见建议补货说明)。来源：补货建议引擎 v1.1.0。',
-				alertType: '【预警】双向预警，断货优先于冗余：STOCKOUT=模拟期内库存转负；OVERSTOCK=期末库存远超目标覆盖(>3.5倍)；NEEDS_DATA=数据不足，不臆造补货量；NONE=健康。来源：模拟引擎 v1.0.0。',
-				forecast90: '【90天预测】按冻结口径 D6/3.6（2026-12-12），90天预测沿用30天值，不再×3线性放大；真正的90~180天跨度由补货页逐日模拟(simulationDays)独立驱动。含义：需求预测口径诚实对齐，避免短窗口外推误导补货。来源：需求预测引擎 v1.2.0。',
-				trend: '【趋势】近7日日均销量 与 近30日日均销量比较：上升UP / 下降DOWN / 平稳FLAT。含义：反映近期需求走向，供补货决策参考。来源：需求预测引擎 v1.2.0。',
-				lowBaseRisk: '【低基数风险】触发条件：月销<30 或 新品/无历史 或 因断货导致的低基数。命中则"禁止放大"——季节系数恒为1、增长场景退化为基准，须人工确认真实需求。含义：防止 166×10=1660 式的权重误放大备货。来源：需求预测引擎 v1.2.0。'
+				forecast30: '【30天总需求】公式 = 自然需求 × 场景系数（保守×0.85 / 基准×1 / 增长×1.15，任何场景上限1.30；低基数或置信度LOW时场景系数恒为1不放大，增长退化为基准）。自然需求 = P0加权日均 × 30 × 淡旺季权重比 R（R=到货月权重÷当前月权重，权重W1~W12 10~100，系数1~10倍，低于1按1、高于10按10）；广告增量恒为0。旧版7/15/30固定加权基准(0.3/0.3/0.4)已停用，仅在诊断面板保留只读参考，不参与计算。注意：逐日模拟/建议补货还会再乘「历史同期系数 histCoef」，R已在自然需求中乘入、不再重复。含义：未来30天预计总销量，与P0补货建议同一需求基数。来源：场景引擎 v1.1.0 + P0融合口径。',
+				natural30: '【自然需求】本列 = P0加权日均(店铺日销公式：7日50%+15日30%+30日20%) × 30 × 淡旺季权重比 R × 场景系数。R = 到货月权重 ÷ 当前月权重（权重W1~W12 10~100，系数1~10倍，低于1按1、高于10按10；影响因子开关关闭/任一月权重缺失或≤0→1）。例：P0加权日均1.67（折月≈50件）、当月权重10、到货月权重50 → R=5 → 自然需求1.67×30×5≈250件。仅当补货结果 data_enough=1 且加权日均>0 时生成，否则整行 NEEDS_DATA。不含广告增量。来源：P0补货建议加权日均 + 淡旺季权重比直达。',
+				adIncremental30: '【广告增量】当前口径恒为0：P3不再叠加广告归因，避免与历史总销量重复计算；总需求由 P0加权日均 × 淡旺季权重比 R × 场景系数 驱动。字段保留，后续接入时保守=0、基准=原值、增长×1.15，低基数/低置信度不提升。来源：场景引擎 v1.1.0。',
+				confidence: '【置信度】衡量预测输入数据的完备度（不按销量规模判 LOW）：HIGH=近7/15天销量窗口齐备、目标月权重已配置 且 去年同窗口（到货年度上一年的到货月及后2月，如 2026-12 补 2027年1~3月货→取2026-01/02/03）3个月销量齐全；MEDIUM=缺近7/15天窗口 或 去年同窗口缺任一月/为0；LOW=缺关键输入（无目标月季节权重）；NEEDS_DATA=无有效P0加权日均(avg_sales) / P0 data_enough=0 / 需求预测无记录，不生成预测（不是低置信度）。低基数风险由“低基数风险”列独立标记（权重比仍按1~10倍，P3场景系数受限），不改变置信度。点击单元格内问号可看诊断与补录方向。来源：需求预测引擎 v1.5.0。',
+				firstStockoutDay: '【首次断货】逐日库存模拟：模拟天数=90~180天；起始库存=max(0, FBA可售−FBA预留)；每日先加入预计到货日=当天的在途，再扣减当日销量。模拟日均=场景30天总需求÷30 × 历史同期系数 histCoef（保留4位，扣减时四舍五入到整数件）；库存首次<0的天数即首次断货日，“模拟期内不断”表示全程库存≥0。来源：逐日模拟引擎 v1.0.0。',
+				gapQty: '【缺口量】公式=max(0, 目标覆盖量 − min(模拟期内最低库存, 期末库存))；目标覆盖量=模拟日均 × 30 × 目标覆盖月数（默认3个月）。模拟日均=场景30天总需求÷30×历史同期系数histCoef（已含场景系数与淡旺季权重比R）。含义：为达到目标覆盖所缺的件数，衡量断货缺口大小。来源：逐日模拟引擎 v1.0.0。',
+				suggestQty: '【建议补货】与P0统一库存位置口径、不做MOQ/包装取整：① 自然需求 = 加权日均(店铺日销公式) × 30 × 淡旺季权重比 R（R=到货月权重÷当前月权重，权重10~100，系数1~10倍，低于1按1、高于10按10；开关关/任一月权重缺失或≤0→1）；② 场景30天需求 = 自然需求 × 场景系数（保守×0.85/基准×1/增长×1.15，上限1.30；低基数或置信度LOW时场景系数=1不放大）；③ 最终日均 = 场景30天需求÷30 × 历史系数 histCoef（clamp(1+(历史指数−系统指数)×α,0.70,1.30)）；④ 目标库存 = ⌈最终日均 × (补货周期 + 目标覆盖天数 + 安全库存天数)⌉；⑤ 库存位置 = max(0, FBA可用 + FBA在途W/S/R − FBA预留)；⑥ 建议补货 = max(0, 目标库存 − 库存位置)；⑦ 清库存标签 C_CLEAR/F_CLEARANCE 强制=0。含义：建议补货件数；只生成草稿不自动下采购单。来源：补货建议引擎 v1.1.0 + P0融合口径。',
+				latestShipDate: '【最晚发货日】公式=预计断货日 − 补货总周期；预计断货日优先取逐日模拟首次断货日，否则取补货结果的预计断货日(stockout_date)；总周期=补货结果 lead_days（采购+国内处理+头程+FBA接收；海外中转路径另加海外仓处理，分段相加不重复）；无断货日或周期为空显示“--”。含义：为不断货最晚必须发货的日期。来源：补货建议引擎 v1.1.0。',
+				seasonPhase: '【旺季阶段】按“到货月”(到货日所在月)及前后月权重 W1~W12(10~100) 判定：权重≥70视为旺季；当月非旺且下月旺=旺季前(提前备货)、当月旺=旺季中、上月旺且当月回落=旺季后、其余=常态；到货月权重缺失=数据不足；相邻月权重缺失按中性100处理。数量影响统一按淡旺季权重比 R=到货月权重÷当前月权重 乘入自然需求（见建议补货说明）。来源：补货建议引擎 v1.1.0。',
+				alertType: '【预警】双向预警，断货优先于冗余：STOCKOUT=逐日模拟库存转负（含首次断货日）；OVERSTOCK=模拟期末库存 > 目标覆盖总量×3.5（目标覆盖总量=模拟日均×30×3个月），或命中清库存标签强制建议量=0；NEEDS_DATA=无有效自然需求/销量基准，不臆造补货量；NONE=模拟期内健康。来源：逐日模拟引擎 v1.0.0。',
+				avgSalesP1: '【P0加权日均】需求预测唯一基数 = 补货结果 avg_sales（店铺日销公式：默认近7天÷7×0.5 + 近15天÷15×0.3 + 近30天÷30×0.2，可按店铺配置）。它替代了旧版预测引擎额外做的 7/15/30 固定加权基准（7日日均×0.3 + 15日日均×0.3 + 30日日均×0.4）；近7/15/30天原始销量仍保留，继续用于趋势、低基数与置信度校验，旧公式在诊断面板作为只读参考对照保留（不参与计算）。缺失或≤0、或补货结果 data_enough=0 → 整行 NEEDS_DATA，不补零。来源：P0补货引擎 v1.1.0。',
+				forecast30P1: '【30天预测】唯一口径 = 自然需求 + 广告增量（广告增量当前固定0）。自然需求 = P0加权日均(avg_sales) × 30 × 权重比 R；R = 目标月权重 ÷ 当前月权重（权重W1~W12，10~100；系数1~10倍，低于1按1、高于10按10；目标月权重缺失/≤0 则系数=1并判LOW）。旧版7/15/30固定加权基准(0.3/0.3/0.4)已停用，仅在置信度诊断保留只读参考对照，不参与计算。forecast60/90沿用30天值。无有效P0加权日均或 data_enough=0 时显示“--”(NEEDS_DATA，不补零)。来源：需求预测引擎 v1.5.0。',
+				natural30P1: '【自然需求】唯一口径 = P0加权日均(avg_sales) × 30 × 权重比 R。R = 目标月权重 ÷ 当前月权重，权重W1~W12 10~100，系数1~10倍（低于1按1、高于10按10；任一月缺失/≤0 → R=1）。与P0补货建议、P3三场景同一需求基数；不含广告归因。例：P0加权日均1.67、当前月权重10、到货月权重50 → R=5 → 自然需求1.67×30×5≈250.5。来源：需求预测引擎 v1.5.0。',
+				adIncrementalP1: '【广告增量】当前口径固定输出0：尚未接入广告增量模型，不与历史总销量重复相加；故30天预测=自然需求。字段保留，后续接入后再参与合计。来源：需求预测引擎 v1.5.0。',
+				forecast90: '【90天预测】当前口径为沿用30天预测（forecast90=forecast30），不做×2/×3线性外推；90~180天的跨月需求由补货页逐日模拟(simulationDays=90~180)独立驱动。来源：需求预测引擎 v1.5.0。',
+				trend: '【趋势】近7日日均销量 vs 近30日日均销量：7日日均大于30日日均=UP上升，小于=DOWN下降，相等=FLAT平稳；近7天销量或近30天销量缺失/≤0时不判定（显示--）。来源：需求预测引擎 v1.4.0。',
+				lowBaseRisk: '【低基数风险】触发任一条件：近30天销量<30件；或新品（t_product_info.openDate 起上架≤30天）；或断货信号（stockout_status=无法预测/数据不足）；P3场景页另将“近30天销量<30 或 data_enough=0 或 需求预测lowBaseRisk”并入限制。命中后：P3场景系数恒为1、增长退化为基准、广告不提升；P0/P1/P3权重比不受拦截，仍按1~10倍计算；须人工确认真实需求。置信度独立按数据完备度判定，不因低基数降级。来源：需求预测引擎 v1.5.0 + P0/P3融合口径。'
 			},
 			activeTab: 'legacy',
 			loading: false,
@@ -327,7 +327,7 @@ export default {
 			chart: null,
 			// 需求预测 Tab（原季节预测中心）
 			fcLoading: false,
-			fcForm: { mode: 'BASE_MONTH', targetMonth: new Date().getMonth() + 1, confidence: '', sku: '', marketplaceid: '' },
+			fcForm: { targetMonth: new Date().getMonth() + 1, confidence: '', sku: '', marketplaceid: '' },
 			fcRows: [],
 			fcLoaded: false,
 			// 置信度诊断弹窗
@@ -432,7 +432,8 @@ export default {
 			});
 		},
 		num(v) { return (v === null || v === undefined) ? '--' : Number(v).toFixed(1); },
-		confType(c) { return c === 'HIGH' ? 'success' : c === 'MEDIUM' ? 'warning' : 'danger'; },
+		confType(c) { return c === 'HIGH' ? 'success' : c === 'MEDIUM' ? 'warning' : c === 'LOW' ? 'danger' : 'info'; },
+		confLabel(c) { return c === 'NEEDS_DATA' ? '数据不足' : (c || '--'); },
 		scenarioName(s) { return s === 'BASE' ? '基准' : s === 'CONSERVATIVE' ? '保守' : s === 'GROWTH' ? '增长' : s; },
 		scenarioTag(s) { return s === 'BASE' ? '' : s === 'CONSERVATIVE' ? 'info' : 'success'; },
 		alertLabel(a) { return ({ STOCKOUT: '断货', OVERSTOCK: '冗余', NONE: '正常', NEEDS_DATA: '数据不足' })[a] || a; },
@@ -452,7 +453,7 @@ export default {
 		},
 		runForecast(dryRun) {
 			this.fcLoading = true;
-			fcApi.recalcForecast({ mode: this.fcForm.mode, targetMonth: this.fcForm.targetMonth, dryRun })
+			fcApi.recalcForecast({ targetMonth: this.fcForm.targetMonth, dryRun })
 				.then(res => {
 					this.recalcStat = res.data;
 					this.$message.success(dryRun ? '预演完成（未写库）' : '重算写库完成');
@@ -468,9 +469,10 @@ export default {
 		confidenceSource(row) {
 			const parts = [];
 			parts.push('判定依据：' + (row.reason || '数据充分'));
-			parts.push('数据完整：' + (row.dataEnough === true ? '是' : row.dataEnough === false ? '否' : '未知'));
-			parts.push('月销量基准：' + (row.salesMonth != null ? row.salesMonth : '缺失'));
-			if (row.lowBaseRisk) parts.push('低基数风险：禁止按权重放大');
+			parts.push('P0数据充足：' + (row.dataEnough === true ? '是' : row.dataEnough === false ? '否' : '未知'));
+			parts.push('P0加权日均：' + (row.avgSales != null ? row.avgSales : '缺失'));
+			parts.push('近30天销量：' + (row.salesMonth != null ? row.salesMonth : '缺失'));
+			if (row.lowBaseRisk) parts.push('低基数风险：P3场景放大受限（权重比仍按1~10倍）');
 			if (row.baseWeight != null && row.targetWeight != null) {
 				parts.push('季节权重：基准' + row.baseWeight + ' → 目标' + row.targetWeight);
 			}
@@ -503,6 +505,12 @@ export default {
 		buildDiagDataItems(f) {
 			const has = v => v !== null && v !== undefined;
 			const disp = v => has(v) ? String(v) : '缺失';
+			// 旧版预测引擎 7/15/30 固定加权基准日均（7日×0.3 + 15日×0.3 + 30日×0.4），仅诊断参考，不参与任何计算
+			const s7v = has(f.salesSeven) ? Number(f.salesSeven) : NaN;
+			const s15v = has(f.salesFifteen) ? Number(f.salesFifteen) : NaN;
+			const s30v = has(f.salesMonth) ? Number(f.salesMonth) : NaN;
+			const legacyDaily = [s7v, s15v, s30v].every(n => Number.isFinite(n) && n >= 0)
+				? (s7v / 7 * 0.3 + s15v / 15 * 0.3 + s30v / 30 * 0.4) : null;
 			// 去年同窗口(目标月+后2月)三月销量：置信度增强项，缺失不报错但降置信度
 			const refMonths = String(f.histRefMonths || '').split(',').map(s => s.trim()).filter(Boolean);
 			const qty = (() => { try { return f.histMonthQty ? JSON.parse(f.histMonthQty) : {}; } catch (e) { return {}; } })();
@@ -520,21 +528,30 @@ export default {
 			});
 			return [
 				...histItems,
+				{ label: 'P0加权日均(avg_sales)', value: disp(f.avgSales), missing: !has(f.avgSales) || Number(f.avgSales) <= 0,
+				  role: '需求预测唯一基数：自然需求 = avg_sales × 30 × 权重比R；缺失或≤0则整行 NEEDS_DATA', source: '补货结果 t_replenish_result.avg_sales（店铺日销公式：7日50%+15日30%+30日20%，未取整）' },
+				{ label: '旧版7/15/30加权日均(参考)', value: legacyDaily != null ? legacyDaily.toFixed(2) : '窗口不全不可算',
+				  missing: legacyDaily == null,
+				  role: '仅参考对照（已停用，不参与预测/补货计算）：旧版 v1.4 基准 = 7日日均×0.3 + 15日日均×0.3 + 30日日均×0.4',
+				  source: '由上方近7/15/30天销量实时折算；当前唯一基数改用 P0加权日均（店铺日销公式，默认7日50%+15日30%+30日20%）' },
+				{ label: 'P0数据充足(data_enough)', value: f.dataEnough === true ? '是' : f.dataEnough === false ? '否' : '缺失',
+				  missing: f.dataEnough === null || f.dataEnough === undefined,
+				  role: 'P0是否足够生成建议；false则整行 NEEDS_DATA（与P0补货建议一致）', source: '补货结果 t_replenish_result.data_enough' },
 				{ label: '近30天销量', value: disp(f.salesMonth), missing: !has(f.salesMonth),
-				  role: '需求预测基准（无有效月销量则整行判 NEEDS_DATA）', source: '来自订单/销量报表同步（补货结果 sales_month）' },
+				  role: '近30天销量（低基数判定与权重比基数参考，不再作为预测基数）', source: '来自订单/销量报表同步（补货结果 sales_month）' },
 				{ label: '近15天销量', value: disp(f.salesFifteen), missing: !has(f.salesFifteen),
-				  role: '多窗口中位数降噪，提升短期预测稳定性', source: '来自订单/销量报表同步（补货结果 sales_fifteen）' },
+				  role: '置信度完备度校验（7/15天窗口）', source: '来自订单/销量报表同步（补货结果 sales_fifteen）' },
 				{ label: '近7天销量', value: disp(f.salesSeven), missing: !has(f.salesSeven),
-				  role: '短期趋势判定（上升/下降/平稳）', source: '来自订单/销量报表同步（补货结果 sales_seven）' },
+				  role: '短期趋势判定与置信度完备度校验', source: '来自订单/销量报表同步（补货结果 sales_seven）' },
 				{ label: '今日销量', value: disp(f.salesToday), missing: !has(f.salesToday),
 				  role: '当日销量参考', source: '来自订单/销量报表同步（补货结果 sales_today）' },
 				{ label: '目标月季节权重', value: disp(f.targetWeight), missing: !has(f.targetWeight),
-				  role: '按旺季权重放大/收缩自然需求；缺失则不放大并降置信度为 LOW', source: '在「商品经营策略中枢 / 季节权重」按站点+类目维护' },
-				{ label: '基准月权重', value: disp(f.baseWeight), missing: !has(f.baseWeight),
-				  role: '与目标月权重对比计算放大系数', source: '同上，季节权重表对应基准月' },
+				  role: '权重比R分子（目标月权重÷当前月权重，系数1~10倍）；缺失则系数=1并降置信度为 LOW', source: '季节权重表 product_seasonality_weights' },
+				{ label: '当前月权重(基准月)', value: disp(f.baseWeight), missing: !has(f.baseWeight),
+				  role: '权重比R分母（当前月权重）；缺失/≤0则系数=1', source: '同上，季节权重表当前月' },
 				{ label: '低基数风险', value: f.lowBaseRisk === true ? '是' : f.lowBaseRisk === false ? '否' : '缺失',
 				  missing: f.lowBaseRisk === null || f.lowBaseRisk === undefined,
-				  role: '命中则完全禁止按权重放大，须人工确认', source: '月销<30 或 新品(上架≤30天) 或 断货信号，自动判定' },
+				  role: 'P3场景系数不放大，权重比仍按1~10倍，须人工确认', source: '月销<30 或 新品(上架≤30天) 或 断货信号，自动判定' },
 				{ label: '数据完整标记', value: f.dataEnough === true ? '是' : f.dataEnough === false ? '否' : '缺失',
 				  missing: f.dataEnough === null || f.dataEnough === undefined,
 				  role: '数据是否足以支撑预测', source: '由断货/数据充足信号（补货结果 data_enough）判定' }
@@ -542,42 +559,59 @@ export default {
 		},
 		buildDiagConclusions(f) {
 			const out = [];
-			// 历史同窗口缺失专项结论（缺任一月即提示，不报错、不阻断）
+			const has = v => v !== null && v !== undefined;
+			const hasAvg = has(f.avgSales) && Number(f.avgSales) > 0;
+			const isNeeds = f.confidence === 'NEEDS_DATA' || !hasAvg || f.dataEnough === false;
 			const refMonths = String(f.histRefMonths || '').split(',').map(s => s.trim()).filter(Boolean);
 			const qty = (() => { try { return f.histMonthQty ? JSON.parse(f.histMonthQty) : {}; } catch (e) { return {}; } })();
 			const missHist = refMonths.filter(m => !qty[m] || Number(qty[m]) <= 0);
-			if (f.confidence === 'HIGH') {
-				out.push('该预测置信度为 HIGH：当前销量窗口、季节权重与去年同窗口(' + (refMonths.join('/') || '--') + '月)销量均齐备，数据充分，无需补录。');
-				return out;
-			}
-			if (missHist.length) {
-				out.push('【历史同窗口缺失】去年同窗口 ' + missHist.map(m => m + '月').join('、') + ' 销量缺失或为0（口径为到货年度上一年的同月，例：2026-12 补 2027 年 1~3 月货 → 参考 2026 年 1/2/3 月）→ 置信度由 HIGH 降为 MEDIUM（不报 NEEDS_DATA、不阻断补货）。补录方向：新品无去年数据属正常；若月销表已有该月销量仍缺失，说明历史窗口取数/重算链路未更新，请重算补货与需求预测。');
-			} else if (f.confidence === 'MEDIUM' && !refMonths.length) {
-				out.push('【无历史同窗口数据】未取得去年同窗口(到货月及后2月)销量 → 置信度最多 MEDIUM。新品/无去年数据属正常；如需提升置信度，请补齐去年同窗口销量后重算。');
-			}
-			const has = v => v !== null && v !== undefined;
-			if (!has(f.salesMonth) || (has(f.salesMonth) && Number(f.salesMonth) <= 0)) {
-				out.push('【关键缺失】近30天销量缺失或为0 → 预测无法启动，整行判 NEEDS_DATA。补录方向：核对订单/销量报表同步是否正常，补回该 ASIN 在该站点的销量数据。');
-			}
-			if (!has(f.salesSeven) || !has(f.salesFifteen)) {
-				const miss = [!has(f.salesSeven) ? '近7天' : '', !has(f.salesFifteen) ? '近15天' : ''].filter(Boolean).join('、');
-				out.push('【历史不足】' + miss + '销量缺失 → 无法做多窗口降噪与趋势判定，置信度最多 MEDIUM。补录方向：恢复对应窗口的销量同步数据。');
-			}
-			if (!has(f.targetWeight)) {
-				out.push('【权重缺失】目标月季节权重未维护 → 不做旺季放大，置信度降为 LOW。补录方向：在「商品经营策略中枢 / 季节权重」按站点+类目补录该月权重（10~100，100=中性）。');
+			if (isNeeds) {
+				out.push('【无P0基数/数据不足 · NEEDS_DATA】P0加权日均(avg_sales)缺失或≤0、或补货结果 data_enough=0 → 不生成预测（forecast 为空），置信度记为 NEEDS_DATA（数据不足，不是低置信度）。补录方向：先核对补货主表是否已重算（avg_sales/data_enough）及店铺日销公式配置；确无销量的滞销/下架品可忽略，不补零、不臆造。');
+			} else {
+				if (f.confidence === 'HIGH' && !f.lowBaseRisk && has(f.targetWeight)) {
+					out.push('该预测置信度为 HIGH：当前 7/15 天销量窗口、目标月权重与去年同窗口(' + (refMonths.join('/') || '--') + '月)销量均齐备，数据充分。');
+				} else if (f.confidence === 'MEDIUM') {
+					if (missHist.length) {
+						out.push('【历史同窗口缺失】去年同窗口 ' + missHist.map(m => m + '月').join('、') + ' 销量缺失或为0（口径为到货年度上一年的同月，例：2026-12 补 2027 年 1~3 月货 → 参考 2026 年 1/2/3 月）→ 置信度降为 MEDIUM（不影响预测数值、不阻断补货）。补录方向：新品无去年数据属正常；若月销表已有该月销量仍缺失，说明历史窗口取数/重算链路未更新，请重算补货与需求预测。');
+					} else if (!has(f.salesSeven) || !has(f.salesFifteen)) {
+						const miss = [!has(f.salesSeven) ? '近7天' : '', !has(f.salesFifteen) ? '近15天' : ''].filter(Boolean).join('、');
+						out.push('【历史不足】' + miss + '销量缺失 → 无法做多窗口降噪与趋势判定，置信度降为 MEDIUM。补录方向：恢复对应窗口的销量同步数据。');
+					} else if (!refMonths.length) {
+						out.push('【无历史同窗口数据】未取得去年同窗口(到货月及后2月)销量 → 置信度降为 MEDIUM。新品/无去年数据属正常；如需提升置信度，请补齐去年同窗口销量后重算。');
+					} else {
+						out.push('置信度为 MEDIUM：当前销量窗口或去年同窗口数据不完整，详见上方数据窗口核对。');
+					}
+				}
+				if (!has(f.targetWeight)) {
+					out.push('【权重缺失】目标月季节权重未维护 → 不做旺季放大，置信度降为 LOW。补录方向：在「商品经营策略中枢 / 季节权重」按站点+类目补录该月权重（10~100，100=中性）。');
+				}
 			}
 			if (f.lowBaseRisk === true) {
-				const why = (f.reason && /断货/.test(f.reason)) ? '因断货' : (f.reason && /新品|无历史/.test(f.reason)) ? '因新品/无历史' : '月销量低于 30';
-				out.push('【低基数风险】' + why + ' → 系统已完全禁止按权重放大，须人工确认真实需求后再决策补货。补录方向：如为断货导致，先补齐断货期销量/库存数据；如为新品，补充历史销售后重算。');
+				const why = (f.reason && /断货/.test(f.reason)) ? '因断货/数据不足' : (f.reason && /新品|无历史/.test(f.reason)) ? '因新品/上架≤30天' : ('近30天销量' + (has(f.salesMonth) ? '仅' + f.salesMonth + '件(低于30件阈值)' : '低于阈值'));
+				out.push('【低基数风险】' + why + ' → P3场景系数恒1/增长退化为基准；淡旺季权重比与P1权重系数不受拦截，仍按1~10倍计算（置信度仍按数据完备度判定，不因低基数降级）。须人工确认真实需求后再决策补货。');
 			}
-			if (f.dataEnough === false) {
-				out.push('【数据不足信号】补货结果 data_enough=0 / 断货状态异常 → 触发低基数保护。补录方向：核对库存与断货状态数据后重算需求预测。');
+			if (f.dataEnough === false && !f.lowBaseRisk && !isNeeds) {
+				out.push('【数据不足信号】补货结果 data_enough=0 → 请核对销量同步与库存状态后重算。');
+			}
+			// 旧版7/15/30固定加权日均参考对比（只读，不参与预测）
+			const s7c = has(f.salesSeven) ? Number(f.salesSeven) : NaN;
+			const s15c = has(f.salesFifteen) ? Number(f.salesFifteen) : NaN;
+			const s30c = has(f.salesMonth) ? Number(f.salesMonth) : NaN;
+			if ([s7c, s15c, s30c].every(n => Number.isFinite(n) && n >= 0)) {
+				const legacy = s7c / 7 * 0.3 + s15c / 15 * 0.3 + s30c / 30 * 0.4;
+				const cur = has(f.avgSales) ? Number(f.avgSales) : null;
+				const diff = cur != null && legacy > 0 ? ((cur - legacy) / legacy * 100) : null;
+				out.push('【公式参考对照】旧版7/15/30固定加权日均(0.3/0.3/0.4)=' + legacy.toFixed(2)
+					+ (cur != null ? '，当前P0加权日均(店铺日销公式，默认7日50%+15日30%+30日20%)=' + cur.toFixed(2) : '')
+					+ (diff != null && Number.isFinite(diff) ? '（当前较旧版' + (diff >= 0 ? '+' : '') + diff.toFixed(1) + '%）' : '')
+					+ '；旧公式已停用，仅保留参考对照，不参与预测。');
 			}
 			if (!out.length) {
-				out.push('置信度为 ' + (f.confidence || '--') + '，但未识别到明确缺失项，判定依据：' + (f.reason || '无') + '。可结合上方数据窗口核对具体字段。');
+				out.push('置信度为 ' + confLabel(f.confidence) + '，未识别到明确缺失项，判定依据：' + (f.reason || '无') + '。可结合上方数据窗口核对具体字段。');
 			}
 			return out;
 		},
+		fmtDay(v) { if (!v) return '--'; try { return dateFormat(v); } catch (e) { return '--'; } },
 		trendIcon(t) { return t === 'UP' ? '↑ 上升' : t === 'DOWN' ? '↓ 下降' : t === 'FLAT' ? '→ 平稳' : '--'; }
 	}
 };

@@ -82,6 +82,12 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.recalculate(dryRun));
     }
 
+    @ApiOperation("定时重算库存健康+标签（GET，强制写库，供Quartz调度）")
+    @GetMapping("/recalculate-scheduled")
+    public Result<Map<String, Object>> recalculateScheduled() {
+        return Result.success(p1StrategyService.recalculate(false));
+    }
+
     @ApiOperation("查询需求预测")
     @GetMapping("/forecasts")
     public Result<List<ProductDemandForecast>> forecasts(
@@ -92,13 +98,12 @@ public class P1StrategyController {
         return Result.success(p1StrategyService.queryForecasts(sku, confidence, marketplaceid, limit));
     }
 
-    @ApiOperation("重算需求预测（默认dryRun只算不写）")
+    @ApiOperation("重算需求预测（默认dryRun只算不写；唯一口径 P0加权日均×30×权重比R）")
     @PostMapping("/forecast/recalculate")
     public Result<Map<String, Object>> recalcForecast(
-            @RequestParam(required = false, defaultValue = "BASE_MONTH") String mode,
             @RequestParam(required = false, defaultValue = "0") int targetMonth,
             @RequestParam(required = false, defaultValue = "true") boolean dryRun) {
-        return Result.success(p1StrategyService.recalculateForecast(mode, targetMonth, dryRun));
+        return Result.success(p1StrategyService.recalculateForecast(targetMonth, dryRun));
     }
 
     /**
@@ -111,7 +116,7 @@ public class P1StrategyController {
     @ApiOperation("定时重算需求预测（GET，强制写库，供Quartz调度）")
     @GetMapping("/forecast/recalculate-scheduled")
     public Result<Map<String, Object>> recalcForecastScheduled() {
-        return Result.success(p1StrategyService.recalculateForecast("BASE_MONTH", 0, false));
+        return Result.success(p1StrategyService.recalculateForecast(0, false));
     }
 
     @ApiOperation("查询季节权重")

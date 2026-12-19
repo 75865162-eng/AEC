@@ -66,5 +66,13 @@ public interface SystemSchedulerService {
     void enableApi(QuartzTask task);
 
     void saveQuartzTask(QuartzTask quartzTask);
+
+    /**
+     * 补跑今日错过的每日单次任务（如 admin 因崩溃/发布错过 05:00 日报请求窗口）。
+     * 仅处理 cron 为「每天固定一次」的任务，且只补错失 8 小时内、今日无执行记录的任务。
+     *
+     * @return 本次补触发的任务名列表
+     */
+    List<String> catchUpMissedDailyTasks();
 }
  

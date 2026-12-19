@@ -6,10 +6,14 @@ import java.sql.Date;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,7 +33,9 @@ import com.aec.amazon.profit.fact.mapper.ProfitFactMapper;
  *   <li>DWD: fact_order_item、fact_fee_line（G0 直落 / G1 分摊 / G3 店铺级，带 alloc_method/alloc_base/source_id）。</li>
  *   <li>DWS: fact_order_asin_day（订单量 COUNT DISTINCT 桥表）、fact_metric_daily（每字段存分子不存比率）。</li>
  *   <li>公式：profit = Σ 28 项（费用入库为负），ASIN 行 = G0+G1+G2，店铺行再加 G3。</li>
- *   <li>缺失不补零：无结算费用数据的 SKU-日 profit 返回 NULL。</li>
+ *   <li>权责发生制：有效订单（非取消/非多渠道，含 Pending）的收入侧字段取订单报表下单日；
+ *       采购/头程按订单件数计；佣金/配送费已结算取 SETTLED 实际、未结算按 SKU 预估费率 EST 补足。</li>
+ *   <li>缺失不补零：无有效销售额的 SKU-日不输出 profit（返回 NULL）。</li>
  * </ul>
  */
 @Service
@@ -37,8 +43,8 @@ public class ProfitFactService {
 
     private static final Logger log = LoggerFactory.getLogger(ProfitFactService.class);
 
-    public static final String CALC_VERSION = "profit-fact-v2.0-stat-date";
-    public static final String FORMULA_VERSION = "formula-v1.0-handbook-28";
+    public static final String CALC_VERSION = "profit-fact-v2.3-saihu-73";
+    public static final String FORMULA_VERSION = "formula-v1.1-saihu-28";
     public static final String DEFAULT_BEGIN = "2025-11-01";
 
     /** 28 项公式字段（ASIN 行口径：不含 customShopFee，G3 店铺级字段不进 ASIN 行）。 */
@@ -52,10 +58,13 @@ public class ProfitFactService {
 
     private final JdbcTemplate jdbc;
     private final ProfitFactMapper mapper;
+    /** 复用全站统一图片 URL 规则：localdisk/... → bucketPath（https://aecob.com/photo/...）；http 链接原样返回。 */
+    private final com.aec.common.mvc.FileUpload fileUpload;
 
-    public ProfitFactService(JdbcTemplate jdbc, ProfitFactMapper mapper) {
+    public ProfitFactService(JdbcTemplate jdbc, ProfitFactMapper mapper, com.aec.common.mvc.FileUpload fileUpload) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.fileUpload = fileUpload;
     }
 
     // =====================================================================
@@ -122,6 +131,15 @@ public class ProfitFactService {
             // 预估层 EST（手册 §2.4 字段级选数 COALESCE(settled, actual, est)）：未结算订单的佣金/配送费按 SKU 预估费用率补足
             "AMAZON_COMMISSION_EST|销售佣金(预估)|EST|ItemFees|Commission|支出-订单|amazonCommissionPrice|1|G0",
             "FBA_FULFILLMENT_EST|物流配送费(预估)|EST|ItemFees|FBAPerUnitFulfillmentFee|支出-订单|shippingPrice|1|G0",
+            // 赛狐 73 字段补全：结算金额描述扩展映射（当前账套无流水，命中即入对应字段；未命中仍落 UNMAPPED 告警）
+            "DIGITAL_SERVICES_FEE|数字服务费|Order|ItemFees|DigitalServicesFee|支出-订单|digitalServicesFeeAmount|1|G0",
+            "DIGITAL_SERVICES_FEE_1|数字服务费(旧)|Order|ItemFees|Digital Services Fee|支出-订单|digitalServicesFeeAmount|1|G0",
+            "REGULATORY_FEE|监管费|Order|ItemFees|RegulatoryFee|支出-订单|regulatoryFeeAmount|1|G0",
+            "REGULATORY_FEE_1|监管费(旧)|ServiceFee|RegulatoryFee|Base fee|支出-订单|regulatoryFeeAmount|1|G0",
+            "COD_FEE|货到付款手续费|Order|ItemFees|CODCharge|支出-订单|paymentMethodFeeAmount|1|G0",
+            "COD_FEE_1|货到付款手续费(商品)|Order|ItemFees|CODItemCharge|支出-订单|paymentMethodFeeAmount|1|G0",
+            "COD_FEE_2|货到付款税|Order|ItemFees|CODTax|支出-订单|paymentMethodFeeAmount|1|G0",
+            "POINTS_GRANTED|积分成本|Order|ItemFees|CostOfPointsGranted|支出-订单|costOfPointsGrantedAmount|1|G0",
             "UNMAPPED|未映射(告警)|*|*|*|未映射||0|G3",
             // 站点时区（订单报表 purchase_date 已为站点本地时间；表用于手册口径留档与后续升级）
             "IGNORE|IGNORE|*|*|*|||0|G3"
@@ -216,7 +234,7 @@ public class ProfitFactService {
                 + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, MAX(asin), "
                 + " COUNT(DISTINCT CASE WHEN is_canceled=0 AND is_multichannel=0 THEN amazon_order_id END), "
                 + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 THEN quantity ELSE 0 END),0), "
-                + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 AND is_pending=0 THEN item_price ELSE 0 END),0), 0 "
+                + " IFNULL(SUM(CASE WHEN is_canceled=0 AND is_multichannel=0 THEN item_price ELSE 0 END),0), 0 "
                 + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? "
                 + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku", begin, end);
         // 退款量：退货报表去重数量（按退款日 return_date 归属；不按 9 类金额行 SUM）
@@ -382,9 +400,9 @@ public class ProfitFactService {
         jdbc.update("DELETE FROM fact_fee_line WHERE source_type='COST' AND stat_date BETWEEN ? AND ?", begin, end);
         String cols = "INSERT INTO fact_fee_line (source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, "
                 + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) ";
-        // 成本不计 Pending（Pending 不计金额也不应计成本），按非取消/非多渠道/非 Pending 的可售件数计
+        // 成本随有效订单件数（非取消/非多渠道，含 Pending）：Pending 已计入销售额与销量，成本必须同步配比
         String billable = "(SELECT stat_date, amazon_auth_id, marketplace_id, sku, MAX(asin) asin, SUM(quantity) qty "
-                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 AND is_pending=0 "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
                 + "AND sku IS NOT NULL AND sku <> '' AND sku NOT LIKE 'amzn.%' "
                 + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku) o ";
 
@@ -460,22 +478,32 @@ public class ProfitFactService {
         jdbc.update("DELETE FROM fact_fee_line WHERE source_type='EST' AND stat_date BETWEEN ? AND ?", begin, end);
         String cols = "INSERT INTO fact_fee_line (source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, "
                 + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) ";
+        // FBA 预估表未覆盖的 SKU：回退该 SKU+站点+店铺历史结算 FBA 配送费实际均值/件（真实结算来源，非臆造）
+        String fbaHist = "LEFT JOIN (SELECT s.amazonAuthId auth, m.marketplaceId mid, s.sku, "
+                + " SUM(IFNULL(s.quantity_purchased,0)) qty, SUM(IFNULL(s.amount,0)) amt "
+                + " FROM t_amz_settlement_report s JOIN t_marketplace m ON m.point_name=s.marketplace_name "
+                + " WHERE s.transaction_type='Order' AND s.amount_type IN ('ItemFees','ItemFee') "
+                + "   AND s.amount_description='FBAPerUnitFulfillmentFee' AND s.sku IS NOT NULL AND s.sku<>'' AND s.sku NOT LIKE 'amzn.%' "
+                + " GROUP BY s.amazonAuthId, m.marketplaceId, s.sku "
+                + " HAVING SUM(IFNULL(s.quantity_purchased,0)) > 0 AND SUM(IFNULL(s.amount,0)) < 0) fh "
+                + " ON fh.auth=i.amazon_auth_id AND fh.mid=i.marketplace_id AND fh.sku=i.sku ";
         String base = " FROM fact_order_item i LEFT JOIN t_amazon_auth a ON a.id=i.amazon_auth_id "
                 + "LEFT JOIN t_fba_estimated_fees e ON e.sku=i.sku AND e.asin=i.asin AND e.amazonAuthId=i.amazon_auth_id AND e.marketplaceid=i.marketplace_id "
-                + "WHERE i.stat_date BETWEEN ? AND ? AND i.is_canceled=0 AND i.is_multichannel=0 AND i.is_pending=0 "
+                + fbaHist
+                + "WHERE i.stat_date BETWEEN ? AND ? AND i.is_canceled=0 AND i.is_multichannel=0 "
                 + "AND i.sku IS NOT NULL AND i.sku<>'' AND i.sku NOT LIKE 'amzn.%' AND IFNULL(i.quantity,0) > 0 ";
         int comm = jdbc.update(cols + "SELECT 'EST', CONCAT('EST_COMM#', i.amazon_order_id, '#', i.sku), 'AMAZON_COMMISSION_EST', "
-                + " -ROUND(IFNULL(e.estimated_referral_fee_per_unit, IFNULL(i.item_price,0) * 0.15) * i.quantity, 4), "
+                + " -ROUND(COALESCE(NULLIF(e.estimated_referral_fee_per_unit,0) * i.quantity, IFNULL(i.item_price,0) * 0.15), 4), "
                 + " i.stat_date, i.stat_date, NULL, i.amazon_auth_id, i.marketplace_id, a.shop_id, i.sku, i.asin, i.amazon_order_id, i.currency, "
-                + " 'G0', 'NONE', CONCAT('est_referral=', IFNULL(e.estimated_referral_fee_per_unit, IFNULL(i.item_price,0) * 0.15)), NULL, ? "
+                + " 'G0', 'NONE', CONCAT('est_referral=', COALESCE(NULLIF(e.estimated_referral_fee_per_unit,0), IFNULL(i.item_price,0)/i.quantity*0.15)), NULL, ? "
                 + base + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='SETTLEMENT' AND f.amazon_order_id=i.amazon_order_id "
                 + "   AND f.sku=i.sku AND f.amazon_auth_id=i.amazon_auth_id AND f.fee_code IN ('AMAZON_COMMISSION','AMAZON_COMMISSION_1'))",
                 CALC_VERSION, begin, end);
         int ful = jdbc.update(cols + "SELECT 'EST', CONCAT('EST_FUL#', i.amazon_order_id, '#', i.sku), 'FBA_FULFILLMENT_EST', "
-                + " -ROUND(e.expected_fulfillment_fee_per_unit * i.quantity, 4), "
+                + " -ROUND(COALESCE(NULLIF(e.expected_fulfillment_fee_per_unit,0), -fh.amt/NULLIF(fh.qty,0)) * i.quantity, 4), "
                 + " i.stat_date, i.stat_date, NULL, i.amazon_auth_id, i.marketplace_id, a.shop_id, i.sku, i.asin, i.amazon_order_id, i.currency, "
-                + " 'G0', 'NONE', CONCAT('est_fulfillment=', e.expected_fulfillment_fee_per_unit), NULL, ? "
-                + base + " AND e.expected_fulfillment_fee_per_unit IS NOT NULL "
+                + " 'G0', 'NONE', CONCAT('est_fulfillment=', COALESCE(NULLIF(e.expected_fulfillment_fee_per_unit,0), -fh.amt/NULLIF(fh.qty,0), 'hist_avg')), NULL, ? "
+                + base + " AND COALESCE(NULLIF(e.expected_fulfillment_fee_per_unit,0), -fh.amt/NULLIF(fh.qty,0)) IS NOT NULL "
                 + " AND NOT EXISTS (SELECT 1 FROM fact_fee_line f WHERE f.source_type='SETTLEMENT' AND f.amazon_order_id=i.amazon_order_id "
                 + "   AND f.sku=i.sku AND f.amazon_auth_id=i.amazon_auth_id AND f.fee_code IN ('FBA_FULFILLMENT_FEE','FBA_FULFILLMENT_FEE_1'))",
                 CALC_VERSION, begin, end);
@@ -485,18 +513,56 @@ public class ProfitFactService {
     private int rebuildMetricDaily(LocalDate begin, LocalDate end) {
         jdbc.update("DELETE FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ?", begin, end);
         int n = 0;
-        // 1) 结算/广告/仓储/成本费用 → 指标（salePrice 取订单报表口径，故排除 SALE_PRICE 行）
+        // 1) 结算/广告/仓储/成本费用 → 指标
+        //    收入侧字段（销售额/税费/代扣税/促销/礼品包装/买家运费）统一从订单报表下单日取数（覆盖含 Pending 的全部有效订单），
+        //    因此剔除结算表中的收入侧行，避免“已结算订单重复计、未结算订单漏计”。
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
                 + "SELECT f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku, d.formula_field, SUM(f.amount), 'SETTLED', NOW() "
                 + "FROM fact_fee_line f JOIN dim_fee_code d ON d.fee_code = f.fee_code "
                 + "WHERE f.stat_date BETWEEN ? AND ? AND f.sku IS NOT NULL AND f.sku <> '' "
-                + " AND d.formula_field IS NOT NULL AND d.in_profit=1 AND d.formula_field <> 'salePrice' "
+                + " AND d.formula_field IS NOT NULL AND d.in_profit=1 "
+                + " AND f.fee_code NOT IN ('SALE_PRICE','TAX_PRICE','SHIPPING_TAX','SHIPPING_CHARGE','GIFT_WRAP','GIFT_WRAP_TAX',"
+                + "   'PROMOTION_PRICE','PROMOTION_SHIPPING','WITHHELD_TAX','RC_TAX','RC_SHIPPING_TAX','RC_WITHHELD_TAX') "
                 + " AND f.attribution_level IN ('G0','G1','G2') "
                 + "GROUP BY f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku, d.formula_field", begin, end);
-        // 2) 销售：销售额来自订单行（手册 salePrice=Σitem-price，排除取消/多渠道/Pending 不计金额）
+        // 2) 收入侧：订单报表下单日口径（非取消/非多渠道，含 Pending；Pending 为已下单待发货有效订单）
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
                 + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'salePrice', sale_amount, 'SETTLED', NOW() "
                 + "FROM fact_order_asin_day WHERE stat_date BETWEEN ? AND ?", begin, end);
+        // 2.1) 订单行税费（商品税+运费税+礼品包装税）与代扣税：同一来源同一口径，代扣税按等额负项配比，净税额为 0
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'taxPrice', "
+                + " SUM(IFNULL(item_tax,0)+IFNULL(shipping_tax,0)+IFNULL(gift_wrap_tax,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(item_tax,0)+IFNULL(shipping_tax,0)+IFNULL(gift_wrap_tax,0)) <> 0", begin, end);
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'withheldTaxAmount', "
+                + " -SUM(IFNULL(item_tax,0)+IFNULL(shipping_tax,0)+IFNULL(gift_wrap_tax,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(item_tax,0)+IFNULL(shipping_tax,0)+IFNULL(gift_wrap_tax,0)) <> 0", begin, end);
+        // 2.2) 订单行促销折扣（商品+运费，订单报表为正数折扣，入库为负项）
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'promotionPrice', "
+                + " -SUM(IFNULL(item_promotion_discount,0)+IFNULL(ship_promotion_discount,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(item_promotion_discount,0)+IFNULL(ship_promotion_discount,0)) <> 0", begin, end);
+        // 2.3) 订单行礼品包装费
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'giftWrapAmount', "
+                + " SUM(IFNULL(gift_wrap_price,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(gift_wrap_price,0)) <> 0", begin, end);
+        // 2.4) 订单行买家运费
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'shippingChargeAmount', "
+                + " SUM(IFNULL(shipping_price,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=0 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku "
+                + "HAVING SUM(IFNULL(shipping_price,0)) <> 0", begin, end);
         // 3) 销量/订单量/退款量（桥表）
         n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
                 + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'sale_num', sale_num, 'SETTLED', NOW() "
@@ -539,6 +605,67 @@ public class ProfitFactService {
                 + "WHERE f.stat_date BETWEEN ? AND ? AND f.source_type='SETTLEMENT' AND f.sku IS NOT NULL AND f.sku <> '' "
                 + " AND f.attribution_level IN ('G0','G1','G2') "
                 + "GROUP BY f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku", begin, end);
+
+        // ===== 赛狐 73 字段补全（2026-12-18）：净销售额/不含税销售额/多渠道销量/原单退款量/广告销售额与订单量 =====
+        // 6) 净销售额 salesPriceNet = 销售额(item_price) − 商品折扣(item_promotion_discount) + FBM 买家运费
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku, 'salesPriceNet', "
+                + " SUM(IFNULL(f.item_price,0) - IFNULL(f.item_promotion_discount,0) "
+                + "   + CASE WHEN UPPER(IFNULL(r.fulfillment_channel,'')) NOT IN ('AMAZON','AFN') THEN IFNULL(f.shipping_price,0) ELSE 0 END), 'SETTLED', NOW() "
+                + "FROM fact_order_item f LEFT JOIN t_orders_report r ON r.id = f.source_row_id "
+                + "WHERE f.stat_date BETWEEN ? AND ? AND f.is_canceled=0 AND f.is_multichannel=0 "
+                + "GROUP BY f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku "
+                + "HAVING SUM(IFNULL(f.item_price,0) - IFNULL(f.item_promotion_discount,0) "
+                + "   + CASE WHEN UPPER(IFNULL(r.fulfillment_channel,'')) NOT IN ('AMAZON','AFN') THEN IFNULL(f.shipping_price,0) ELSE 0 END) <> 0", begin, end);
+        // 7) 不含税销售额 salePriceNoTax：含税站点(英德法意西荷瑞波比印日) = item_price − item_tax；其余站点 = item_price
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku, 'salePriceNoTax', "
+                + " SUM(CASE WHEN mp.market IN ('UK','DE','FR','IT','ES','NL','SE','PL','BE','IN','JP') "
+                + "          THEN IFNULL(f.item_price,0) - IFNULL(f.item_tax,0) ELSE IFNULL(f.item_price,0) END), 'SETTLED', NOW() "
+                + "FROM fact_order_item f LEFT JOIN t_marketplace mp ON mp.marketplaceId = f.marketplace_id "
+                + "WHERE f.stat_date BETWEEN ? AND ? AND f.is_canceled=0 AND f.is_multichannel=0 "
+                + "GROUP BY f.stat_date, f.amazon_auth_id, f.marketplace_id, f.sku "
+                + "HAVING SUM(CASE WHEN mp.market IN ('UK','DE','FR','IT','ES','NL','SE','PL','BE','IN','JP') "
+                + "          THEN IFNULL(f.item_price,0) - IFNULL(f.item_tax,0) ELSE IFNULL(f.item_price,0) END) <> 0", begin, end);
+        // 8) 多渠道销量 channelSaleNum：Non-Amazon 多渠道订单（非取消）件数，与销售额/销量口径隔离，仅展示
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT stat_date, amazon_auth_id, marketplace_id, sku, 'channelSaleNum', SUM(IFNULL(quantity,0)), 'SETTLED', NOW() "
+                + "FROM fact_order_item WHERE stat_date BETWEEN ? AND ? AND is_canceled=0 AND is_multichannel=1 "
+                + "GROUP BY stat_date, amazon_auth_id, marketplace_id, sku HAVING SUM(IFNULL(quantity,0)) <> 0", begin, end);
+        // 9) 原单退款量 purchaseRefundNum：退货报表件数按原订单下单日归集（无原单则保留退货日；与 refundNum 互斥）
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT x.stat_date, x.auth, x.mid, x.sku, 'purchaseRefundNum', x.qty, 'SETTLED', NOW() FROM ("
+                + " SELECT COALESCE(oi.sd, DATE(rr.return_date)) stat_date, aa.id auth, IFNULL(m.marketplaceId,'') mid, rr.sku, SUM(IFNULL(rr.quantity,0)) qty "
+                + " FROM t_amz_returns_report rr "
+                + " LEFT JOIN t_amazon_auth aa ON aa.sellerid = rr.sellerid "
+                + " LEFT JOIN t_marketplace m ON m.marketplaceId = rr.marketplaceid "
+                + " LEFT JOIN (SELECT amazon_order_id, sku, amazon_auth_id, MIN(stat_date) sd FROM fact_order_item GROUP BY amazon_order_id, sku, amazon_auth_id) oi "
+                + "   ON oi.amazon_order_id = rr.order_id AND oi.sku = rr.sku AND oi.amazon_auth_id = aa.id "
+                + " WHERE DATE(rr.return_date) BETWEEN ? AND ? AND rr.sku NOT LIKE 'amzn.%' "
+                + " GROUP BY COALESCE(oi.sd, DATE(rr.return_date)), aa.id, IFNULL(m.marketplaceId,''), rr.sku"
+                + ") x WHERE x.stat_date BETWEEN ? AND ?", begin, end, begin, end);
+        // 10) 广告销售额 adTotalSale / 广告订单量 adTotalOrderNum：SP 广告商品归因 7 天总列
+        //     （spAdvertisedProduct：attributedSales7d / attributedUnitsOrdered7d，含同 SKU + 跨 SKU 归因）
+        //     来源：sp_productads_attributed（adId+bydate）→ t_amz_adv_productads 取广告 SKU/ASIN → profile → auth。
+        //     注意不能取 t_amz_adv_rpt2_sp_asins：该表为 spPurchasedProduct 跨 ASIN 明细（sales7d 恒 0，只有 salesOtherSku7d）。
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT a.bydate, aa.id, IFNULL(pf.marketplaceId,''), pa.sku, 'adTotalSale', SUM(IFNULL(a.attributedSales7d,0)), 'SETTLED', NOW() "
+                + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_productads_attributed a "
+                + "JOIN db_amazon_adv.t_amz_adv_productads pa ON pa.adId = a.adId "
+                + "JOIN db_amazon_adv.t_amz_adv_profile pf ON pf.id = pa.profileid "
+                + "JOIN t_amazon_auth aa ON aa.sellerid = pf.sellerId "
+                + "WHERE a.bydate BETWEEN ? AND ? AND pa.sku IS NOT NULL AND pa.sku <> '' AND pa.sku NOT LIKE 'amzn.%' "
+                + "GROUP BY a.bydate, aa.id, IFNULL(pf.marketplaceId,''), pa.sku "
+                + "HAVING SUM(IFNULL(a.attributedSales7d,0)) <> 0", begin, end);
+        n += jdbc.update("INSERT INTO fact_metric_daily (stat_date, amazon_auth_id, marketplace_id, sku, metric, value, source_layer, updated_at) "
+                + "SELECT a.bydate, aa.id, IFNULL(pf.marketplaceId,''), pa.sku, 'adTotalOrderNum', SUM(IFNULL(a.attributedUnitsOrdered7d,0)), 'SETTLED', NOW() "
+                + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_productads_attributed a "
+                + "JOIN db_amazon_adv.t_amz_adv_productads pa ON pa.adId = a.adId "
+                + "JOIN db_amazon_adv.t_amz_adv_profile pf ON pf.id = pa.profileid "
+                + "JOIN t_amazon_auth aa ON aa.sellerid = pf.sellerId "
+                + "WHERE a.bydate BETWEEN ? AND ? AND pa.sku IS NOT NULL AND pa.sku <> '' AND pa.sku NOT LIKE 'amzn.%' "
+                + "GROUP BY a.bydate, aa.id, IFNULL(pf.marketplaceId,''), pa.sku "
+                + "HAVING SUM(IFNULL(a.attributedUnitsOrdered7d,0)) <> 0", begin, end);
         return n;
     }
 
@@ -615,6 +742,407 @@ public class ProfitFactService {
     }
 
     // =====================================================================
+    // 赛狐销售利润统计维度查询（2026-12-18）
+    //   维度：asin / parentasin / msku / sku / shop / salesman / developer
+    //   规则：先按 stat_date 过滤再聚合；金额 SUM；订单量按维度 COUNT(DISTINCT order_id)；
+    //         比率/均值用 Σ分子 ÷ Σ分母 重算；ASIN 行不含 G3，店铺行叠加 G3；缺失保持 null 不补零。
+    // =====================================================================
+    private static final List<String> DIM_METRIC_KEYS = List.of(
+            "salePrice", "refundPrice", "promotionPrice", "giftWrapAmount", "shippingChargeAmount",
+            "taxPrice", "withheldTaxAmount", "shippingPrice", "amazonCommissionPrice",
+            "shippingChargebackAmount", "giftwrapChargebackAmount", "orderOtherPriceAmount",
+            "compensationAmount", "adTotalCost", "promotionTotalAmount", "storageFeeAmount",
+            "serviceFeeAmount", "revenueAmount", "otherPriceAmount", "purchaseCost", "headTripPrice",
+            "evaluationFee", "customAsinFee", "customShopFee", "saleNum", "refundNum", "purchaseRefundNum",
+            "purchaseRefundPrice", "channelSaleNum", "salesPriceNet", "salePriceNoTax", "adTotalSale",
+            "adTotalOrderNum", "costOfPointsGrantedAmount", "paymentMethodFeeAmount",
+            "digitalServicesFeeAmount", "regulatoryFeeAmount", "otherPriceIncomeAmount", "deferredAmount");
+    private static final List<String> SUMMARY_ADDITIVE = List.of(
+            "salePrice", "refundPrice", "promotionPrice", "giftWrapAmount", "shippingChargeAmount",
+            "taxPrice", "withheldTaxAmount", "shippingPrice", "amazonCommissionPrice",
+            "shippingChargebackAmount", "giftwrapChargebackAmount", "orderOtherPriceAmount",
+            "compensationAmount", "adTotalCost", "promotionTotalAmount", "storageFeeAmount",
+            "serviceFeeAmount", "revenueAmount", "otherPriceAmount", "purchaseCost", "headTripPrice",
+            "evaluationFee", "customAsinFee", "customShopFee", "saleNum", "refundNum", "purchaseRefundNum",
+            "purchaseRefundPrice", "channelSaleNum", "salesPriceNet", "salePriceNoTax", "adTotalSale",
+            "adTotalOrderNum", "costOfPointsGrantedAmount", "paymentMethodFeeAmount",
+            "digitalServicesFeeAmount", "regulatoryFeeAmount", "otherPriceIncomeAmount", "deferredAmount",
+            "available", "profit");
+
+    private static class DimAgg {
+        String key;
+        String label;
+        final Map<String, BigDecimal> m = new HashMap<>();
+        final Set<String> skus = new LinkedHashSet<>();
+        final Set<String> mskus = new LinkedHashSet<>();
+        final Set<String> asins = new LinkedHashSet<>();
+        final Set<String> parents = new LinkedHashSet<>();
+        final Set<String> shops = new LinkedHashSet<>();
+        final Set<String> owners = new LinkedHashSet<>();
+        final Set<String> operators = new LinkedHashSet<>();
+        final Set<String> brands = new LinkedHashSet<>();
+        final Set<String> titles = new LinkedHashSet<>();
+        final Set<String> images = new LinkedHashSet<>();
+        BigDecimal available;
+        boolean hasAvailable;
+    }
+
+    public Map<String, Object> listByDim(String dim, String beginStr, String endStr, String search, Integer pageNo,
+                                         Integer pageSize, String sort, String order, Long authId, String marketplaceId, String groupId) {
+        LocalDate end = parseDate(endStr, LocalDate.now());
+        LocalDate begin = parseDate(beginStr, end.minusDays(29));
+        if (begin.isAfter(end)) { LocalDate t = begin; begin = end; end = t; }
+        String d = dim == null ? "asin" : dim.trim().toLowerCase();
+        if (!Set.of("asin", "parentasin", "msku", "sku", "shop", "salesman", "developer").contains(d)) d = "asin";
+        int page = pageNo == null || pageNo < 1 ? 1 : pageNo;
+        int size = pageSize == null || pageSize < 1 ? 50 : Math.min(pageSize, 5000);
+        String sortKey = sort == null || sort.isBlank() ? "profit" : sort.trim();
+        boolean asc = "asc".equalsIgnoreCase(order);
+
+        // ---------- 1) 事实层：按 SKU+店铺+站点 聚合（长表 CASE 透视在 Java 聚合，避免动态列 SQL 拼接） ----------
+        String fSql = "SELECT sku, amazon_auth_id, marketplace_id, metric, SUM(value) v FROM fact_metric_daily "
+                + "WHERE stat_date BETWEEN ? AND ?";
+        List<Object> fArgs = new ArrayList<>();
+        fArgs.add(begin); fArgs.add(end);
+        if (authId != null) { fSql += " AND amazon_auth_id=?"; fArgs.add(authId); }
+        if (marketplaceId != null && !marketplaceId.isEmpty()) { fSql += " AND marketplace_id=?"; fArgs.add(marketplaceId); }
+        if (nonBlank(groupId) && !"all".equalsIgnoreCase(groupId)) { fSql += " AND EXISTS (SELECT 1 FROM t_amazon_auth ga WHERE ga.id=fact_metric_daily.amazon_auth_id AND ga.groupid=?)"; fArgs.add(groupId); }
+        fSql += " GROUP BY sku, amazon_auth_id, marketplace_id, metric";
+        Map<String, Map<String, BigDecimal>> skuFacts = new LinkedHashMap<>();
+        Set<String> shopKeysInData = new LinkedHashSet<>();
+        for (Map<String, Object> r : jdbc.queryForList(fSql, fArgs.toArray())) {
+            String k = r.get("sku") + "|" + r.get("amazon_auth_id") + "|" + r.get("marketplace_id");
+            Map<String, BigDecimal> m = skuFacts.computeIfAbsent(k, x -> new HashMap<>());
+            BigDecimal v = dec(r.get("v"));
+            if (v != null) m.merge(apiMetric(String.valueOf(r.get("metric"))), v, BigDecimal::add);
+            shopKeysInData.add(r.get("amazon_auth_id") + "|" + r.get("marketplace_id"));
+        }
+
+        // ---------- 2) 维度主数据：SKU -> ASIN/父ASIN/MSKU/品牌/标题/图片/业务员/开发员 ----------
+        String dimSql = "SELECT p.sku, p.marketplaceid mid, p.amazonAuthId auth, MAX(p.asin) asin, MAX(p.parentAsin) parentAsin, "
+                + "MAX(p.brand) brand, MAX(p.name) title, MAX(IFNULL(tp.location, tp.url)) image, "
+                + "MAX(IFNULL(NULLIF(op.msku,''), p.sku)) msku, MAX(op.owner) owner, MAX(op.operator) operator, "
+                + "MAX(tu.account) ownerName, MAX(tu2.account) operatorName "
+                + "FROM t_product_info p LEFT JOIN t_product_in_opt op ON op.pid = p.id "
+                + "LEFT JOIN t_picture tp ON tp.id = p.image "
+                + "LEFT JOIN db_admin.t_user tu ON tu.id = op.owner "
+                + "LEFT JOIN db_admin.t_user tu2 ON tu2.id = op.operator "
+                + "GROUP BY p.sku, p.marketplaceid, p.amazonAuthId";
+        Map<String, Map<String, Object>> dims = new HashMap<>();
+        for (Map<String, Object> r : jdbc.queryForList(dimSql)) {
+            dims.put(r.get("sku") + "|" + r.get("auth") + "|" + r.get("mid"), r);
+        }
+        // 订单报表补 ASIN（商品主档缺失时兜底，不臆造）
+        Map<String, String> orderAsin = new HashMap<>();
+        for (Map<String, Object> r : jdbc.queryForList("SELECT sku, amazon_auth_id, marketplace_id, MAX(asin) asin FROM fact_order_item GROUP BY sku, amazon_auth_id, marketplace_id")) {
+            orderAsin.put(r.get("sku") + "|" + r.get("amazon_auth_id") + "|" + r.get("marketplace_id"), r.get("asin") == null ? null : String.valueOf(r.get("asin")));
+        }
+        // 店铺名：分组名 + 站点名
+        Map<String, String> authGroup = new HashMap<>();
+        for (Map<String, Object> r : jdbc.queryForList("SELECT a.id auth, g.name groupName FROM t_amazon_auth a LEFT JOIN t_amazon_group g ON g.id=a.groupid")) {
+            authGroup.put(String.valueOf(r.get("auth")), r.get("groupName") == null ? "店铺" : String.valueOf(r.get("groupName")));
+        }
+        Map<String, String> marketName = new HashMap<>();
+        for (Map<String, Object> r : jdbc.queryForList("SELECT marketplaceId mid, point_name name FROM t_marketplace")) {
+            marketName.put(String.valueOf(r.get("mid")), r.get("name") == null ? String.valueOf(r.get("mid")) : String.valueOf(r.get("name")));
+        }
+        // 库存快照：FBA 可售（当前最新快照，按 SKU 汇总，半可加字段不跨期 SUM）
+        Map<String, BigDecimal> invMap = new HashMap<>();
+        for (Map<String, Object> r : jdbc.queryForList("SELECT sku, amazonAuthId auth, IFNULL(marketplaceid,'') mid, SUM(IFNULL(afn_fulfillable_quantity,0)) qty "
+                + "FROM t_inventory_report WHERE isnewest=1 AND sku NOT LIKE 'amzn.%' GROUP BY sku, amazonAuthId, marketplaceid")) {
+            invMap.put(r.get("sku") + "|" + r.get("auth") + "|" + r.get("mid"), dec(r.get("qty")));
+        }
+
+        // ---------- 3) 按维度聚合 ----------
+        Map<String, DimAgg> aggs = new LinkedHashMap<>();
+        for (Map.Entry<String, Map<String, BigDecimal>> e : skuFacts.entrySet()) {
+            String[] kp = e.getKey().split("\\|", -1);
+            String sku = kp[0], auth = kp[1], mid = kp[2];
+            Map<String, Object> dm = dims.get(e.getKey());
+            String asin = dm == null ? null : str(dm.get("asin"));
+            if (asin == null || asin.isBlank()) asin = orderAsin.get(e.getKey());
+            String parentAsin = dm == null ? null : str(dm.get("parentAsin"));
+            String msku = dm == null ? null : str(dm.get("msku"));
+            if (msku == null || msku.isBlank()) msku = sku;
+            String brand = dm == null ? null : str(dm.get("brand"));
+            String title = dm == null ? null : str(dm.get("title"));
+            String image = dm == null ? null : str(dm.get("image"));
+            if (nonBlank(image)) image = fileUpload.getPictureImage(image); // 统一转可访问 URL，避免相对路径破图
+            String ownerName = dm == null ? null : str(dm.get("ownerName"));
+            String operatorName = dm == null ? null : str(dm.get("operatorName"));
+            Object ownerRaw = dm == null ? null : dm.get("owner");
+            Object operatorRaw = dm == null ? null : dm.get("operator");
+
+            String key, label;
+            switch (d) {
+                case "parentasin": key = nonBlank(parentAsin) ? parentAsin : (nonBlank(asin) ? asin : sku); label = key; break;
+                case "msku": key = msku; label = key; break;
+                case "sku": key = sku; label = sku; break;
+                case "shop": key = auth + "|" + mid; label = shopLabel(authGroup, marketName, auth, mid); break;
+                case "salesman": key = ownerRaw == null ? "" : String.valueOf(ownerRaw); label = nonBlank(ownerName) ? ownerName : (ownerRaw == null ? "未分配" : key); break;
+                case "developer": key = operatorRaw == null ? "" : String.valueOf(operatorRaw); label = nonBlank(operatorName) ? operatorName : (operatorRaw == null ? "未分配" : key); break;
+                default: key = nonBlank(asin) ? asin : sku; label = key; break;
+            }
+            DimAgg ag = aggs.get(key);
+            if (ag == null) { ag = new DimAgg(); ag.key = key; ag.label = label; aggs.put(key, ag); }
+            for (Map.Entry<String, BigDecimal> me : e.getValue().entrySet()) {
+                if ("orderNum".equals(me.getKey())) continue;
+                if (me.getValue() != null) ag.m.merge(me.getKey(), me.getValue(), BigDecimal::add);
+            }
+            if (nonBlank(sku)) ag.skus.add(sku);
+            if (nonBlank(msku)) ag.mskus.add(msku);
+            if (nonBlank(asin)) ag.asins.add(asin);
+            if (nonBlank(parentAsin)) ag.parents.add(parentAsin);
+            if (nonBlank(title)) ag.titles.add(title);
+            if (nonBlank(image)) ag.images.add(image);
+            if (nonBlank(brand)) ag.brands.add(brand);
+            ag.shops.add(shopLabel(authGroup, marketName, auth, mid));
+            if (nonBlank(ownerName)) ag.owners.add(ownerName); else if (ownerRaw == null) ag.owners.add("未分配");
+            if (nonBlank(operatorName)) ag.operators.add(operatorName); else if (operatorRaw == null) ag.operators.add("未分配");
+            BigDecimal inv = invMap.get(e.getKey());
+            if (inv != null) { ag.hasAvailable = true; ag.available = ag.available == null ? inv : ag.available.add(inv); }
+        }
+
+        // ---------- 4) 店铺维度叠加 G3（不摊到 ASIN），保证 店铺利润 = ΣASIN + G3 ----------
+        if ("shop".equals(d)) {
+            String g3Sql = "SELECT CONCAT(f.amazon_auth_id,'|',f.marketplace_id) k, d.formula_field metric, SUM(f.amount) v "
+                    + "FROM fact_fee_line f JOIN dim_fee_code d ON d.fee_code = f.fee_code "
+                    + "WHERE f.stat_date BETWEEN ? AND ? AND f.attribution_level='G3' AND d.in_profit=1 AND d.formula_field IS NOT NULL";
+            List<Object> gArgs = new ArrayList<>();
+            gArgs.add(begin); gArgs.add(end);
+            if (authId != null) { g3Sql += " AND f.amazon_auth_id=?"; gArgs.add(authId); }
+            if (marketplaceId != null && !marketplaceId.isEmpty()) { g3Sql += " AND f.marketplace_id=?"; gArgs.add(marketplaceId); }
+            if (nonBlank(groupId) && !"all".equalsIgnoreCase(groupId)) { g3Sql += " AND EXISTS (SELECT 1 FROM t_amazon_auth ga WHERE ga.id=f.amazon_auth_id AND ga.groupid=?)"; gArgs.add(groupId); }
+            g3Sql += " GROUP BY k, d.formula_field";
+            for (Map<String, Object> r : jdbc.queryForList(g3Sql, gArgs.toArray())) {
+                String k = String.valueOf(r.get("k"));
+                DimAgg ag = aggs.get(k);
+                if (ag == null) {
+                    ag = new DimAgg(); ag.key = k;
+                    String[] kp = k.split("\\|", -1);
+                    ag.label = shopLabel(authGroup, marketName, kp[0], kp.length > 1 ? kp[1] : "");
+                    ag.shops.add(ag.label);
+                    aggs.put(k, ag);
+                }
+                BigDecimal v = dec(r.get("v"));
+                String f = apiMetric(String.valueOf(r.get("metric")));
+                if (v != null) ag.m.merge(f, v, BigDecimal::add);
+            }
+        }
+
+        // ---------- 5) 订单量去重：按维度 COUNT(DISTINCT order_id)（桥表聚合，禁止 SUM 日单量） ----------
+        Map<String, Long> orderDedup = dedupOrderCount(d, begin, end, authId, marketplaceId, groupId);
+
+        // ---------- 6) 生成行 + 派生指标 ----------
+        boolean shopDim = "shop".equals(d);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (DimAgg ag : aggs.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("dim", d);
+            row.put("dimKey", ag.key);
+            row.put("dimLabel", ag.label);
+            row.put("asin", first(ag.asins));
+            row.put("parentAsin", first(ag.parents));
+            row.put("msku", first(ag.mskus));
+            row.put("sku", first(ag.skus));
+            row.put("title", first(ag.titles));
+            row.put("imageUrl", first(ag.images));
+            row.put("brands", join(ag.brands));
+            row.put("mskuList", join(ag.mskus));
+            row.put("skuList", join(ag.skus));
+            row.put("parentAsinList", join(ag.parents));
+            row.put("shopNameList", join(ag.shops));
+            row.put("shopName", first(ag.shops));
+            row.put("userNameList", join(ag.owners));
+            row.put("mainDevNameList", join(ag.operators));
+            row.put("labels", null);
+            row.put("categoryName", null);
+            row.put("analysis", null);
+            row.put("available", ag.hasAvailable ? ag.available : null);
+            for (String k : DIM_METRIC_KEYS) {
+                BigDecimal v = ag.m.get(k);
+                if (v != null) row.put(k, v);
+            }
+            Long od = orderDedup.get(ag.key);
+            row.put("orderNum", od == null ? null : BigDecimal.valueOf(od));
+            computeDerived(row, shopDim);
+            rows.add(row);
+        }
+
+        // ---------- 7) 搜索过滤 + 排序 + 分页 ----------
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        String q = search == null ? "" : search.trim().toLowerCase();
+        for (Map<String, Object> r : rows) {
+            if (q.isEmpty()) { filtered.add(r); continue; }
+            StringBuilder hay = new StringBuilder();
+            for (String k : new String[]{"dimLabel", "asin", "parentAsin", "msku", "sku", "mskuList", "skuList",
+                    "parentAsinList", "shopNameList", "userNameList", "mainDevNameList", "brands", "title"}) {
+                Object v = r.get(k);
+                if (v != null) hay.append(' ').append(v.toString().toLowerCase());
+            }
+            if (hay.indexOf(q) >= 0) filtered.add(r);
+        }
+        Comparator<Map<String, Object>> cmp = (a, b) -> {
+            Object va = a.get(sortKey), vb = b.get(sortKey);
+            if (va == null && vb == null) return 0;
+            if (va == null) return 1;
+            if (vb == null) return -1;
+            int c;
+            try {
+                c = new BigDecimal(va.toString()).compareTo(new BigDecimal(vb.toString()));
+            } catch (Exception ex) {
+                c = va.toString().compareToIgnoreCase(vb.toString());
+            }
+            return asc ? c : -c;
+        };
+        filtered.sort(cmp);
+        int total = filtered.size();
+        int from = Math.min((page - 1) * size, total);
+        int to = Math.min(from + size, total);
+        List<Map<String, Object>> pageRows = new ArrayList<>(filtered.subList(from, to));
+
+        // ---------- 8) 合计行：可加字段 SUM，比率/均值重算；订单量用全店去重单量 ----------
+        Map<String, Object> summary = new LinkedHashMap<>();
+        for (String f : SUMMARY_ADDITIVE) {
+            BigDecimal sum = null;
+            for (Map<String, Object> r : filtered) {
+                BigDecimal v = dec(r.get(f));
+                if (v != null) sum = sum == null ? v : sum.add(v);
+            }
+            if (sum != null) summary.put(f, sum);
+        }
+        summary.put("orderNum", BigDecimal.valueOf(dedupOrderCountAll(begin, end, authId, marketplaceId, groupId)));
+        computeDerived(summary, shopDim);
+        if (!summary.containsKey("profit") && "shop".equals(d)) summary.put("profit", summary.get("profit"));
+
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("begin", begin.toString());
+        meta.put("end", end.toString());
+        meta.put("dim", d);
+        meta.put("calcVersion", CALC_VERSION);
+        meta.put("formulaVersion", FORMULA_VERSION);
+        meta.put("dataLevel", "SETTLED>ACTUAL>EST（已结算取实际，未结算/待发货订单按 SKU 预估费率 EST 补足）");
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("records", pageRows);
+        out.put("total", total);
+        out.put("page", page);
+        out.put("pageSize", size);
+        out.put("summary", summary);
+        out.put("meta", meta);
+        return out;
+    }
+
+    private void computeDerived(Map<String, Object> row, boolean shopDim) {
+        BigDecimal sale = dec(row.get("salePrice"));
+        // 公式恒等式：任一公式项有值即按 28 项加总（费用行为负），不可因销售额为 0 隐藏费用行亏损
+        BigDecimal p = BigDecimal.ZERO;
+        boolean any = false;
+        for (String f : ASIN_FORMULA_METRICS) {
+            BigDecimal v = dec(row.get(f));
+            if (v != null) { p = p.add(v); any = true; }
+        }
+        if (shopDim) {
+            BigDecimal c = dec(row.get("customShopFee"));
+            if (c != null) { p = p.add(c); any = true; }
+        }
+        BigDecimal profit = any ? p : null;
+        row.put("profit", profit);
+        row.put("profitRate", pct(profit, sale));
+        row.put("profitRateNet", pct(profit, dec(row.get("salesPriceNet"))));
+        row.put("avgProfit", div(profit, dec(row.get("saleNum"))));
+        row.put("salePriceAvg", div(dec(row.get("salesPriceNet")), dec(row.get("saleNum"))));
+        row.put("avgPurchaseCost", div(dec(row.get("purchaseCost")), dec(row.get("saleNum"))));
+        row.put("avgHeadTripPrice", div(dec(row.get("headTripPrice")), dec(row.get("saleNum"))));
+        BigDecimal pc = dec(row.get("purchaseCost")), ht = dec(row.get("headTripPrice"));
+        BigDecimal commodity = (pc == null && ht == null) ? null : (pc == null ? BigDecimal.ZERO : pc).add(ht == null ? BigDecimal.ZERO : ht);
+        row.put("commodityCost", commodity);
+        row.put("commodityCostPercent", pct(commodity, sale));
+        row.put("shippingPercent", pct(dec(row.get("shippingPrice")), sale));
+        row.put("amazonCommissionPercent", pct(dec(row.get("amazonCommissionPrice")), sale));
+        row.put("refundPercent", pct(dec(row.get("refundNum")), dec(row.get("saleNum"))));
+        row.put("refundPricePercent", pct(dec(row.get("refundPrice")), sale));
+        row.put("adTotalOrderNumPercent", pct(dec(row.get("adTotalOrderNum")), dec(row.get("orderNum"))));
+        row.put("adTotalCostPercent", pct(dec(row.get("adTotalCost")), sale));
+        row.put("promotionAmountPercent", pct(dec(row.get("promotionTotalAmount")), sale));
+        row.put("storageFeeAmountPercent", pct(dec(row.get("storageFeeAmount")), sale));
+        row.put("purchaseCostPercent", pct(pc, sale));
+        row.put("headTripPricePercent", pct(ht, sale));
+    }
+
+    private Map<String, Long> dedupOrderCount(String d, LocalDate begin, LocalDate end, Long authId, String marketplaceId, String groupId) {
+        String kExpr;
+        switch (d) {
+            case "parentasin": kExpr = "COALESCE(NULLIF(pi.parentAsin,''), NULLIF(pi.asin,''), o.sku)"; break;
+            case "msku": kExpr = "COALESCE(NULLIF(pi.msku,''), o.sku)"; break;
+            case "sku": kExpr = "o.sku"; break;
+            case "shop": kExpr = "CONCAT(o.amazon_auth_id,'|',o.marketplace_id)"; break;
+            case "salesman": kExpr = "COALESCE(CAST(pi.owner AS CHAR),'')"; break;
+            case "developer": kExpr = "COALESCE(CAST(pi.operator AS CHAR),'')"; break;
+            default: kExpr = "COALESCE(NULLIF(pi.asin,''), o.sku)"; break;
+        }
+        String sql = "SELECT " + kExpr + " k, COUNT(DISTINCT o.amazon_order_id) c "
+                + "FROM fact_order_item o "
+                + "LEFT JOIN (SELECT p.sku, p.marketplaceid mid, p.amazonAuthId auth, MAX(p.asin) asin, MAX(p.parentAsin) parentAsin, "
+                + "  MAX(IFNULL(NULLIF(op.msku,''), p.sku)) msku, MAX(op.owner) owner, MAX(op.operator) operator "
+                + "  FROM t_product_info p LEFT JOIN t_product_in_opt op ON op.pid=p.id "
+                + "  GROUP BY p.sku, p.marketplaceid, p.amazonAuthId) pi "
+                + "  ON pi.sku=o.sku AND pi.mid=o.marketplace_id AND pi.auth=o.amazon_auth_id "
+                + "WHERE o.stat_date BETWEEN ? AND ? AND o.is_canceled=0 AND o.is_multichannel=0 "
+                + "  AND o.sku IS NOT NULL AND o.sku <> '' AND o.sku NOT LIKE 'amzn.%'";
+        List<Object> args = new ArrayList<>();
+        args.add(begin); args.add(end);
+        if (authId != null) { sql += " AND o.amazon_auth_id=?"; args.add(authId); }
+        if (marketplaceId != null && !marketplaceId.isEmpty()) { sql += " AND o.marketplace_id=?"; args.add(marketplaceId); }
+        if (nonBlank(groupId) && !"all".equalsIgnoreCase(groupId)) { sql += " AND EXISTS (SELECT 1 FROM t_amazon_auth ga WHERE ga.id=o.amazon_auth_id AND ga.groupid=?)"; args.add(groupId); }
+        sql += " GROUP BY k";
+        Map<String, Long> out = new HashMap<>();
+        for (Map<String, Object> r : jdbc.queryForList(sql, args.toArray())) {
+            Object k = r.get("k");
+            out.put(k == null ? "" : String.valueOf(k), ((Number) r.get("c")).longValue());
+        }
+        return out;
+    }
+
+    private long dedupOrderCountAll(LocalDate begin, LocalDate end, Long authId, String marketplaceId, String groupId) {
+        String sql = "SELECT COUNT(DISTINCT amazon_order_id) c FROM fact_order_item WHERE stat_date BETWEEN ? AND ? "
+                + "AND is_canceled=0 AND is_multichannel=0 AND sku IS NOT NULL AND sku <> '' AND sku NOT LIKE 'amzn.%'";
+        List<Object> args = new ArrayList<>();
+        args.add(begin); args.add(end);
+        if (authId != null) { sql += " AND amazon_auth_id=?"; args.add(authId); }
+        if (marketplaceId != null && !marketplaceId.isEmpty()) { sql += " AND marketplace_id=?"; args.add(marketplaceId); }
+        if (nonBlank(groupId) && !"all".equalsIgnoreCase(groupId)) { sql += " AND EXISTS (SELECT 1 FROM t_amazon_auth ga WHERE ga.id=fact_order_item.amazon_auth_id AND ga.groupid=?)"; args.add(groupId); }
+        Number n = jdbc.queryForObject(sql, Number.class, args.toArray());
+        return n == null ? 0L : n.longValue();
+    }
+
+    private static String apiMetric(String m) {
+        if ("sale_num".equals(m)) return "saleNum";
+        if ("refund_num".equals(m)) return "refundNum";
+        if ("order_num".equals(m)) return "orderNum";
+        return m;
+    }
+
+    private static String shopLabel(Map<String, String> authGroup, Map<String, String> marketName, String auth, String mid) {
+        String g = authGroup.getOrDefault(auth, "店铺");
+        String m = marketName.getOrDefault(mid, mid);
+        return g + " · " + m;
+    }
+
+    private static String str(Object o) { return o == null ? null : String.valueOf(o); }
+    private static boolean nonBlank(String s) { return s != null && !s.trim().isEmpty(); }
+    private static String first(Set<String> s) { return s.isEmpty() ? null : s.iterator().next(); }
+    private static String join(Set<String> s) { return s.isEmpty() ? null : String.join(", ", s); }
+    private static BigDecimal pct(BigDecimal a, BigDecimal b) {
+        if (a == null || b == null || b.signum() <= 0) return null;
+        return a.multiply(new BigDecimal("100")).divide(b, 4, RoundingMode.HALF_UP);
+    }
+    private static BigDecimal div(BigDecimal a, BigDecimal b) {
+        if (a == null || b == null || b.signum() <= 0) return null;
+        return a.divide(b, 4, RoundingMode.HALF_UP);
+    }
+
+    // =====================================================================
     // 店铺级（G3）汇总与 12 条对账
     // =====================================================================
     public List<Map<String, Object>> shopSummary(String begin, String end) {
@@ -626,18 +1154,29 @@ public class ProfitFactService {
                 + "GROUP BY f.fee_code, d.fee_name, d.formula_field, d.group_name ORDER BY amount", begin, end);
         BigDecimal g3Total = BigDecimal.ZERO;
         for (Map<String, Object> m : detail) g3Total = g3Total.add(dec(m.get("amount")) == null ? BigDecimal.ZERO : dec(m.get("amount")));
+        // 与对账 01 一致：ΣASIN 毛利润 = Σ(salePrice + 全部 ASIN 费用项)，不含 G3；此前漏加 salePrice 会把费用合计误当利润
         BigDecimal asinProfit = jdbc.queryForObject(
-                "SELECT SUM(value) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric IN ("
-                + metricInList() + ") AND metric <> 'salePrice' AND metric <> 'customShopFee'", BigDecimal.class, begin, end);
+                "SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric IN ("
+                + metricInList() + ")", BigDecimal.class, begin, end);
         if (asinProfit == null) asinProfit = BigDecimal.ZERO;
         BigDecimal salePrice = jdbc.queryForObject(
-                "SELECT SUM(value) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='salePrice'", BigDecimal.class, begin, end);
+                "SELECT IFNULL(SUM(value),0) FROM fact_metric_daily WHERE stat_date BETWEEN ? AND ? AND metric='salePrice'", BigDecimal.class, begin, end);
+        if (salePrice == null) salePrice = BigDecimal.ZERO;
+        // 无销售额行费用净额：费用行已按 28 项公式计入行毛利润（profit 为负），此处仅作披露口径
+        BigDecimal noSaleFee = jdbc.queryForObject(
+                "SELECT IFNULL(SUM(x.fee),0) FROM (SELECT f.sku, f.marketplace_id, f.amazon_auth_id, "
+                + " SUM(CASE WHEN f.metric='salePrice' THEN f.value ELSE 0 END) sp, "
+                + " SUM(CASE WHEN f.metric<>'salePrice' THEN f.value ELSE 0 END) fee "
+                + " FROM fact_metric_daily f WHERE f.stat_date BETWEEN ? AND ? AND f.metric IN (" + metricInList() + ") "
+                + " GROUP BY f.sku, f.marketplace_id, f.amazon_auth_id) x WHERE x.sp <= 0", BigDecimal.class, begin, end);
+        if (noSaleFee == null) noSaleFee = BigDecimal.ZERO;
         Map<String, Object> head = new LinkedHashMap<>();
         head.put("begin", begin); head.put("end", end);
         head.put("asinProfit", asinProfit);
         head.put("g3Profit", g3Total);
         head.put("shopProfit", asinProfit.add(g3Total));
         head.put("salePrice", salePrice);
+        head.put("noSaleFee", noSaleFee);
         head.put("g3Detail", detail);
         return List.of(head);
     }
@@ -714,10 +1253,10 @@ public class ProfitFactService {
             BigDecimal fact = jdbc.queryForObject("SELECT IFNULL(SUM(sale_amount),0) FROM fact_order_asin_day WHERE stat_date BETWEEN ? AND ?", BigDecimal.class, b, e);
             BigDecimal src = jdbc.queryForObject("SELECT IFNULL(SUM(IFNULL(r.item_price,0)),0) FROM t_orders_report r "
                     + "WHERE DATE(r.purchase_date) BETWEEN ? AND ? AND r.sku NOT LIKE 'amzn.%' "
-                    + "AND IFNULL(r.order_status,'') NOT IN ('Cancelled','Canceled','Pending','PendingAvailability') "
+                    + "AND IFNULL(r.order_status,'') NOT IN ('Cancelled','Canceled') "
                     + "AND IFNULL(r.sales_channel,'') NOT LIKE 'Non-Amazon%' AND r.sku IS NOT NULL AND r.sku<>''", BigDecimal.class, b, e);
             BigDecimal diff = fact.subtract(src).abs();
-            return chk("02", "销售额 vs 订单报表(stat_date)", diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL", fact, src, "差值=" + diff);
+            return chk("02", "销售额 vs 订单报表(stat_date，含Pending)", diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL", fact, src, "差值=" + diff);
         } catch (Exception ex) { return chk("02", "销售额 vs 订单报表(stat_date)", "SKIP", null, null, ex.getMessage()); }
     }
 
@@ -790,7 +1329,7 @@ public class ProfitFactService {
     }
 
     private Map<String, Object> check08(LocalDate b, LocalDate e) {
-        return chk("08", "三层收敛(EST/ACTUAL/SETTLED)", "SKIP", null, null, "已接入 SETTLED 结算终值 + EST 预估层（未结算订单佣金/配送费按 SKU 预估费率补足）；ACTUAL(T+1 Finances) 层暂未单独落库，结算到达后自动以 SETTLED 覆盖 EST");
+        return chk("08", "三层收敛(EST/ACTUAL/SETTLED)", "SKIP", null, null, "已接入收入侧订单报表下单日（含 Pending）+ 费用侧 SETTLED 实际/EST 预估（未结算含 Pending 按 SKU 预估费率补足，结算到达自动覆盖）；ACTUAL(T+1 Finances) 层暂未单独落库");
     }
 
     private Map<String, Object> check09(LocalDate b, LocalDate e) {

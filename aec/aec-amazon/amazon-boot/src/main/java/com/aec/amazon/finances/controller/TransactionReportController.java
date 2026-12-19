@@ -50,6 +50,29 @@ public class TransactionReportController {
 	@Resource
 	ITransactionFinancialBackfillService transactionFinancialBackfillService;
 
+	@Resource
+	com.aec.amazon.finances.service.ISettlementHistoryBackfillService settlementHistoryBackfillService;
+
+	/**
+	 * 历史结算流水回补（Finances API 财务事件组）：异步拉取 [begin,end] 的逐笔财务事件到 staging。
+	 * 仅采集原始事件，不直接改写结算明细表；转换由映射表 + SQL 完成并另行核验。
+	 */
+	@GetMapping("/settlementHistory/collect")
+	public Result<?> settlementHistoryCollect(String begin, String end, String authId) {
+		return Result.success(settlementHistoryBackfillService.startJob(begin, end, authId));
+	}
+
+	/** 历史结算流水回补任务进度；id 为空返回最近一次任务。 */
+	@GetMapping("/settlementHistory/convert")
+	public Result<?> settlementHistoryConvert(String authId, String cutoff) {
+		return Result.success(settlementHistoryBackfillService.convert(authId, cutoff));
+	}
+
+	@GetMapping("/settlementHistory/job")
+	public Result<?> settlementHistoryJob(Long id) {
+		return Result.success(settlementHistoryBackfillService.jobStatus(id));
+	}
+
 	/**
 	 * 交易明细回填：从 Finances API 已落库的逐笔事件(t_amz_settlement_open)聚合到交易报告宽表(t_amz_transaction_report)。
 	 * 用于替代已弃用的 GET_DATE_RANGE_FINANCIAL_TRANSACTION_DATA 报表。

@@ -15,7 +15,21 @@
         available_for_sale, inventory_position, cover_days, lead_days, lead_detail, route_type,
         stockout_date, arrive_date, target_stock, suggest_qty, moq, pack_size, final_qty,
         suggest_purchase_date, suggest_ship_date, suggest_arrive_date, suggest_channel,
-        stockout_status, priority, reason, rule_id, rule_version_id, plan_status, calc_time, createdate, opttime
+        stockout_status, priority, reason, rule_id, rule_version_id, plan_status, calc_time, createdate, opttime,
+        (SELECT COALESCE(
+            (SELECT p.sku FROM t_product_info p
+              WHERE p.amazonAuthId = i.amazonAuthId
+                AND p.marketplaceid = i.marketplaceid
+                AND p.asin = i.parentAsin
+                AND IFNULL(p.invalid,0) = 0 LIMIT 1),
+            i.parentAsin)
+           FROM t_amazon_auth a
+           JOIN t_product_info i ON i.amazonAuthId = a.id
+                AND i.marketplaceid = t_replenish_result.marketplaceid
+                AND i.sku = t_replenish_result.sku
+          WHERE a.shop_id = t_replenish_result.shopid
+            AND i.parentAsin IS NOT NULL AND i.parentAsin != ''
+          LIMIT 1) AS parentMsku
     </sql>
 
     <!-- 批量 upsert：uk_product(shopid,msku,marketplaceid) 冲突更新，保留首次生成时间 -->
@@ -132,6 +146,46 @@
     </sql>
 
     <select id="selectResultPage" resultType="com.aec.amazon.inventory.pojo.vo.ReplenishResultVo">
+        SELECT <include refid="resultColumns"/> FROM t_replenish_result
+        <include refid="resultWhere"/>
+        <choose>
+            <when test="param.sortField!=null and param.sortField=='coverDays'">
+                ORDER BY cover_days ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='avgSales'">
+                ORDER BY avg_sales ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='finalQty'">
+                ORDER BY final_qty ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='salesSeven'">
+                ORDER BY sales_seven ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='salesFifteen'">
+                ORDER BY sales_fifteen ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='salesMonth'">
+                ORDER BY sales_month ${param.order}, msku ASC
+            </when>
+            <when test="param.sortField!=null and param.sortField=='priority'">
+                <choose>
+                    <when test="param.priorityTop!=null and param.priorityTop!=''">
+                        ORDER BY (priority = #{param.priorityTop}) DESC,
+                                 FIELD(priority,'紧急','高','中','低','无需补货') ASC, stockout_date ASC, msku ASC
+                    </when>
+                    <otherwise>
+                        ORDER BY FIELD(priority,'紧急','高','中','低','无需补货') ${param.order}, stockout_date ASC, msku ASC
+                    </otherwise>
+                </choose>
+            </when>
+            <otherwise>
+                ORDER BY FIELD(priority,'紧急','高','中','低','无需补货') ASC, stockout_date ASC, msku ASC
+            </otherwise>
+        </choose>
+    </select>
+
+    <!-- 列表（不分页）：供父SKU聚合后手工分页，筛选/排序与分页查询共用 -->
+    <select id="selectResultList" resultType="com.aec.amazon.inventory.pojo.vo.ReplenishResultVo">
         SELECT <include refid="resultColumns"/> FROM t_replenish_result
         <include refid="resultWhere"/>
         <choose>

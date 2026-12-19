@@ -116,13 +116,15 @@
 	</insert>
 
 	<!-- ============ 需求预测 ============ -->
-	<!-- 读多窗口销量：复用补货结果真实销量窗口，NULL 保持 NULL 不补零 -->
+	<!-- 读 P0 销量窗口与唯一基数 avg_sales：复用补货结果真实结果，NULL 保持 NULL 不补零 -->
 	<select id="selectForecastSource" resultType="java.util.HashMap">
 		SELECT r.sku, r.asin, r.marketplaceid, r.shopid, r.groupid,
 		       r.sales_today    AS salesToday,
 		       r.sales_seven    AS salesSeven,
 		       r.sales_fifteen  AS salesFifteen,
 		       r.sales_month    AS salesMonth,
+		       r.avg_sales      AS avgSales,
+		       r.data_enough    AS dataEnough,
 		       r.history_detail AS historyDetail,
 		       r.history_data_status AS historyDataStatus,
 		       DATEDIFF(CURDATE(), p.first_open) AS openDays
@@ -219,21 +221,21 @@
 		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
 		<if test="confidence != null and confidence != ''"> AND confidence = #{confidence} </if>
 		<if test="marketplaceid != null and marketplaceid != ''"> AND marketplaceid = #{marketplaceid} </if>
-		ORDER BY FIELD(confidence,'LOW','MEDIUM','HIGH'), sku
+		ORDER BY FIELD(confidence,'LOW','MEDIUM','HIGH','NEEDS_DATA'), sku
 		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
 	</select>
 	<insert id="upsertForecast" parameterType="com.aec.amazon.strategy.pojo.entity.ProductDemandForecast">
 		INSERT INTO product_demand_forecasts (
 			seller_account_id, sku, asin, marketplaceid,
 			sales_today, sales_seven, sales_fifteen, sales_month,
-			forecast_30, forecast_60, forecast_90, natural_forecast, ad_incremental,
+			avg_sales, forecast_30, forecast_60, forecast_90, natural_forecast, ad_incremental,
 			mode, confidence, low_base_risk, trend, base_weight, target_weight,
 			formula_version, data_enough, hist_ref_months, hist_month_qty, hist_data_status, hist_complete,
 			reason, calc_time
 		) VALUES (
 			#{f.sellerAccountId}, #{f.sku}, #{f.asin}, #{f.marketplaceid},
 			#{f.salesToday}, #{f.salesSeven}, #{f.salesFifteen}, #{f.salesMonth},
-			#{f.forecast30}, #{f.forecast60}, #{f.forecast90}, #{f.naturalForecast}, #{f.adIncremental},
+			#{f.avgSales}, #{f.forecast30}, #{f.forecast60}, #{f.forecast90}, #{f.naturalForecast}, #{f.adIncremental},
 			#{f.mode}, #{f.confidence}, #{f.lowBaseRisk}, #{f.trend}, #{f.baseWeight}, #{f.targetWeight},
 			#{f.formulaVersion}, #{f.dataEnough}, #{f.histRefMonths}, #{f.histMonthQty}, #{f.histDataStatus}, #{f.histComplete},
 			#{f.reason}, #{f.calcTime}
@@ -242,6 +244,7 @@
 			asin=VALUES(asin),
 			sales_today=VALUES(sales_today), sales_seven=VALUES(sales_seven),
 			sales_fifteen=VALUES(sales_fifteen), sales_month=VALUES(sales_month),
+			avg_sales=VALUES(avg_sales),
 			forecast_30=VALUES(forecast_30), forecast_60=VALUES(forecast_60), forecast_90=VALUES(forecast_90),
 			natural_forecast=VALUES(natural_forecast), ad_incremental=VALUES(ad_incremental),
 			mode=VALUES(mode), confidence=VALUES(confidence), low_base_risk=VALUES(low_base_risk),

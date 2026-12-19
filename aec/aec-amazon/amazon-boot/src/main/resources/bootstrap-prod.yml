@@ -35,4 +35,3 @@ spring:
         shared-configs[1]:
           data-id: aec-commom-ext
           refresh: true
- 

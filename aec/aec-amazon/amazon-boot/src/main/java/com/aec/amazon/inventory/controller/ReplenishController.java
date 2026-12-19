@@ -9,12 +9,14 @@ import com.aec.amazon.inventory.mapper.ReplenishRuleMapper;
 import com.aec.amazon.inventory.mapper.ReplenishResultMapper;
 import com.aec.amazon.inventory.pojo.dto.ReplenishResultDTO;
 import com.aec.amazon.inventory.pojo.vo.ReplenishResultVo;
+import com.aec.amazon.inventory.service.ReplenishParentAggregator;
 import com.aec.amazon.inventory.service.impl.ReplenishCalcServiceImpl;
 import com.aec.amazon.inventory.service.impl.ReplenishPlanServiceImpl;
 import com.aec.common.result.Result;
 import com.aec.common.user.UserInfo;
 import com.aec.common.user.UserInfoContext;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.swagger.annotations.Api;
@@ -43,17 +45,34 @@ public class ReplenishController {
     final ReplenishRuleMapper ruleMapper;
     final ReplenishCalcServiceImpl calcService;
     final ReplenishPlanServiceImpl planService;
+    final ReplenishParentAggregator parentAggregator;
     final ObjectMapper objectMapper;
 
     // ==================== 建议主页面 ====================
 
-    @ApiOperation("补货建议分页列表")
+    @ApiOperation("补货建议分页列表(groupBy=parentsku 时按亚马逊父ASIN关系聚合)")
     @PostMapping("/list")
     public Result<IPage<ReplenishResultVo>> list(@RequestBody ReplenishResultDTO dto) {
         UserInfo u = UserInfoContext.get();
         dto.setShopid(u.getCompanyid());
         dto.setOrder(safeOrder(dto.getOrder()));
+        if (isParentGroup(dto)) {
+            List<ReplenishResultVo> grouped = parentAggregator.aggregate(resultMapper.selectResultList(dto));
+            parentAggregator.sort(grouped, dto.getSortField(), dto.getOrder(), dto.getPriorityTop());
+            long current = Math.max(1, dto.getCurrentpage());
+            long size = Math.max(1, dto.getPagesize());
+            Page<ReplenishResultVo> page = new Page<>(current, size, grouped.size());
+            int from = (int) Math.min((current - 1) * size, grouped.size());
+            int to = (int) Math.min(from + size, grouped.size());
+            page.setRecords(new ArrayList<>(grouped.subList(from, to)));
+            return Result.success(page);
+        }
         return Result.success(resultMapper.selectResultPage(dto.getPage(), dto));
+    }
+
+    /** groupBy=parentsku 时走父SKU聚合。 */
+    private static boolean isParentGroup(ReplenishResultDTO dto) {
+        return dto != null && dto.getGroupBy() != null && "parentsku".equalsIgnoreCase(dto.getGroupBy().trim());
     }
 
     /** 【安全加固】order 会被 ${} 拼进 ORDER BY，仅允许 asc/desc。 */
@@ -67,6 +86,28 @@ public class ReplenishController {
         UserInfo u = UserInfoContext.get();
         dto.setShopid(u.getCompanyid());
         dto.setOrder(safeOrder(dto.getOrder()));
+        if (isParentGroup(dto)) {
+            List<ReplenishResultVo> grouped = parentAggregator.aggregate(resultMapper.selectResultList(dto));
+            long need = 0, soon = 0, out = 0, suggest = 0, pending = 0;
+            for (ReplenishResultVo r : grouped) {
+                int fq = r.getFinalQty() == null ? 0 : r.getFinalQty();
+                if (fq > 0) need++;
+                if ("即将断货".equals(r.getStockoutStatus())) soon++;
+                if ("已断货".equals(r.getStockoutStatus())
+                        || (r.getCoverDays() != null && r.getCoverDays().compareTo(java.math.BigDecimal.ZERO) <= 0)) out++;
+                suggest += fq;
+                if ("待处理".equals(r.getPlanStatus()) && fq > 0) pending++;
+            }
+            Map<String, Object> sum = new HashMap<>();
+            sum.put("total", grouped.size());
+            sum.put("needReplenishCount", need);
+            sum.put("soonStockoutCount", soon);
+            sum.put("stockoutCount", out);
+            sum.put("suggestTotalQty", suggest);
+            sum.put("suggestAmount", null);
+            sum.put("pendingCount", pending);
+            return Result.success(sum);
+        }
         return Result.success(resultMapper.selectSummary(dto));
     }
 

@@ -12,7 +12,7 @@ import java.math.BigDecimal;
 import java.util.Date;
 
 /**
- * P1 需求预测（多窗口 + 两模式 + 置信度三级 + 低基数保护）。
+ * P1 需求预测（P0 加权日均唯一基数 + 权重比 1~10 倍 + 置信度三级 + 低基数风险）。
  * 缺失输出 NEEDS_DATA，窗口预测留 NULL，不补零。
  * 总需求 = 自然需求预测 + 广告增量预测，绝不把历史广告归因计入总需求重复计算。
  */
@@ -35,6 +35,10 @@ public class ProductDemandForecast implements Serializable {
     private Integer salesFifteen;
     private Integer salesMonth;
 
+    // 唯一基数：P0 加权日均 avg_sales（店铺日销公式），以及 P0 数据充足标记
+    private BigDecimal avgSales;
+    private Boolean dataEnough;
+
     // 预测输出
     private BigDecimal forecast30;
     private BigDecimal forecast60;
@@ -45,14 +49,13 @@ public class ProductDemandForecast implements Serializable {
     private BigDecimal adIncremental;
 
     // 模式与置信度
-    private String mode;             // BASE_MONTH / YEAR_NORMALIZED
-    private String confidence;       // HIGH/MEDIUM/LOW
+    private String mode;             // 单一口径 P0_AVG_DAILY
+    private String confidence;       // HIGH/MEDIUM/LOW/NEEDS_DATA(无有效P0基数,不生成预测)
     private Boolean lowBaseRisk;     // 低基数风险：须人工确认
     private String trend;            // UP/FLAT/DOWN
     private BigDecimal baseWeight;
     private BigDecimal targetWeight;
     private String formulaVersion;
-    private Boolean dataEnough;
 
     // ===== 历史同窗口(去年目标月+后2月)销量：置信度诊断展示 + 降级判定，不参与预测公式 =====
     private String histRefMonths;    // 参考月份列表,如 "11,12,1"

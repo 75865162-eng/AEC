@@ -1,11 +1,7 @@
 <template>
 	<div class="main-sty">
 		<div class="stat-bar">
-			<span class="title">经营决策驾驶舱 · P4（影子模式）</span>
-			<span class="tip">
-				五级优先级：P0数据门禁 > P1断货保护 > P2经营目标 > P3控成本 > P4扩量。
-				所有建议均为影子草稿，不写亚马逊、不下采购单、不改经营规则；confirm 须走人工审核。
-			</span>
+			<span class="tip">P4 影子决策（草稿不执行；优先级 P0门禁&gt;P1断货&gt;P2目标&gt;P3控本&gt;P4扩量，人工确认后生效）</span>
 			<el-button size="small" @click="runDry">影子预演(不写库)</el-button>
 			<el-button size="small" type="primary" @click="runWrite">生成影子决策(写留痕)</el-button>
 		</div>

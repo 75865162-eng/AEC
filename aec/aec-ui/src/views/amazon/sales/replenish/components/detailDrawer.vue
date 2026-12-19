@@ -25,17 +25,17 @@
 			</el-alert>
 
 			<template v-if="data.seasonFactor != null">
-				<el-divider content-position="left">淡旺季影响因子</el-divider>
+				<el-divider content-position="left">淡旺季权重比</el-divider>
 				<el-descriptions :column="3" border size="small">
 					<el-descriptions-item label="基准月销量(近30天)">{{ data.baseMonthSales == null ? '-' : data.baseMonthSales }}</el-descriptions-item>
-					<el-descriptions-item label="当前月档位">{{ data.currentMonthTier == null ? '-' : data.currentMonthTier }}</el-descriptions-item>
-					<el-descriptions-item label="到货月档位">{{ data.targetMonthTier == null ? '-' : data.targetMonthTier }}</el-descriptions-item>
-					<el-descriptions-item label="影响强度">{{ data.seasonIntensity == null ? '-' : (data.seasonIntensity * 100) + '%' }}</el-descriptions-item>
-					<el-descriptions-item label="影响因子"><b class="hl">{{ data.seasonFactor }}</b></el-descriptions-item>
-					<el-descriptions-item label="到货月预估月销量"><b class="hl">{{ data.forecastMonthSales == null ? '-' : data.forecastMonthSales }}</b></el-descriptions-item>
+					<el-descriptions-item label="当前月权重">{{ data.currentMonthTier == null ? '-' : data.currentMonthTier }}</el-descriptions-item>
+					<el-descriptions-item label="到货月权重">{{ data.targetMonthTier == null ? '-' : data.targetMonthTier }}</el-descriptions-item>
+					<el-descriptions-item label="淡旺季权重比 R"><b class="hl">{{ data.seasonFactor }}</b></el-descriptions-item>
+					<el-descriptions-item label="预估月销量(近30天×R)"><b class="hl">{{ data.forecastMonthSales == null ? '-' : data.forecastMonthSales }}</b></el-descriptions-item>
+					<el-descriptions-item label="影响强度">已停用（不再使用）</el-descriptions-item>
 				</el-descriptions>
 				<el-alert :closable="false" type="info" style="margin-top:8px"
-					title="档位比 R = 到货月档位 ÷ 当前月档位；到货月预估月销量 = 近30天销量 × R；影响因子 F = 1 + (R − 1) × 强度（补货规则→影响因子页，0~1）；生效日均 = 加权日均 × F，建议补货量 = ⌈生效日均 × (总补货周期+目标覆盖天数)⌉ − 库存位置；开关关闭/强度0/档位缺失或≤0 时 R=1、F=1。" />
+					title="淡旺季（权重比直达）：淡旺季权重比 R = 到货月权重 ÷ 当前月权重（权重 W1~W12，10~100；系数 1~10 倍，低于1按1、高于10按10；到货月=今天+补货总周期所在月份）；预估月销量 = 近30天销量 × R（例：近30天销量50、当前月权重10、到货月权重50 → R=5 → 预估月销量250）；最终日均 = 加权日均 × R × 历史系数 histCoef；目标库存 = ⌈最终日均 × (补货周期+目标覆盖天数+安全库存天数)⌉；库存位置 = max(0, FBA可用+在途W/S/R−预留)；建议补货量 = max(0, 目标库存−库存位置)，不做 MOQ/包装取整；清库存标签 C_CLEAR/F_CLEARANCE 强制 0；开关关闭/无权重/当前月或到货月权重≤0/近30天销量≤0 时 R=1。" />
 			</template>
 
 			<!-- P2 历史同期叠加层：乘在已算结果上的额外一层，捕捉促销等非季节波动 -->
@@ -79,9 +79,10 @@
 
 			<el-divider content-position="left">补货建议计算过程</el-divider>
 			<el-descriptions :column="3" border size="small">
+				<el-descriptions-item label="最终日均(加权日均×权重比R×历史系数)">{{ finalDaily == null ? '-' : finalDaily }}</el-descriptions-item>
 				<el-descriptions-item label="目标库存">{{ data.targetStock == null ? '数据不足' : data.targetStock }}</el-descriptions-item>
 				<el-descriptions-item label="建议补货量">{{ data.suggestQty == null ? '-' : data.suggestQty }}</el-descriptions-item>
-				<el-descriptions-item label="MOQ / 包装倍数">{{ data.moq }} / {{ data.packSize }}</el-descriptions-item>
+				<el-descriptions-item label="MOQ / 包装倍数(不参与取整)">{{ data.moq }} / {{ data.packSize }}</el-descriptions-item>
 				<el-descriptions-item label="最终建议量"><b class="hl">{{ data.finalQty == null ? '-' : data.finalQty }}</b></el-descriptions-item>
 				<el-descriptions-item label="建议采购日">{{ fmt(data.suggestPurchaseDate) }}</el-descriptions-item>
 				<el-descriptions-item label="建议发货日">{{ fmt(data.suggestShipDate) }}</el-descriptions-item>
@@ -133,7 +134,16 @@
 		const c = data.value && data.value.histCoef;
 		if (c == null || Number(c) === 1) return '历史系数 = 1.00，本次未对补货量施加额外影响（无可靠历史数据时自动回退）。';
 		const pct = ((Number(c) - 1) * 100).toFixed(1);
-		return `历史系数 = ${c}，对当前已算结果${Number(c) > 1 ? '上修' : '下修'} ${Math.abs(pct)}%；只捕捉 W1~W12 未表达的非季节波动（如促销），不重复计算季节。`;
+		return `历史系数 = ${c}，对最终日均${Number(c) > 1 ? '上修' : '下修'} ${Math.abs(pct)}%；只捕捉 W1~W12 未表达的非季节波动（如促销），不重复计算淡旺季权重比。`;
+	});
+
+	const finalDaily = computed(() => {
+		if (!data.value) return null;
+		const avg = Number(data.value.avgSales || 0);
+		const sf = data.value.seasonFactor == null ? 1 : Number(data.value.seasonFactor);
+		const hc = data.value.histCoef == null ? 1 : Number(data.value.histCoef);
+		const v = avg * sf * hc;
+		return isFinite(v) ? v.toFixed(4) : null;
 	});
 
 	const salesRows = computed(() => data.value ? [

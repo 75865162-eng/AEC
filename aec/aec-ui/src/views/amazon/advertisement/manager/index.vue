@@ -282,7 +282,7 @@
     export default{ name:"广告管理" };
 </script>
 <script setup>
-	import {h, ref ,watch,reactive,onMounted,toRefs,nextTick,} from 'vue';
+	import {h, ref ,watch,reactive,onMounted,onActivated,toRefs,nextTick,} from 'vue';
 	import {HomeFilled,Search,Menu,Histogram,ArrowDown,Close} from '@element-plus/icons-vue';
 	import {Plus,} from '@icon-park/vue-next';
 	import {ElMessage,ElDivider} from 'element-plus';
@@ -319,13 +319,14 @@
 	import SDListPurchaseProduct from'@/views/amazon/advertisement/manager/components/sd/listPurchaseProductAds.vue';
 	
 	import filtericon from "@/components/icon/filtericon.vue";
-	import {useRouter } from 'vue-router';
+	import {useRouter,useRoute } from 'vue-router';
 	import advertApi from '@/api/amazon/advertisement/report/advertApi.js';
 	import advCampaignApi from '@/api/amazon/advertisement/report/advCampaignApi.js';
 	import advProductsApi from '@/api/amazon/advertisement/report/advProductsApi.js';
 	import { useStore } from 'vuex';
 	const store = useStore();
 	const router = useRouter();
+	const route = useRoute();
 	
     const spListCampaignsRef=ref();
 	const spListAdgroupsRef=ref();
@@ -601,7 +602,60 @@
 	],()=>{
 		isTime.value = true
 	})
+	let deepLinkAppliedKey = '';
+	/** 外部页面深链（如自动加词成功日志）：按 query 绑定到对应广告组，只消费一次 */
+	function consumeDeepLink(params){
+		const q = route.query || {};
+		if(!q.adgroupid) return params;
+		if(q.profileid && String(q.profileid) !== String(params.profileid)) return params;
+		const key = String(q.profileid||'')+'|'+String(q.campaignid||'')+'|'+String(q.adgroupid||'');
+		if(deepLinkAppliedKey === key) return params;
+		deepLinkAppliedKey = key;
+		return Object.assign({}, params, {
+			campaignid: q.campaignid || params.campaignid,
+			camname: q.campaignname || params.camname || '',
+			adgroupid: q.adgroupid,
+			adgroupname: q.adgroupname || params.adgroupname || ''
+		});
+	}
+	function applyDeepLinkNow(){
+		const q = route.query || {};
+		if(!q || !q.adgroupid) return;
+		if(!state.queryParams.profileid) return;
+		if(q.profileid && String(q.profileid) !== String(state.queryParams.profileid)){
+			// 切换了广告档案：来自页已写入会话存储，刷新让左侧广告树按新档案重新加载
+			if(q.groupid) sessionStorage.setItem('ad_group_com_groupid', String(q.groupid));
+			sessionStorage.setItem('ad_group_com_profileid', String(q.profileid));
+			window.location.reload();
+			return;
+		}
+		if(deepLinkAppliedKey === String(q.profileid||'')+'|'+String(q.campaignid||'')+'|'+String(q.adgroupid||'')) return;
+		const merged = consumeDeepLink({
+			groupid: state.queryParams.groupid,
+			profileid: state.queryParams.profileid,
+			campaignType: state.queryParams.campaignType || 'SP',
+			marketname: state.marketname,
+			ftime: state.myDate ? state.myDate.getTime() : ''
+		});
+		if(deepLinkAppliedKey === '') return;
+		const bp = Object.assign({}, state.bindParams || {}, {
+			campaignid: merged.campaignid,
+			camname: merged.camname || '',
+			adgroupid: merged.adgroupid,
+			adgroupname: merged.adgroupname || ''
+		});
+		state.bindParams = bp;
+		getBindData(bp);
+	}
+	watch(() => route.query, (q) => {
+		if(q && q.adgroupid) applyDeepLinkNow();
+		else deepLinkAppliedKey = '';
+	});
+	onActivated(() => {
+		if(route.query && route.query.adgroupid) applyDeepLinkNow();
+	});
 	function getData(params){
+		params = consumeDeepLink(params);
 		state.queryParams.groupid=params.groupid;
 		state.queryParams.profileid=params.profileid;
 		state.queryParams.campaignType=params.campaignType;

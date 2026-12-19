@@ -22,9 +22,15 @@ function wideListByPeriod(data) {
 	return request.post("/amazon/api/v1/report/product/analysis/wideListByPeriod", data);
 }
 
+/** 赛狐口径销售利润：按统计维度（ASIN/父ASIN/MSKU/SKU/店铺/业务员/开发员）聚合全部字段 */
+function profitList(data) {
+	return request.post("/amazon/api/v1/profit/fact/list", data);
+}
+
 export default {
 	wideList,
 	wideListByPeriod,
+	profitList,
 	profitShop,
 	profitRecon,
 };

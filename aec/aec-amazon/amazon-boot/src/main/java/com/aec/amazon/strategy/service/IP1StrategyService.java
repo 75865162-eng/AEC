@@ -48,12 +48,11 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
     List<ProductDemandForecast> queryForecasts(String sku, String confidence, String marketplaceid, Integer limit);
 
     /**
-     * 从补货销量窗口重算需求预测（两模式+置信度+低基数保护）。
-     * @param mode BASE_MONTH / YEAR_NORMALIZED
-     * @param targetMonth 目标月 1~12
+     * 从补货结果 P0 加权日均重算需求预测（单一口径：P0加权日均×30×权重比R，1~10倍）。
+     * @param targetMonth 目标月 1~12（0=当前月）
      * @param dryRun true 只算不写
      */
-    Map<String, Object> recalculateForecast(String mode, int targetMonth, boolean dryRun);
+    Map<String, Object> recalculateForecast(int targetMonth, boolean dryRun);
 
     // ===== 季节权重 =====
     List<ProductSeasonalityWeights> queryWeights();

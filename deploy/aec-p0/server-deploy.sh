@@ -104,15 +104,19 @@ ensure_nginx_mounts() {
     fi
   fi
 
-  # 2) nginx.conf 源：必须是「文件」。空目录/缺失 → 移除后用真实配置覆盖。
-  if [ -n "$src_conf" ] && [ ! -f "$src_conf" ]; then
+  # 2) nginx.conf 源：必须是「文件」，且内容需随版本同步。
+  # 【2026-12-18 修复】此前仅在源缺失/非文件时重建，bind-mount 源固定在首次创建版本目录，
+  # 导致后续版本对 nginx.conf 的任何修改（如 proxy_hide_header）永远不会生效；改为每次比对内容并覆盖。
+  if [ -n "$src_conf" ]; then
     mkdir -p "$(dirname "$src_conf")" 2>/dev/null || true
-    sudo -n rm -rf "$src_conf" 2>/dev/null || rm -rf "$src_conf" 2>/dev/null || true
+    if [ ! -f "$src_conf" ]; then
+      sudo -n rm -rf "$src_conf" 2>/dev/null || rm -rf "$src_conf" 2>/dev/null || true
+    fi
     [ -z "$conf_src" ] && conf_src="/opt/aec/current/deploy/aec-p0/nginx.conf"
-    if [ -f "$conf_src" ]; then
+    if [ -f "$conf_src" ] && { [ ! -f "$src_conf" ] || ! cmp -s "$conf_src" "$src_conf" 2>/dev/null; }; then
       sudo -n cp -a "$conf_src" "$src_conf" 2>/dev/null || cp -a "$conf_src" "$src_conf" 2>/dev/null || true
-      log "[nginx自愈] nginx.conf 挂载源已重建：$src_conf <- $conf_src" >&2
-    else
+      log "[nginx自愈] nginx.conf 挂载源已同步：$src_conf <- $conf_src" >&2
+    elif [ ! -f "$conf_src" ]; then
       log "[nginx自愈] 警告：找不到 nginx.conf 源 $conf_src" >&2
     fi
   fi
@@ -411,10 +415,10 @@ if [ "$USE_SYSTEMD" -eq 1 ]; then
     log "[start] ui 档位，后端无需重启"
   else
     # P1-09 滚动重启：逐服务 stop→start→等 Actuator 健康 UP 再下一个，网关最后重启。
-    # 所需端口：gateway=8099 admin=8100 erp=8101 amazon=8102 amazon-adv=8103 data=8104 ai=8110
-    # context-path：admin=/admin erp=/erp amazon=/amazon amazon-adv=/amazonadv data=/mdata；gateway/ai 无。
-    svc_port() { case "$1" in gateway) echo 8099;; admin) echo 8100;; erp) echo 8101;; amazon) echo 8102;; amazon-adv) echo 8103;; data) echo 8104;; ai) echo 8110;; *) echo "";; esac; }
-    svc_ctx() { case "$1" in admin) echo "/admin";; erp) echo "/erp";; amazon) echo "/amazon";; amazon-adv) echo "/amazonadv";; data) echo "/mdata";; *) echo "";; esac; }
+    # 所需端口：gateway=8099 admin=8100 erp=8101 amazon=8102 amazon-adv=8103 data=8104 gen=8107 ai=8110
+    # context-path：admin=/admin erp=/erp amazon=/amazon amazon-adv=/amazonadv data=/mdata gen=/code；gateway/ai 无。
+    svc_port() { case "$1" in gateway) echo 8099;; admin) echo 8100;; erp) echo 8101;; amazon) echo 8102;; amazon-adv) echo 8103;; data) echo 8104;; gen) echo 8107;; ai) echo 8110;; *) echo "";; esac; }
+    svc_ctx() { case "$1" in admin) echo "/admin";; erp) echo "/erp";; amazon) echo "/amazon";; amazon-adv) echo "/amazonadv";; data) echo "/mdata";; gen) echo "/code";; *) echo "";; esac; }
     order=""; gw=""
     for svc in $RESTART_SVCS; do
       if [ "$svc" = "gateway" ]; then gw="gateway"; else order="$order $svc"; fi

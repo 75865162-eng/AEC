@@ -1338,21 +1338,25 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			return result;
 		}
 
-		/** 父SKU键：优先本地SKU(msku)，空则回退平台sku；再空用 id 兜底保证不丢行 */
+		/** 父SKU键：本地SKU(msku)优先，空则回退平台sku；并带站点+店铺隔离，禁止跨币种合并金额；再空用 id 兜底保证不丢行 */
 		private String parentSkuKey(ProductAnalysisWideVo r) {
-			if (r.getMsku() != null && !r.getMsku().trim().isEmpty()) return r.getMsku().trim();
-			if (r.getSku() != null && !r.getSku().trim().isEmpty()) return r.getSku().trim();
-			return "__id_" + String.valueOf(r.getId());
+			String base;
+			if (r.getMsku() != null && !r.getMsku().trim().isEmpty()) base = r.getMsku().trim();
+			else if (r.getSku() != null && !r.getSku().trim().isEmpty()) base = r.getSku().trim();
+			else base = "__id_" + String.valueOf(r.getId());
+			return base + "|" + String.valueOf(r.getMarketplaceid()) + "|" + String.valueOf(r.getAmazonAuthId());
 		}
 
 		/** 把同一父SKU下的多个子体行合并成一行：可加求和、率值重算、维度取代表值、缺失不补零 */
 		private ProductAnalysisWideVo mergeParentSku(String key, List<ProductAnalysisWideVo> gs) {
 			ProductAnalysisWideVo o = new ProductAnalysisWideVo();
 			ProductAnalysisWideVo first = gs.get(0);
-			// 维度/展示字段：取首行代表值；父SKU模式下 SKU 列显示父键
+			// 维度/展示字段：取首行代表值；父SKU模式下 SKU 列显示父SKU编码（本地SKU/平台SKU），不暴露内部分组键
+			String displayKey = (first.getMsku() != null && !first.getMsku().trim().isEmpty())
+					? first.getMsku().trim() : (first.getSku() != null ? first.getSku().trim() : key);
 			o.setId(first.getId());
-			o.setSku(key);
-			o.setMsku(key);
+			o.setSku(displayKey);
+			o.setMsku(displayKey);
 			o.setParentAsin(first.getParentAsin());
 			o.setSpu(first.getSpu());
 			o.setName(first.getName());
@@ -1609,26 +1613,20 @@ public class ProductInfoServiceImpl extends ServiceImpl<ProductInfoMapper, Produ
 			aggParam.put("compareEnd", cEnd.toString());
 			List<Map<String, Object>> aggs = this.baseMapper.selectSalesPeriodAgg(aggParam);
 
-			// 5) 按 sku 建索引（同一 sku 多站点时取合计）
+			// 5) 按 sku+站点+店铺 建索引（同一 sku 多站点多币种必须分行隔离，禁止跨站点合并后覆盖到每一行）
 			Map<String, Map<String, Object>> aggBySku = new java.util.HashMap<String, Map<String, Object>>();
 			if (aggs != null) {
 				for (Map<String, Object> a : aggs) {
-					String k = String.valueOf(a.get("sku"));
-					Map<String, Object> exist = aggBySku.get(k);
-					if (exist == null) { aggBySku.put(k, a); continue; }
-					exist.put("curQty", num(exist.get("curQty")) + num(a.get("curQty")));
-					exist.put("curOrders", num(exist.get("curOrders")) + num(a.get("curOrders")));
-					exist.put("curAmount", num(exist.get("curAmount")) + num(a.get("curAmount")));
-					exist.put("cmpQty", num(exist.get("cmpQty")) + num(a.get("cmpQty")));
-					exist.put("cmpOrders", num(exist.get("cmpOrders")) + num(a.get("cmpOrders")));
-					exist.put("cmpAmount", num(exist.get("cmpAmount")) + num(a.get("cmpAmount")));
+					String k = String.valueOf(a.get("sku")) + "|" + String.valueOf(a.get("marketplaceid")) + "|" + String.valueOf(a.get("amazonAuthId"));
+					aggBySku.put(k, a);
 				}
 			}
 
 			// 6) 覆盖销售类字段为主区间真实值，并填充对比值
 			for (ProductAnalysisWideVo vo : records) {
 				vo.setPeriodDays(days);
-				Map<String, Object> a = aggBySku.get(vo.getSku());
+				String rowKey = String.valueOf(vo.getSku()) + "|" + String.valueOf(vo.getMarketplaceid()) + "|" + String.valueOf(vo.getAmazonAuthId());
+				Map<String, Object> a = aggBySku.get(rowKey);
 				if (a == null) continue;
 				int curQty = (int) num(a.get("curQty"));
 				int curOrders = (int) num(a.get("curOrders"));

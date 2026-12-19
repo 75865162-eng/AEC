@@ -4,7 +4,7 @@ import p1StrategyApi from '@/api/amazon/profit/p1StrategyApi';
 /**
  * 全站「图片列」共享补图缓存。
  * - 只读真实商品主档图片：GET /strategy/product-images?skus=...
- * - 按 SKU 批量合并（每批 100），缓存 sku -> url（'' = 确认无图，不再重复请求）。
+ * - 按 SKU 批量合并（每批 60，避免 GET URL 超 8KB 触发 414），缓存 sku -> url（'' = 确认无图，不再重复请求）。
  * - 不补造 URL、不落库、不改业务字段。
  * - 用 version(ref) 驱动：任何 sku 图片落地后 version++，单元格读 version 建立依赖并重渲染。
  */
@@ -19,8 +19,8 @@ function flush() {
 	if (!pending.size) return;
 	const batch = Array.from(pending);
 	pending.clear();
-	for (let i = 0; i < batch.length; i += 100) {
-		const chunk = batch.slice(i, i + 100);
+	for (let i = 0; i < batch.length; i += 60) {
+		const chunk = batch.slice(i, i + 60);
 		p1StrategyApi.productImages(chunk).then(res => {
 			const d = (res && (res.data !== undefined ? res.data : res)) || {};
 			for (const sku of chunk) {

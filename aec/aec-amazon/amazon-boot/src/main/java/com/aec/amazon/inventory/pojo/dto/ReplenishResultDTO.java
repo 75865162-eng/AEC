@@ -42,4 +42,6 @@ public class ReplenishResultDTO extends BasePageQuery {
     private String sortField;
     /** 优先级置顶：点击某优先级标签时把该状态排到最前，与 sortField='priority' 配合使用 */
     private String priorityTop;
+    /** 聚合维度：sku(默认，子SKU/listing 明细) / parentsku(按父SKU=本地SKU 聚合) */
+    private String groupBy;
 }

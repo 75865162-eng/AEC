@@ -187,6 +187,20 @@ else
   result "nacos" FAIL "readiness HTTP $NREADY"
 fi
 
+# 5.1) Nacos 数据源参数守卫：aec-amazon 的 jdbc-url 必须带 allowMultiQueries=true
+# （大量 Mapper 使用多语句 SQL；该参数丢失会导致报表入库静默失败）
+if [ -n "$NACOS_TOKEN" ]; then
+  AMZ_JDBC=$(curl -s --max-time 5 "http://127.0.0.1:8848/nacos/v1/cs/configs?dataId=aec-amazon&group=DEFAULT_GROUP&tenant=${NACOS_NS}${NACOS_TOKEN_Q}" 2>/dev/null \
+    | grep -oE 'jdbc:mysql://[^"'"'"' ]+' | head -1 || true)
+  if echo "$AMZ_JDBC" | grep -q "allowMultiQueries=true"; then
+    result "nacos_ds_param" PASS "aec-amazon jdbc-url 含 allowMultiQueries=true"
+  else
+    result "nacos_ds_param" FAIL "aec-amazon jdbc-url 缺少 allowMultiQueries=true（多语句 mapper 会失败）"
+  fi
+else
+  result "nacos_ds_param" SKIP "无 Nacos accessToken，跳过数据源参数检查"
+fi
+
 # 6) Worker（Java 栈无独立进程，检查内嵌任务的宿主服务进程存活）
 SVC_COUNT=0
 for svc in gateway admin erp amazon finance data gen quote ai amazon-adv; do

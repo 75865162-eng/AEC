@@ -2,7 +2,7 @@
 	<div class="main-sty">
 		<div class="stat-bar">
 			<span class="title">AI 决策任务中心 · P2</span>
-			<span class="tip">决策产出草稿，不直接写亚马逊；confirm 走既有批量中心人工审核闭环。跨层冲突以库存断货风险为最高约束。</span>
+			<span class="tip">仅产出草稿，人工确认后执行；跨层冲突以断货风险优先。</span>
 			<el-button size="small" type="primary" @click="loadDecisions">加载真实广告漏斗决策</el-button>
 			<el-button size="small" @click="openCustom">自定义决策输入</el-button>
 		</div>

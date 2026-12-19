@@ -4,8 +4,7 @@
       <template #header>
         <div class="card-header">
           <div>
-            <span class="title">选品研究</span>
-            <span class="subtitle">五阶段状态机 · 人工门 · crash-safe 落库</span>
+            <span class="subtitle">五阶段状态机 · 人工门</span>
           </div>
           <el-button @click="loadHealth">服务状态</el-button>
         </div>

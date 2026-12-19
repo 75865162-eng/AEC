@@ -75,21 +75,16 @@
 					title="权重合计应为100%。保存时后端会校验表达式合法性与字段，公式错误将拒绝保存。" />
 			</el-tab-pane>
 
-			<!-- Tab3：淡旺季影响因子(全局开关+强度) -->
+			<!-- Tab3：淡旺季权重比(全局开关；权重比直达，不再使用影响强度) -->
 			<el-tab-pane label="影响因子" name="season">
-				<div class="tip">按商品详情中维护的「淡旺季档位」修正补货量：以近30天销量为基准，按到货月档位与当前月档位的比例预估到货月销量，再按强度折算为补货影响因子。后续档位将由 AI 智能补齐。</div>
+				<div class="tip">按商品经营策略的淡旺季权重 W1~W12 修正补货量：淡旺季权重比 R = 到货月权重 ÷ 当前月权重（到货月 = 今天 + 补货总周期；系数 1~10 倍，低于1按1、高于10按10），直接乘入最终日均，不再使用窗口季节系数与影响强度。</div>
 				<div class="season-row">
 					<span class="season-label">启用淡旺季因子</span>
 					<el-switch v-model="seasonEnabled" />
-					<span class="season-hint">关闭时对现有补货量零影响</span>
-				</div>
-				<div class="season-row">
-					<span class="season-label">影响强度</span>
-					<el-slider v-model="seasonIntensityPct" :min="0" :max="100" :step="5" style="width:260px" :disabled="!seasonEnabled" />
-					<span class="season-val">{{ seasonIntensityPct }}%</span>
+					<span class="season-hint">关闭时 R=1，对现有补货量零影响</span>
 				</div>
 				<el-alert :closable="false" type="info" style="margin-top:10px"
-					title="计算规则" description="① 档位比 R = 到货月档位 ÷ 当前月档位（档位取 W1~W12，10~100，100=中性；未维护默认 10）；② 到货月预估月销量 = 近30天销量 B × R；③ 影响因子 F = 1 + (R − 1) × 强度（强度=上面滑块的百分比÷100，如 20%→0.2）；④ 生效日均 = 加权日均 × F，建议补货量 = ⌈生效日均 × (总补货周期+目标覆盖天数)⌉ − 库存位置。例：B=100，档位比=2，强度=20% → 预估月销量=200、F=1+(2−1)×0.2=1.2。开关关闭 / 强度=0 / 档位缺失或≤0 / 近30天销量≤0 时 R=1、F=1，对补货量零影响。" />
+					title="计算规则（权重比直达，P0/P3 共用唯一口径）" description="① 淡旺季权重比 R = 到货月权重 ÷ 当前月权重（权重 W1~W12，10~100；系数 1~10 倍，低于1按1、高于10按10；到货月=今天+补货总周期 leadDays 所在月份）；② 预估月销量 = 近30天销量 B × R；③ 最终日均 = 加权日均 × R × 历史系数 histCoef（历史权重页配置）；④ 目标库存 = ⌈最终日均 × (补货总周期 + 目标覆盖天数 + 安全库存天数)⌉；⑤ 库存位置 = max(0, FBA可用+在途(W/S/R)−预留)；⑥ 建议补货量 = max(0, 目标库存 − 库存位置)，不做 MOQ/包装倍数取整。例：B=50，当前月权重 10，到货月权重 50 → R=5.00 → 预估月销量=250；若加权日均 2.0、histCoef=1.05 → 最终日均=2.0×5×1.05=10.50，补货周期33+覆盖30+安全10=73天 → 目标库存=⌈10.50×73⌉=767。开关关闭/无权重/当前月或到货月权重≤0/近30天销量≤0 时 R=1，对补货量零影响；影响强度已停用。" />
 			</el-tab-pane>
 
 			<!-- Tab4：P2 历史同期销量叠加层 -->
@@ -102,7 +97,7 @@
 				</div>
 				<div class="season-row">
 					<span class="season-label">影响权重 α</span>
-					<el-slider v-model="histAlphaPct" :min="0" :max="50" :step="1" style="width:260px" :disabled="!histEnabled" />
+					<el-slider v-model="histAlphaPct" :min="0" :max="100" :step="1" style="width:260px" :disabled="!histEnabled" />
 					<span class="season-val">{{ histAlphaPct }}%</span>
 				</div>
 				<div class="season-row">
@@ -118,7 +113,7 @@
 					</el-select>
 				</div>
 				<el-alert :closable="false" type="info" style="margin-top:10px"
-					title="计算公式" description="历史系数 = clamp(1 + (历史季节指数 − 系统季节指数) × α, 0.70, 1.30)。历史季节指数 = 去年目标窗口日均销量 ÷ 去年全年日均销量；系统季节指数按 §4.3 日历天数加权（W1~W12）。最终预测 = 当前已算结果 × 历史系数。" />
+					title="计算公式" description="历史系数 histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)。历史指数 = 去年同窗口（到货月及后 N-1 月，N=参考窗口默认3，可设1~6）日均销量 ÷ 去年全年日均销量；系统指数按日历天数加权（W1~W12）。α 范围 0~100%，默认 20%。最终日均 = 加权日均 × 淡旺季权重比 R × 历史系数 histCoef；历史系数作为销量权重乘入建议补货量。" />
 			</el-tab-pane>
 		</el-tabs>
 
@@ -143,7 +138,7 @@
 	// 淡旺季影响因子（全局开关+强度，强度前端用0-100百分比，后端存0-1）
 	const seasonEnabled = ref(false);
 	const seasonIntensityPct = ref(0);
-	// P2 历史同期销量叠加层（α前端用0-50百分比，后端存0-0.5）
+	// P2 历史同期销量叠加层（α前端用0-100百分比，后端存0-1）
 	const histEnabled = ref(false);
 	const histAlphaPct = ref(20);
 	const histWindow = ref(3);
@@ -167,7 +162,7 @@
 			const hen = cfg.history_weight_enabled;
 			histEnabled.value = hen === true || hen === 1 || String(hen) === 'true';
 			const av = Number(cfg.hist_influence_weight || 0.20);
-			histAlphaPct.value = Math.round((av <= 0.5 ? av * 100 : av));
+			histAlphaPct.value = Math.round((av <= 1 ? av * 100 : av));
 			histWindow.value = Number(cfg.hist_window_months || 3);
 			seasonSource.value = cfg.season_source || 'W12';
 		});

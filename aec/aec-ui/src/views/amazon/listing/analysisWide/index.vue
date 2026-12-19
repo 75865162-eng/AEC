@@ -1,27 +1,19 @@
 <template>
 	<div class="main-sty">
-		<!-- 顶部筛选栏：沿用 analysis 页的 Group + 搜索 -->
+		<!-- 顶部筛选：分组 + 赛狐统计维度 + 搜索 -->
 		<div class="gird-line-head el-white-bg">
 			<div class="flex-center">
-				<el-space>
+				<el-space wrap>
 					<Group @change="groupChange" ref="groupRef" :init="true" />
-					<el-radio-group v-model="queryParams.groupBy" @change="onGroupByChange" class="dim-switch">
-						<el-radio-button label="sku" title="按子SKU逐行查看">SKU</el-radio-button>
-						<el-radio-button label="parentsku" title="按父SKU(本地SKU)聚合查看，可加指标求和、率值重算">父SKU</el-radio-button>
-					</el-radio-group>
 					<el-divider direction="vertical" />
-					<el-radio-group v-model="queryParams.ftype" @change="handleQuery">
-						<el-radio-button label="sku">SKU</el-radio-button>
-						<el-radio-button label="asin">ASIN</el-radio-button>
-						<el-radio-button label="msku">本地SKU</el-radio-button>
-						<el-radio-button label="parentasin">父ASIN</el-radio-button>
+					<span class="bar-label">统计维度</span>
+					<el-radio-group v-model="queryParams.dim" @change="onDimChange" class="dim-switch">
+						<el-radio-button v-for="d in DIMS" :key="d.value" :label="d.value">{{ d.label }}</el-radio-button>
 					</el-radio-group>
-					<el-input v-model="queryParams.search" clearable @clear="handleQuery"
-						v-debounce-input="handleQuery" placeholder="请输入" class="input-with-select">
+					<el-input v-model="queryParams.search" clearable @clear="handleQuery" @keyup.enter="handleQuery"
+						placeholder="搜索 ASIN / MSKU / SKU / 标题 / 店铺 / 业务员" style="width:300px">
 						<template #append>
-							<el-button @click="handleQuery">
-								<el-icon class="font-base ic-cen"><search /></el-icon>
-							</el-button>
+							<el-button @click="handleQuery"><el-icon><Search /></el-icon></el-button>
 						</template>
 					</el-input>
 				</el-space>
@@ -29,7 +21,7 @@
 			<Helper name="销售利润" />
 		</div>
 
-		<!-- 时间段 + 对比 + 列组：合并为单行，整体两行布局 -->
+		<!-- 时间段 + 列组 + 对账 -->
 		<div class="period-bar el-white-bg">
 			<el-select v-model="periodPreset" @change="onPeriodPreset" style="width:100px">
 				<el-option label="近7天" value="7" />
@@ -39,192 +31,113 @@
 			</el-select>
 			<el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
 				range-separator="~" start-placeholder="开始日期" end-placeholder="结束日期"
-				:disabled-date="d => d.getTime() > Date.now()" :clearable="false" @change="onDateChange"
-				style="width:215px" />
-			<el-popover v-model:visible="comparePop" placement="bottom-start" :width="250" trigger="click">
-				<template #reference>
-					<el-button class="ic-btn">
-						<span>对比</span>
-						<el-icon><edit-pen /></el-icon>
-					</el-button>
-				</template>
-				<div class="compare-pop">
-					<div class="compare-title">对比方式</div>
-					<el-radio-group v-model="cmpDraft" class="compare-opts">
-						<el-radio value="yoy">同比</el-radio>
-						<el-radio value="mom">环比</el-radio>
-						<el-radio value="custom">自定义对比</el-radio>
-					</el-radio-group>
-					<div v-if="cmpDraft === 'custom'" class="cmp-range">
-						<el-date-picker v-model="cmpRange" type="daterange" value-format="YYYY-MM-DD"
-							range-separator="~" start-placeholder="对比开始" end-placeholder="对比结束"
-							:disabled-date="d => d.getTime() > Date.now()" style="width:100%" />
-					</div>
-					<div class="compare-actions">
-						<el-button size="small" @click="comparePop = false">取消</el-button>
-						<el-button size="small" type="primary" @click="applyCompare">确定</el-button>
-					</div>
-				</div>
-			</el-popover>
-			<el-tag v-if="compareMode !== 'none'" size="small" closable @close="clearCompare"
-				class="cmp-tag">{{ compareLabel }}</el-tag>
-			<el-button class="ic-btn" title="重置" @click="resetPeriod">重置</el-button>
+				:disabled-date="d => d.getTime() > Date.now()" :clearable="false"
+				@change="onDateChange" style="width:230px" />
+			<el-button class="ic-btn" @click="resetPeriod">重置</el-button>
 			<span class="bar-sep"></span>
 			<el-radio-group v-model="colGroup" size="small" class="group-switch">
-				<el-radio-button label="all">全部列</el-radio-button>
+				<el-radio-button label="all">全部字段</el-radio-button>
+				<el-radio-button label="core">利润与收入</el-radio-button>
+				<el-radio-button label="fee">费用与成本</el-radio-button>
 				<el-radio-button label="base">基础信息</el-radio-button>
-				<el-radio-button label="sale">销售流量</el-radio-button>
-				<el-radio-button label="ad">广告</el-radio-button>
-				<el-radio-button label="profit">利润</el-radio-button>
-				<el-radio-button label="stock">库存</el-radio-button>
 			</el-radio-group>
-			<el-button class="ic-btn" title="自定义列" @click="openColumnSet">
-				<setting-two theme="outline" size="16" :strokeWidth="3" />
-				<span>自定义列</span>
-			</el-button>
-		</div>
-
-		<div class="caliber-bar el-white-bg">
-			<el-tag type="success" size="small" effect="plain">口径：下单日 stat_date</el-tag>
-			<span class="caliber-text">口径：赛狐销售利润（订单下单日 stat_date 区间聚合）——销售额排除取消/多渠道/Pending 金额（Pending 计数量不计金额）；毛利润 = 手册 28 项加项之和（费用为负，ASIN 行不含 G3 店铺级费用）；采购/头程按本地产品 SKU 单位成本 × 可售件数（不含 Pending）并按站点币种折算；未结算订单的销售佣金/FBA 配送费按 SKU 预估费率补足（EST），结算到达后自动以 SETTLED 覆盖。公式版本 <b>{{ profitFormulaVer || 'formula-v1.0-handbook-28' }}</b>；无销售额不计算利润，显示 “-”。</span>
 			<el-button class="ic-btn" size="small" @click="openRecon">口径与对账 12 条</el-button>
+			<span class="period-hint">口径：{{ queryParams.beginDate }} ~ {{ queryParams.endDate }}（下单日 stat_date）｜{{ formulaVer }}｜订单/退款按发生日，成本按有效订单件数</span>
 		</div>
 
 		<div class="table-wrap el-white-bg">
-			<el-table ref="tableRef" :data="tableData.records" border stripe v-loading="loading"
-				:summary-method="getSummaries" show-summary height="calc(100vh - 250px)"
-				:default-sort="{ prop: 'sales7', order: 'descending' }"
-				@sort-change="handleSortChange">
-				<!-- 动态列：由后端字段配置(显隐/顺序) + 列组快捷筛选 共同驱动 -->
-				<template v-for="col in displayColumns" :key="col.prop">
-					<el-table-column v-if="col.prop === 'image'" fixed="left" :label="col.title" :width="col.width">
-						<template #default="{ row }">
-							<el-image v-if="row.image" :src="row.image" style="width:40px;height:40px"
-								:preview-src-list="[row.image]" fit="cover" />
-						</template>
-					</el-table-column>
-					<!-- 支持对比的列：主值 + 对比变化率(红涨绿跌) -->
-					<el-table-column v-else-if="cmpFields[col.prop]" :fixed="col.fixedLeft ? 'left' : false"
-						:prop="col.prop" :label="dynamicLabel(col)"
-						:width="Number(col.width) + (compareMode !== 'none' ? 40 : 0)"
-						:sortable="col.sortable">
-						<template #header>
-							<span class="col-header">
-								<span>{{ dynamicLabel(col) }}</span>
-								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top">
-									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
-									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
-								</el-tooltip>
-							</span>
-						</template>
-						<template #default="{ row }">
-							<div class="cell-main">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}</div>
-							<!-- 仅当该行该列存在真实对比变化率时才展示；无数据不渲染，绝不编造 -->
-							<div v-if="hasCmp(row, col.prop)" class="cell-cmp">
-								<span class="cmp-label">{{ compareLabel }}</span>
-								<span :class="cmpClass(row, col.prop)">{{ cmpText(row, col.prop) }}</span>
-							</div>
-						</template>
-					</el-table-column>
-					<!-- [利润诊断] 最终利润/利润率两列：值为空时显示可点击缺口标签，展开看缺什么+引导补录 -->
-				<el-table-column v-else-if="['profit','profitRate'].includes(col.prop)"
-						:fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
-						:label="col.title" :width="col.width" :sortable="col.sortable">
+			<el-table ref="tableRef" :data="records" border stripe v-loading="loading"
+				:summary-method="getSummaries" show-summary height="calc(100vh - 215px)"
+				:default-sort="{ prop: 'profit', order: 'descending' }"
+				@sort-change="handleSortChange" class="profit-table">
+				<template v-for="col in displayCols" :key="col.prop">
+					<el-table-column :prop="col.prop" :label="col.title" :width="col.width"
+						:fixed="col.fixed || false" :align="col.align || 'left'"
+						:sortable="col.sortable ? 'custom' : false" show-overflow-tooltip>
 						<template #header>
 							<span class="col-header">
 								<span>{{ col.title }}</span>
-								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top">
+								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top" :show-after="120">
 									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
 									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
 								</el-tooltip>
 							</span>
 						</template>
 						<template #default="{ row }">
-							<!-- 有值：可点击查看该 SKU 利润详情溯源（任务书 P4/最终验收） -->
-							<span v-if="row[col.prop] !== null && row[col.prop] !== undefined && row[col.prop] !== ''"
-								class="cell-main profit-detail-link" :title="'查看『'+(row.sku||row.msku||'')+'』利润构成明细'"
-								@click="openProfitDetail(row)">{{ col.fmt ? col.fmt(row, { property: col.prop }, row[col.prop]) : row[col.prop] }}<el-icon class="profit-detail-arrow"><Right /></el-icon></span>
-							<el-popover v-else placement="top" :width="280" trigger="click">
-								<template #reference>
-									<span class="profit-gap-tag" :title="diagnosisText(row)">- <el-icon><QuestionFilled /></el-icon></span>
-								</template>
-							<div class="profit-diagnosis">
-								<div class="pd-title">毛利润未算出 · {{ row.sku || row.msku || '' }}</div>
-								<div class="pd-reason">所选区间该 SKU 无有效销售额（或仅有 Pending 未计价订单），按口径不计算毛利润、不补零。</div>
-								<div class="pd-hint">毛利润 = 销售额 − 平台费用 − 广告 − 采购成本 − 头程 ± 其他（手册 28 项）；未结算订单费用按 SKU 预估费率补足。</div>
-								<div class="pd-actions">
-									<el-button size="small" @click="handleQuery">刷新</el-button>
-								</div>
-							</div>
-							</el-popover>
-						</template>
-					</el-table-column>
-					<el-table-column v-else :fixed="col.fixedLeft ? 'left' : false" :prop="col.prop"
-						:label="col.title" :width="col.width" :sortable="col.sortable" :formatter="col.fmt" show-overflow-tooltip>
-						<template #header>
-							<span class="col-header">
-								<span>{{ col.title }}</span>
-								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top">
-									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
-									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
-								</el-tooltip>
-							</span>
+							<template v-if="col.prop === 'imageUrl'">
+								<el-image v-if="row.imageUrl" :src="row.imageUrl" :preview-src-list="[row.imageUrl]"
+									fit="cover" style="width:40px;height:40px" :hide-on-click-modal="true">
+									<template #error><span class="cell-null">无图</span></template>
+								</el-image>
+								<span v-else class="cell-null">-</span>
+							</template>
+							<template v-else-if="col.prop === 'profit'">
+								<span v-if="row.profit !== null && row.profit !== undefined" class="profit-link"
+									title="点击查看毛利润构成明细（28 项）" @click="openDetail(row)">{{ fmtMoney(row.profit) }}<el-icon class="profit-detail-arrow"><Right /></el-icon></span>
+								<span v-else class="cell-null" title="区间无任何公式项金额，按口径保持空值不补零">-</span>
+							</template>
+							<template v-else>
+								<span :class="cellClass(col, row)">
+									{{ fmtCell(col, row[col.prop]) }}
+								</span>
+							</template>
 						</template>
 					</el-table-column>
 				</template>
 			</el-table>
 			<div class="pagination-wrap">
 				<el-pagination background layout="total,sizes,prev,pager,next,jumper"
-					:total="tableData.total" v-model:current-page="queryParams.currentpage"
+					:total="total" v-model:current-page="queryParams.currentpage"
 					v-model:page-size="queryParams.pagesize" :page-sizes="[20,50,100,200]"
 					@size-change="handleQuery" @current-change="handleQuery" />
 			</div>
 		</div>
-		<columnSet ref="columnSetRef" @change="loadFields" />
 
-		<!-- SKU 毛利润详情：赛狐口径（手册 28 项）逐项拆解，旧结算月快照已下线 -->
-		<el-drawer v-model="profitDetailVisible" size="680px" direction="rtl" :with-header="false"
+		<!-- 毛利润构成明细（赛狐 28 项公式） -->
+		<el-drawer v-model="profitDetailVisible" size="700px" direction="rtl" :with-header="false"
 			class="profit-detail-drawer">
 			<div class="pdd-wrap" v-if="profitDetailRow">
 				<div class="pdd-head">
-					<div class="pdd-title">SKU 毛利润明细</div>
-					<div class="pdd-sub">{{ profitDetailRow.sku || profitDetailRow.msku || '' }}
-						<span v-if="profitDetailRow.groupname"> · {{ profitDetailRow.groupname }}</span>
-						<span v-if="profitDetailRow.marketplacename"> · {{ profitDetailRow.marketplacename }}</span></div>
+					<div class="pdd-title">SKU 毛利润构成明细</div>
+					<div class="pdd-sub">{{ detailSubTitle }}
+						<span v-if="meta.formulaVersion"> · {{ meta.formulaVersion }}</span></div>
 					<el-button class="pdd-close" text circle @click="profitDetailVisible = false"><el-icon><EditPen /></el-icon></el-button>
 				</div>
 				<div class="pdd-section">
 					<div class="pdd-hero">
-						<div class="pdd-hero-label">毛利润（赛狐口径 · 手册 28 项加项，费用为负）<el-tooltip content="仅 G0/G1/G2 可归因到 ASIN 的费用；G3 店铺级费用不摊、只在店铺行计入"><el-icon><QuestionFilled /></el-icon></el-tooltip></div>
-						<div class="pdd-hero-value" :class="Number(profitDetailRow.profit) < 0 ? 'neg' : ''">{{ fmtMoney(profitDetailRow, { property: 'profit' }, profitDetailRow.profit) }}</div>
+						<div class="pdd-hero-label">毛利润（赛狐口径 · 28 项公式，费用入库为负，公式只做加法）
+							<el-tooltip content="ASIN 行 = G0+G1+G2 可归因费用；店铺级 G3 费用不摊入 ASIN，仅在店铺维度计入"><el-icon><QuestionFilled /></el-icon></el-tooltip>
+						</div>
+						<div class="pdd-hero-value" :class="Number(profitDetailRow.profit) < 0 ? 'neg' : ''">{{ fmtMoney(profitDetailRow.profit) }}</div>
 						<div class="pdd-hero-meta">
-							销售额 <b>{{ fmtMoney(profitDetailRow, { property: 'salePrice' }, profitDetailRow.salePrice) }}</b>
-							<span class="pdd-sep">|</span> 毛利率 <b>{{ fmtMarginPct(profitDetailRow, { property: 'profitRate' }, profitDetailRow.profitRate) }}</b>
-							<span class="pdd-sep">|</span> 数据周期 <b>{{ profitDetailRow.profitPeriod || '--' }}</b>
-							<span class="pdd-sep">|</span> 结算/预估费用 <b>{{ profitDetailRow.settlementFlag ? '有（未结算订单费用按 SKU 预估补足）' : '无结算数据' }}</b>
+							销售额 <b>{{ fmtMoney(profitDetailRow.salePrice) }}</b>
+							<span class="pdd-sep">|</span> 毛利率 <b>{{ fmtPct(profitDetailRow.profitRate) }}</b>
+							<span class="pdd-sep">|</span> 净销售额 <b>{{ fmtMoney(profitDetailRow.salesPriceNet) }}</b>
+							<span class="pdd-sep">|</span> 数据周期 <b>{{ queryParams.beginDate }} ~ {{ queryParams.endDate }}（下单日 stat_date）</b>
+							<span class="pdd-sep">|</span> 费用口径 <b>已结算取 SETTLED 实际，未结算/待发货订单按 SKU 预估费率 EST 补足</b>
 						</div>
 					</div>
 					<div class="pdd-table">
-						<div class="pdd-row pdd-row-head"><span>28 项公式字段</span><span>金额</span><span>方向</span></div>
+						<div class="pdd-row pdd-row-head"><span>28 项公式字段（字段级 26 项，otherPriceAmount 含拒付/A-Z/其他费 3 项）</span><span>金额</span><span>方向</span></div>
 						<template v-for="item in handbookProfitRows" :key="item.key">
 							<div class="pdd-row" :class="item.sign === '+' ? 'pdd-income' : 'pdd-cost'">
 								<span class="pdd-item">{{ item.name }} <span class="pdd-key">{{ item.key }}</span></span>
-								<span class="pdd-amt">{{ item.val == null ? '-' : item.val }}</span>
-								<span class="pdd-note">{{ item.sign === '+' ? '加项' : '减项' }}</span>
+								<span class="pdd-amt">{{ item.val == null ? '-' : fmtMoney(item.val) }}</span>
+								<span class="pdd-note">{{ item.sign === '+' ? '加项' : (item.sign === '±' ? '±金额' : '减项') }}</span>
 							</div>
 						</template>
 					</div>
 				</div>
-				<div class="pdd-disclaimer">口径：统一下单日 stat_date 区间聚合；销售额排除取消/多渠道/Pending 金额；采购/头程按本地产品 SKU 单位成本（CNY 按站点币种汇率折算）× 可售件数；未结算订单佣金/配送费按 SKU 预估费率计入 EST；缺失不补零、不臆造。</div>
+				<div class="pdd-disclaimer">口径：统一下单日 stat_date 区间聚合；有效订单（非取消/非多渠道，含 Pending 待发货）的销售额、税费、促销、礼品包装、买家运费取订单报表；采购/头程按本地产品 SKU 单位成本 × 有效订单件数并按站点币种折算；佣金/配送费已结算取实际、未结算（含 Pending）按 SKU 预估费率 EST 补足；缺失保持 “-”、不补零、不臆造。</div>
 			</div>
 		</el-drawer>
 
-		<!-- 口径与对账 12 条 + 店铺级 G3 汇总 -->
-		<el-drawer v-model="reconVisible" size="820px" direction="rtl" :with-header="false">
+		<!-- 口径与对账：12 条 + 店铺级 G3 汇总 -->
+		<el-drawer v-model="reconVisible" size="860px" direction="rtl" :with-header="false" class="recon-drawer">
 			<div class="recon-wrap">
 				<div class="pdd-head">
-					<div class="pdd-title">口径与对账（{{ dateRange[0] }} ~ {{ dateRange[1] }}）</div>
-					<div class="pdd-sub">时间基准：订单报表下单日 stat_date（订单报表 purchase_date 为站点本地时间）｜公式：{{ profitFormulaVer || 'formula-v1.0-handbook-28' }}（28 项加项）</div>
+					<div class="pdd-title">口径与对账（{{ queryParams.beginDate }} ~ {{ queryParams.endDate }}）</div>
+					<div class="pdd-sub">时间基准：订单报表下单日 stat_date（站点本地时间）｜公式：{{ formulaVer }}（28 项加项）｜对账为全账套口径（不随顶部店铺/站点筛选变化）</div>
 					<el-button class="pdd-close" text circle @click="reconVisible = false"><el-icon><EditPen /></el-icon></el-button>
 				</div>
 				<div class="pdd-section" v-if="shopSummary">
@@ -235,25 +148,28 @@
 						<div class="recon-card highlight"><span>店铺经营利润</span><b>{{ fmtPlain(shopSummary.shopProfit) }}</b></div>
 						<div class="recon-card"><span>区间销售额 salePrice</span><b>{{ fmtPlain(shopSummary.salePrice) }}</b></div>
 					</div>
+					<div class="pdd-hint-inline" v-if="shopSummary.noSaleFee != null" style="margin-top:6px">
+						口径勾稽：店铺经营利润 = ΣASIN 毛利润 + G3 店铺级费用（G3 不摊 ASIN）；无销售额 ASIN 的费用行已按 28 项公式计入其行毛利润（费用净额 {{ fmtPlain(shopSummary.noSaleFee) }}）。
+					</div>
 				</div>
 				<div class="pdd-section">
 					<div class="pdd-section-title">对账验收 12 条 <span class="pdd-hint-inline">（PASS 通过 / FAIL 不通过 / SKIP 未接入或数据不足）</span></div>
 					<el-table :data="reconRows" border size="small" v-loading="reconLoading">
 						<el-table-column prop="checkCode" label="#" width="46" />
-						<el-table-column prop="checkName" label="检查项" width="200" />
+						<el-table-column prop="checkName" label="检查项" width="210" />
 						<el-table-column prop="status" label="状态" width="78">
 							<template #default="{ row }">
 								<el-tag :type="row.status === 'PASS' ? 'success' : (row.status === 'FAIL' ? 'danger' : 'info')" size="small">{{ row.status }}</el-tag>
 							</template>
 						</el-table-column>
-						<el-table-column prop="detail" label="说明" min-width="260" show-overflow-tooltip />
+						<el-table-column prop="detail" label="说明" min-width="280" show-overflow-tooltip />
 					</el-table>
 				</div>
 				<div class="pdd-section" v-if="shopSummary">
-					<div class="pdd-section-title">G3 店铺级费用明细 <span class="pdd-hint-inline">（仅店铺行，不摊到 ASIN）</span></div>
+					<div class="pdd-section-title">G3 店铺级费用明细 <span class="pdd-hint-inline">（仅店铺维度，不摊到 ASIN）</span></div>
 					<el-table :data="shopSummary.g3Detail || []" border size="small">
-						<el-table-column prop="feeName" label="费用项" min-width="180" />
-						<el-table-column prop="formulaField" label="公式字段" width="140" />
+						<el-table-column prop="feeName" label="费用项" min-width="190" />
+						<el-table-column prop="formulaField" label="公式字段" width="150" />
 						<el-table-column prop="amount" label="金额" width="110">
 							<template #default="{ row }">{{ fmtPlain(row.amount) }}</template>
 						</el-table-column>
@@ -271,44 +187,34 @@ export default { name: "销售利润" };
 <script setup>
 import { Search, EditPen, QuestionFilled, Right } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import { SettingTwo } from '@icon-park/vue-next';
 import Group from '@/components/header/group.vue';
 import Helper from '@/components/header/helper.vue';
-import columnSet from '@/components/Table/column_set.vue';
-import queryFieldApi from '@/api/sys/tool/queryFieldApi.js';
-import { ref, reactive, toRefs, onMounted, computed, nextTick } from 'vue';
+import { ref, reactive, toRefs, onMounted, computed } from 'vue';
 import productAnalysisWideApi from '@/api/amazon/product/productAnalysisWideApi.js';
 
 const groupRef = ref();
-const tableRef = ref();
 const loading = ref(false);
 const colGroup = ref('all');
-const columnSetRef = ref();
 
-// ===== 时间段 + 对比 =====
+// ===== 统计维度（对标赛狐销售利润：ASIN / 父ASIN / MSKU / SKU / 店铺 / 业务员 / 开发员）=====
+const DIMS = [
+	{ value: 'asin', label: 'ASIN' },
+	{ value: 'parentasin', label: '父ASIN' },
+	{ value: 'msku', label: 'MSKU' },
+	{ value: 'sku', label: 'SKU' },
+	{ value: 'shop', label: '店铺' },
+	{ value: 'salesman', label: '业务员' },
+	{ value: 'developer', label: '开发员' },
+];
+
+// ===== 时间段 =====
 function fmtDate(d) {
 	const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
 	return `${y}-${m}-${day}`;
 }
-function dateBefore(days) {
-	const d = new Date(); d.setTime(d.getTime() - 3600 * 1000 * 24 * days); return d;
-}
+function dateBefore(days) { const d = new Date(); d.setTime(d.getTime() - 3600 * 1000 * 24 * days); return d; }
 const periodPreset = ref('30');
 const dateRange = ref([fmtDate(dateBefore(30)), fmtDate(dateBefore(1))]);
-const comparePop = ref(false);
-const cmpDraft = ref('none');       // 弹窗草稿：none/yoy/mom/custom
-const compareMode = ref('none');    // 已生效：none/yoy/mom/custom
-const cmpRange = ref([fmtDate(dateBefore(60)), fmtDate(dateBefore(31))]);
-// 支持对比的列 -> 后端对比变化率字段
-const cmpFields = {
-	sales7: 'salesDelta',
-	order7: 'orderDelta',
-	salesAmount7: 'salesAmountDelta',
-};
-const compareLabel = computed(() => ({
-	yoy: '同比', mom: '环比', custom: '自定义对比', none: ''
-}[compareMode.value] || ''));
-// 切换时间段预设
 function onPeriodPreset(val) {
 	if (val !== 'custom') {
 		const n = Number(val);
@@ -317,298 +223,220 @@ function onPeriodPreset(val) {
 	handleQuery();
 }
 function onDateChange() { periodPreset.value = 'custom'; handleQuery(); }
-function applyCompare() {
-	if (cmpDraft.value === 'custom' && (!cmpRange.value || cmpRange.value.length !== 2)) return;
-	compareMode.value = cmpDraft.value;
-	comparePop.value = false;
-	handleQuery();
-}
-function clearCompare() { compareMode.value = 'none'; cmpDraft.value = 'none'; handleQuery(); }
 function resetPeriod() {
 	periodPreset.value = '30';
 	dateRange.value = [fmtDate(dateBefore(30)), fmtDate(dateBefore(1))];
-	compareMode.value = 'none'; cmpDraft.value = 'none';
+	state.queryParams.currentpage = 1;
 	handleQuery();
 }
-// 列标题：选时间段后销售类改为"区间"口径，避免"7日"误导
-function dynamicLabel(col) {
-	if (compareMode.value !== 'none' && cmpFields[col.prop] && periodPreset.value === 'custom') {
-		return col.title.replace(/7日|15日|30日/, '区间');
-	}
-	return col.title;
-}
-// 是否存在真实对比变化率：后端仅在对比期有数据且非0时给出 delta；无数据一律不展示
-function hasCmp(row, prop) {
-	if (compareMode.value === 'none' || !cmpFields[prop]) return false;
-	const delta = row[cmpFields[prop]];
-	return delta !== null && delta !== undefined && delta !== '' && !isNaN(Number(delta));
-}
-// 对比值文案与颜色(中国习惯：涨红跌绿)；仅在 hasCmp 为真时调用，展示真实变化率
-function cmpText(row, prop) {
-	const v = Number(row[cmpFields[prop]]);
-	return (v > 0 ? '+' : '') + v.toFixed(2) + '%';
-}
-function cmpClass(row, prop) {
-	const delta = row[cmpFields[prop]];
-	if (delta === null || delta === undefined || delta === '') return 'cmp-flat';
-	const v = Number(delta);
-	return v > 0 ? 'cmp-up' : (v < 0 ? 'cmp-down' : 'cmp-flat');
-}
-// 字段配置的 queryname：含 "adv" 使后端走"更新同一版本"分支，保证多次保存后显隐/顺序稳定；长度<=20(char)
-const FIELD_QUERY = 'advanalysiswide';
 
-// 列元数据事实源：group 用于列组快捷筛选，fmt 用于格式化，fixedLeft 固定左侧
-const COL_DEF = {
-	image:{title:'图片',width:'70',group:'base',fixedLeft:true},
-	name:{title:'商品名称',width:'200',group:'base',fixedLeft:true,sortable:true},
-	sku:{title:'SKU',width:'130',group:'base',fixedLeft:true,sortable:true},
-	asin:{title:'ASIN',width:'130',group:'base',sortable:true},
-	msku:{title:'本地SKU',width:'130',group:'base',sortable:true},
-	groupname:{title:'店铺',width:'120',group:'base',sortable:true},
-	marketplacename:{title:'站点',width:'110',group:'base',sortable:true},
-	brand:{title:'品牌',width:'110',group:'base',sortable:true},
-	opendate:{title:'上架日期',width:'110',group:'base',sortable:true},
-	price:{title:'售价',width:'100',group:'base',fmt:'money',sortable:true},
-	sales7:{title:'区间销量',width:'100',group:'sale',sortable:true,fmt:'int'},
-	sales15:{title:'15日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
-	sales30:{title:'30日销量',width:'100',group:'sale',sortable:true,fmt:'int'},
-	order7:{title:'区间订单量',width:'105',group:'sale',sortable:true,fmt:'int'},
-	order30:{title:'30日订单量',width:'100',group:'sale',sortable:true,fmt:'int'},
-	avgSalesDay:{title:'日均销量',width:'100',group:'sale',sortable:true,fmt:'num'},
-	sessions:{title:'Sessions(7日)',width:'120',group:'sale',sortable:true,fmt:'int'},
-	pv:{title:'页面浏览量PV(7日)',width:'140',group:'sale',sortable:true,fmt:'int'},
-	conversionRate:{title:'转化率',width:'100',group:'sale',sortable:true,fmt:'pct'},
-	buybox:{title:'BuyBox占比',width:'110',group:'sale',sortable:true,fmt:'pct'},
-	unitsOrdered:{title:'订单商品数',width:'110',group:'sale',sortable:true,fmt:'int'},
-	adImpressions:{title:'广告曝光',width:'110',group:'ad',sortable:true,fmt:'int'},
-	adClicks:{title:'广告点击',width:'100',group:'ad',sortable:true,fmt:'int'},
-	adCtr:{title:'点击率',width:'100',group:'ad',sortable:true,fmt:'ratio'},
-	adSpend:{title:'广告花费',width:'110',group:'ad',sortable:true,fmt:'money'},
-	adCpc:{title:'CPC',width:'90',group:'ad',sortable:true,fmt:'money'},
-	adSales:{title:'广告销售额',width:'120',group:'ad',sortable:true,fmt:'money'},
-	adAcos:{title:'ACoS',width:'100',group:'ad',sortable:true,fmt:'ratio'},
-	/* 手册口径（2026-12-18）：下单日 stat_date 区间聚合，与销量/销售额同区间同源 */
-	salePrice:{title:'销售额(下单日)',width:'125',group:'sale',fmt:'money'},
-	saleNum:{title:'销量(下单日)',width:'110',group:'sale',fmt:'int'},
-	orderNum:{title:'订单量(下单日)',width:'120',group:'sale',fmt:'int'},
-	profit:{title:'毛利润',width:'130',group:'profit',fmt:'money'},
-	profitRate:{title:'毛利率',width:'95',group:'profit',fmt:'marginPct'},
-	refundPrice:{title:'退款',width:'100',group:'profit',fmt:'money'},
-	refundNum:{title:'退款量',width:'85',group:'profit',fmt:'int'},
-	purchaseRefundPrice:{title:'原单退款',width:'105',group:'profit',fmt:'money'},
-	promotionPrice:{title:'促销折扣',width:'105',group:'profit',fmt:'money'},
-	promotionTotalAmount:{title:'推广费',width:'100',group:'profit',fmt:'money'},
-	amazonCommissionPrice:{title:'销售佣金',width:'105',group:'profit',fmt:'money'},
-	shippingPrice:{title:'配送费',width:'100',group:'profit',fmt:'money'},
-	adTotalCost:{title:'广告花费(日表)',width:'115',group:'profit',fmt:'money'},
-	storageFeeAmount:{title:'仓储费',width:'95',group:'profit',fmt:'money'},
-	serviceFeeAmount:{title:'服务费',width:'95',group:'profit',fmt:'money'},
-	purchaseCost:{title:'采购成本',width:'105',group:'profit',fmt:'money'},
-	headTripPrice:{title:'头程费用',width:'105',group:'profit',fmt:'money'},
-	compensationAmount:{title:'赔偿',width:'90',group:'profit',fmt:'money'},
-	revenueAmount:{title:'清算',width:'90',group:'profit',fmt:'money'},
-	otherPriceAmount:{title:'其他费',width:'95',group:'profit',fmt:'money'},
-	shippingChargebackAmount:{title:'运费扣回',width:'100',group:'profit',fmt:'money'},
-	giftwrapChargebackAmount:{title:'礼品包装扣回',width:'115',group:'profit',fmt:'money'},
-	taxPrice:{title:'税费',width:'90',group:'profit',fmt:'money'},
-	withheldTaxAmount:{title:'代扣税',width:'90',group:'profit',fmt:'money'},
-	giftWrapAmount:{title:'礼品包装费',width:'105',group:'profit',fmt:'money'},
-	shippingChargeAmount:{title:'买家运费',width:'100',group:'profit',fmt:'money'},
-	orderOtherPriceAmount:{title:'订单其他费',width:'105',group:'profit',fmt:'money'},
-	fbaFulfillable:{title:'FBA可售',width:'100',group:'stock',sortable:true},
-	fbaAvailable:{title:'FBA可用',width:'100',group:'stock',sortable:true},
-	fbaInbound:{title:'FBA在途',width:'100',group:'stock',sortable:true},
-	reservedTransfers:{title:'预留转运',width:'100',group:'stock',sortable:true},
-	reservedProcessing:{title:'预留处理中',width:'110',group:'stock',sortable:true},
-	reservedCustomerOrders:{title:'预留订单',width:'100',group:'stock',sortable:true},
-	inboundWorking:{title:'入库处理中',width:'110',group:'stock',sortable:true},
-	inboundShipped:{title:'入库已发货',width:'110',group:'stock',sortable:true},
-	inboundReceiving:{title:'入库正在接收',width:'120',group:'stock',sortable:true},
-	fbaUnsellable:{title:'FBA不可售',width:'110',group:'stock',sortable:true},
-	researching:{title:'调查中',width:'90',group:'stock',sortable:true},
-	daysOfSupplyFba:{title:'FBA可售天数',width:'110',group:'stock',sortable:true,fmt:'num'},
-	suggestedReplenish:{title:'建议补货量',width:'110',group:'stock',sortable:true},
-	age0to90:{title:'0-90天',width:'100',group:'stock',sortable:true},
-	age91to180:{title:'91-180天',width:'110',group:'stock',sortable:true},
-	age181to270:{title:'181-270天',width:'115',group:'stock',sortable:true},
-	age271to365:{title:'271-365天',width:'115',group:'stock',sortable:true},
-	age365plus:{title:'365+天',width:'100',group:'stock',sortable:true},
-	majorNegativeTopic:{title:'主要负面话题',width:'140',group:'score',sortable:true},
-	negativeMentions:{title:'负面提及人数',width:'110',group:'score',sortable:true,fmt:'int'},
-	negativeStarImpact:{title:'负面星级影响',width:'110',group:'score',sortable:true,fmt:'num'},
-	returnCount:{title:'30日退货',width:'100',group:'score',sortable:true,fmt:'int'},
-};
+// ===== 字段定义（赛狐 73 字段口径；kind: money/int/pct/text）=====
+// group: base 基础信息 / profit 利润 / income 收入 / order 支出-订单 / refund 退款 / comp 赔偿 / ad 支出-广告 / expense 支出 / cost 商品成本 / custom 自定义费
+const COLUMNS = [
+	{ prop: 'imageUrl', title: '图片', width: 70, group: 'base', kind: 'image', fixed: true },
+	{ prop: 'dimLabel', title: '统计维度值', width: 150, group: 'base', kind: 'text', fixed: true, sortable: true },
+	{ prop: 'title', title: '商品名称', width: 220, group: 'base', kind: 'text' },
+	{ prop: 'asin', title: 'ASIN', width: 125, group: 'base', kind: 'text', sortable: true },
+	{ prop: 'parentAsin', title: '父ASIN', width: 125, group: 'base', kind: 'text' },
+	{ prop: 'mskuList', title: 'MSKU', width: 130, group: 'base', kind: 'text' },
+	{ prop: 'skuList', title: 'SKU', width: 130, group: 'base', kind: 'text' },
+	{ prop: 'shopNameList', title: '店铺/站点', width: 150, group: 'base', kind: 'text' },
+	{ prop: 'brands', title: '商品品牌', width: 100, group: 'base', kind: 'text' },
+	{ prop: 'userNameList', title: '业务员', width: 100, group: 'base', kind: 'text' },
+	{ prop: 'mainDevNameList', title: '开发员/归属人', width: 120, group: 'base', kind: 'text' },
+	{ prop: 'labels', title: '产品标签', width: 100, group: 'base', kind: 'text' },
+	{ prop: 'categoryName', title: '分类', width: 100, group: 'base', kind: 'text' },
+	{ prop: 'available', title: 'FBA可售', width: 95, group: 'base', kind: 'int', align: 'right', sortable: true },
 
-// 涉及公式计算的列 -> 表头问号悬停展示的口径说明(与后端SQL口径保持一致)
+	{ prop: 'profit', title: '毛利润', width: 130, group: 'profit', kind: 'money', align: 'right', sortable: true },
+	{ prop: 'profitRate', title: '毛利率', width: 100, group: 'profit', kind: 'pct', align: 'right', sortable: true },
+	{ prop: 'profitRateNet', title: '净销售额毛利率', width: 130, group: 'profit', kind: 'pct', align: 'right' },
+	{ prop: 'avgProfit', title: '平均毛利润', width: 110, group: 'profit', kind: 'money', align: 'right' },
+
+	{ prop: 'salePrice', title: '销售额', width: 115, group: 'income', kind: 'money', align: 'right', sortable: true },
+	{ prop: 'salesPriceNet', title: '净销售额', width: 115, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'salePriceNoTax', title: '不含税销售额', width: 120, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'salePriceAvg', title: '平均售价', width: 105, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'orderNum', title: '订单量', width: 95, group: 'income', kind: 'int', align: 'right', sortable: true },
+	{ prop: 'saleNum', title: '销量', width: 90, group: 'income', kind: 'int', align: 'right', sortable: true },
+	{ prop: 'channelSaleNum', title: '多渠道销量', width: 105, group: 'income', kind: 'int', align: 'right' },
+	{ prop: 'evaluationSaleNum', title: '测评销量', width: 95, group: 'income', kind: 'int', align: 'right' },
+	{ prop: 'promotionPrice', title: '促销折扣', width: 105, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'giftWrapAmount', title: '礼品包装费', width: 105, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'shippingChargeAmount', title: '买家运费', width: 100, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'taxPrice', title: '税费', width: 95, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'paymentMethodFeeAmount', title: 'COD', width: 95, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'regulatoryFeeAmount', title: '监管费', width: 95, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'otherPriceIncomeAmount', title: '其他收入', width: 100, group: 'income', kind: 'money', align: 'right' },
+	{ prop: 'deferredAmount', title: '延迟中金额', width: 110, group: 'income', kind: 'money', align: 'right' },
+
+	{ prop: 'withheldTaxAmount', title: '商城征税', width: 100, group: 'order', kind: 'money', align: 'right' },
+	{ prop: 'shippingPrice', title: '物流配送费', width: 110, group: 'order', kind: 'money', align: 'right' },
+	{ prop: 'shippingPercent', title: '物流配送费占比', width: 125, group: 'order', kind: 'pct', align: 'right' },
+	{ prop: 'amazonCommissionPrice', title: '销售佣金', width: 105, group: 'order', kind: 'money', align: 'right' },
+	{ prop: 'amazonCommissionPercent', title: '销售佣金占比', width: 120, group: 'order', kind: 'pct', align: 'right' },
+	{ prop: 'digitalServicesFeeAmount', title: '数字服务费', width: 105, group: 'order', kind: 'money', align: 'right' },
+	{ prop: 'shippingChargebackAmount', title: '买家运费扣除', width: 115, group: 'order', kind: 'money', align: 'right' },
+	{ prop: 'giftwrapChargebackAmount', title: '礼品包装费扣除', width: 130, group: 'order', kind: 'money', align: 'right' },
+	{ prop: 'costOfPointsGrantedAmount', title: '积分', width: 90, group: 'order', kind: 'money', align: 'right' },
+	{ prop: 'orderOtherPriceAmount', title: '订单其他费', width: 105, group: 'order', kind: 'money', align: 'right' },
+
+	{ prop: 'refundNum', title: '退款量', width: 90, group: 'refund', kind: 'int', align: 'right' },
+	{ prop: 'refundPercent', title: '退款率', width: 95, group: 'refund', kind: 'pct', align: 'right' },
+	{ prop: 'refundPrice', title: '退款', width: 105, group: 'refund', kind: 'money', align: 'right' },
+	{ prop: 'refundPricePercent', title: '退款占比', width: 100, group: 'refund', kind: 'pct', align: 'right' },
+	{ prop: 'purchaseRefundNum', title: '订购时间内退款量', width: 140, group: 'refund', kind: 'int', align: 'right' },
+	{ prop: 'purchaseRefundPrice', title: '订购时间内退款金额', width: 150, group: 'refund', kind: 'money', align: 'right' },
+
+	{ prop: 'compensationAmount', title: '赔偿', width: 95, group: 'comp', kind: 'money', align: 'right' },
+
+	{ prop: 'adTotalCost', title: '广告花费', width: 105, group: 'ad', kind: 'money', align: 'right' },
+	{ prop: 'adTotalCostPercent', title: '广告花费占比', width: 115, group: 'ad', kind: 'pct', align: 'right' },
+	{ prop: 'adTotalSale', title: '广告销售额', width: 110, group: 'ad', kind: 'money', align: 'right' },
+	{ prop: 'adTotalOrderNum', title: '广告订单量', width: 105, group: 'ad', kind: 'int', align: 'right' },
+	{ prop: 'adTotalOrderNumPercent', title: '广告订单量占比', width: 125, group: 'ad', kind: 'pct', align: 'right' },
+	{ prop: 'promotionTotalAmount', title: '推广费', width: 100, group: 'ad', kind: 'money', align: 'right' },
+	{ prop: 'promotionAmountPercent', title: '推广费占比', width: 105, group: 'ad', kind: 'pct', align: 'right' },
+
+	{ prop: 'storageFeeAmount', title: '仓储费', width: 95, group: 'expense', kind: 'money', align: 'right' },
+	{ prop: 'storageFeeAmountPercent', title: '仓储费占比', width: 110, group: 'expense', kind: 'pct', align: 'right' },
+	{ prop: 'serviceFeeAmount', title: '服务费', width: 95, group: 'expense', kind: 'money', align: 'right' },
+	{ prop: 'revenueAmount', title: '清算', width: 95, group: 'expense', kind: 'money', align: 'right' },
+	{ prop: 'otherPriceAmount', title: '其他费', width: 95, group: 'expense', kind: 'money', align: 'right' },
+
+	{ prop: 'purchaseCost', title: '采购成本', width: 105, group: 'cost', kind: 'money', align: 'right' },
+	{ prop: 'avgPurchaseCost', title: '平均采购成本', width: 120, group: 'cost', kind: 'money', align: 'right' },
+	{ prop: 'purchaseCostPercent', title: '采购成本占比', width: 115, group: 'cost', kind: 'pct', align: 'right' },
+	{ prop: 'headTripPrice', title: '头程费用', width: 105, group: 'cost', kind: 'money', align: 'right' },
+	{ prop: 'avgHeadTripPrice', title: '平均头程费用', width: 120, group: 'cost', kind: 'money', align: 'right' },
+	{ prop: 'headTripPricePercent', title: '头程费用占比', width: 115, group: 'cost', kind: 'pct', align: 'right' },
+	{ prop: 'commodityCost', title: '商品成本', width: 105, group: 'cost', kind: 'money', align: 'right' },
+	{ prop: 'commodityCostPercent', title: '商品成本占比', width: 115, group: 'cost', kind: 'pct', align: 'right' },
+
+	{ prop: 'evaluationFee', title: '测评费用', width: 100, group: 'custom', kind: 'money', align: 'right' },
+	{ prop: 'customAsinFee', title: '商品自定义费用', width: 125, group: 'custom', kind: 'money', align: 'right' },
+	{ prop: 'customShopFee', title: '店铺自定义费用', width: 125, group: 'custom', kind: 'money', align: 'right' },
+];
+
+// 表头口径提示（赛狐手册字段定义；缺失/未接入字段明确标注）
 const FORMULA = {
-	sales7:'区间销量：所选日期区间（下单日 stat_date）内订单商品数之和（含 Pending 数量；取消/移除/多渠道剔除），来自 fact_order_asin_day 事实层，与销量(下单日)同源',
-	sales15:'15日销量：近15天订单商品数之和，取自销售汇总快照 t_product_in_order',
-	sales30:'30日销量：近30天订单商品数之和，取自销售汇总快照 t_product_in_order',
-	order7:'区间订单量：所选区间内 COUNT(DISTINCT order_id) 去重订单数（fact_order_asin_day 桥表）',
-	order30:'30日订单量：近30天订单数之和，取自销售汇总快照 t_product_in_order',
-	avgSalesDay:'日均销量 = 区间销量 ÷ 区间天数',
-	sessions:'Sessions（访客数）：近7天会话数之和，取自亚马逊「销售和流量」报表；注意亚马逊对流量数据有结算延迟，未结算日期为 0',
-	pv:'页面浏览量PV：近7天 Page Views 之和，取自亚马逊「销售和流量」报表；与 Sessions 同口径同时间窗，未结算日期为 0',
-	conversionRate:'转化率 = 近7天订单商品数(Units Ordered) ÷ 近7天 Sessions × 100%',
-	buybox:'BuyBox占比 = 近7天 Featured Offer(Buy Box) 百分比的均值',
-	unitsOrdered:'订单商品数：近7天 Units Ordered 之和，取自亚马逊「销售和流量」报表',
-	adCtr:'点击率 = 广告点击量 ÷ 广告曝光量 × 100%（近7天广告快照）',
-	adCpc:'CPC（单次点击成本）= 广告花费 ÷ 广告点击量（近7天广告快照）',
-	adAcos:'ACoS = 广告花费 ÷ 广告销售额 × 100%（近7天广告快照）',
-	profit:'毛利润（赛狐口径 · 手册 28 项公式）= 销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 代扣税(负) + 配送费(负) + 佣金(负) + 运费扣回(负) + 礼品包装扣回(负) + 订单其他费(负) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 其他费(负) + 采购成本(负) + 头程(负) + 测评费(负) + ASIN自定义费 ±；按订单报表下单日 stat_date 归集，G3 店铺级费用不摊入 ASIN 行；采购/头程按本地产品 SKU 单位成本 × 可售件数（不含 Pending）并按站点币种折算；未结算订单佣金/配送费按 SKU 预估费率补足（EST），结算到达后以 SETTLED 覆盖；无销售额不计算。',
-	profitRate:'毛利率 = 毛利润 profit ÷ 销售额 salePrice × 100%（同区间同口径）；销售额≤0 或无利润数据显示 --',
-	salePrice:'销售额 salePrice = Σ 订单行 item_price（订单报表），排除取消/多渠道/Pending 金额（Pending 计数量、不计金额，手册 §1.4）；按所选区间（下单日 stat_date）聚合',
-	refundPrice:'退款 refundPrice = 结算 Refund 交易 9 类金额行之和（Principal/Tax/Shipping/Promotion/Commission/RefundCommission/ShippingChargeback/Other 等），按退款日 posted_date 归集，费用为负',
-	refundNum:'退款量 refundNum = 退货报表（t_amz_returns_report）按退款日去重 quantity 之和（不按 9 类金额行数量计）',
-	purchaseRefundPrice:'原单退款 purchaseRefundPrice = 退款金额回挂原下单日 stat_date 的合计，与 refundPrice 互斥，不重复进利润公式',
-	promotionPrice:'促销折扣 promotionPrice = 订单行 Promotion 折扣（商品+运费，负数）',
-	promotionTotalAmount:'推广费 promotionTotalAmount = Coupon/Deal/Vine 等促销费用（店铺级 G3）',
-	amazonCommissionPrice:'销售佣金 amazonCommissionPrice = 结算 Order 交易 ItemFees/Commission（负数）；退款退回佣金计入 refundPrice',
-	shippingPrice:'配送费 shippingPrice = 结算 FBA Pick&Pack（FBAPerUnitFulfillmentFee，负数）',
-	adTotalCost:'广告花费 adTotalCost = Ads API spAdvertisedProduct 日表按 adId→SKU 归因的 cost 之和，按广告日 bydate 归集（不用结算月快照）；无 SKU/amzn.* 的未归因花费进 G3 店铺行',
-	storageFeeAmount:'仓储费 storageFeeAmount = 结算月仓储/长期仓储费，按 G1 分摊：M1 按计费月天数摊到日 → M2 按当日销量占比到 SKU（无销量日残差进 G3）',
-	serviceFeeAmount:'服务费 serviceFeeAmount = 退货处理/入库配置/弃置/分级转售等服务费；店铺月租(Subscription Fee)属 G3 店铺级不摊',
-	purchaseCost:'采购成本 purchaseCost = 本地产品 SKU 单位采购价（db_erp.t_erp_material.price，CNY；按站点币种汇率折算）× 可售件数（非取消/非多渠道/非 Pending）；本地无价时回退结算月表 金额÷销量',
-	headTripPrice:'头程费用 headTripPrice = 本地产品计费重（max(实重, 体积重/5000)）× 海运单价（CNY，按站点币种汇率折算）× 可售件数',
-	compensationAmount:'赔偿 compensationAmount = 结算 FBA Inventory Reimbursement 赔偿/追回',
-	revenueAmount:'清算 revenueAmount = FBA Liquidation 收入与调整',
-	otherPriceAmount:'其他费 otherPriceAmount = 账户调整/其他交易中计入利润的杂项',
-	shippingChargebackAmount:'买家运费扣除 shippingChargebackAmount = 结算 ShippingChargeback（负数）',
-	giftwrapChargebackAmount:'礼品包装费扣除 giftwrapChargebackAmount = 结算 GiftwrapChargeback（负数）',
-	taxPrice:'税费 taxPrice = 买家支付的销售税（含运费税/礼品包装税）',
-	withheldTaxAmount:'商城代扣税 withheldTaxAmount = MarketplaceFacilitatorTax（平台代扣代缴）',
-	giftWrapAmount:'礼品包装费 giftWrapAmount = 订单行 gift-wrap-price',
-	shippingChargeAmount:'买家运费 shippingChargeAmount = 订单行 shipping-price',
-	orderOtherPriceAmount:'订单其他费 orderOtherPriceAmount = 结算订单级其他费用（如 Variable closing fee）',
-	fbaAvailable:'FBA可用 = FBA可售(afn_fulfillable_quantity) + 预留转运 + 预留处理中',
-	fbaInbound:'FBA在途 = 入库处理中 + 入库已发货 + 入库正在接收',
-	daysOfSupplyFba:'FBA可售天数 = FBA可用库存 ÷ 加权日均销量；加权日均 = 30日销量×0.2/30 + 7日销量×0.5/7 + 15日销量×0.3/15（EU站点取同SKU EU均值）',
-	suggestedReplenish:'建议补货量 = 补货结果表 t_replenish_result 的 final_qty（与补货页口径一致，已计入淡旺季影响因子）',
-	age0to90:'库龄0-90天：FBA库存计划报告 inv_age_0_to_90_days',
-	age91to180:'库龄91-180天：FBA库存计划报告 inv_age_91_to_180_days',
-	age181to270:'库龄181-270天：FBA库存计划报告 inv_age_181_to_270_days',
-	age271to365:'库龄271-365天：FBA库存计划报告 inv_age_271_to_365_days',
-	age365plus:'库龄365+天：FBA库存计划报告 inv_age_365_plus_days',
-	negativeStarImpact:'负面星级影响：亚马逊官方 Customer Feedback 话题级数据（仅7站点，非商品星级）',
-	returnCount:'30日退货数：近30天退货数量，取自销售汇总快照 t_product_in_order',
+	imageUrl: '商品主图：取自商品主档图片（t_picture），经统一图片服务转为可访问 URL（同全站图片列规则），为当前快照（不参与聚合）。',
+	dimLabel: '当前统计维度值：ASIN / 父ASIN / MSKU / SKU / 店铺（分组名 · 站点）/ 业务员 / 开发员。',
+	title: '商品名称：商品主档标题（当前快照，DIM 维度）。',
+	asin: 'ASIN：订单行/商品主档 ASIN（DIM 维度，不参与数值聚合）。',
+	parentAsin: '父ASIN：商品主档 parentAsin，缺失时回退 ASIN（DIM 维度）。',
+	mskuList: 'MSKU：本地 SKU（t_product_in_opt.msku，缺失回退平台 SKU）；同维度下多个 MSKU 以逗号拼接（TEXT_AGG）。',
+	skuList: 'SKU：平台卖家 SKU（订单行 sku）；同维度下多个 SKU 以逗号拼接（TEXT_AGG）。',
+	shopNameList: '店铺/站点：授权店铺分组名 + 站点名（一个店铺 = sellerId + marketplace 组合）。',
+	brands: '商品品牌：商品主档 brand（当前快照，DIM 维度）。',
+	userNameList: '业务员：商品归属人（t_product_in_opt.owner → 用户账号），未配置显示「未分配」。',
+	mainDevNameList: '开发员/业绩归属人：t_product_in_opt.operator → 用户账号，未配置显示「未分配」。',
+	labels: '产品标签：站内标签（当前账套未接入标签数据，显示 “-”）。',
+	categoryName: '分类：站内分类树（当前账套未配置分类数据，显示 “-”）。',
+	available: 'FBA可售：FBA 库存快照 afn_fulfillable_quantity（当前最新快照，半可加字段，不跨期 SUM）。',
+	profit: '毛利润 = 28 项公式之和：销售额 + 退款(负) + 促销折扣(负) + 礼品包装费 + 买家运费 + 税费 + 商城征税(负) + 物流配送费(负) + 销售佣金(负) + 买家运费扣除(负) + 礼品包装费扣除(负) + 积分(负) + COD(负) + 订单其他费(负) + 其他费(拒付/A-Z/账户调整，按金额方向) + 赔偿 + 广告花费(负) + 推广费(负) + 仓储费(负) + 服务费(负) + 清算 ± + 采购成本(负) + 头程费用(负) + 测评费用(负) + ASIN自定义费用 ± + 店铺自定义费用(仅店铺维度)。按订单报表下单日 stat_date 聚合（有效订单非取消/非多渠道，含 Pending）；ASIN 行仅含 G0/G1/G2，店铺行叠加 G3；任一公式项有值即按 28 项加总（仅有费用的行毛利润为负，不隐藏）；无任何公式项时保持空值不补零；比率类字段分母 ≤0 时为空。',
+	profitRate: '毛利率 = 毛利润 profit ÷ 销售额 salePrice × 100%（Σ分子 ÷ Σ分母重算，区间/多行合计不按行均值平均）。',
+	profitRateNet: '净销售额毛利率 = 毛利润 profit ÷ 净销售额 salesPriceNet × 100%。',
+	avgProfit: '平均毛利润 = 毛利润 profit ÷ 销量 saleNum（均值重算，不取行均值平均）。',
+	salePrice: '销售额 salePrice = Σ 有效订单行 item_price（订单报表；非取消/非多渠道，含 Pending 待发货）。与销量/订单量同源同区间（下单日 stat_date）。',
+	salesPriceNet: '净销售额 salesPriceNet = 销售额 − 商品折扣(item-promotion-discount) + FBM 买家运费（仅 FBM/MFN 订单的 shipping-price）；G0 订单行口径。',
+	salePriceNoTax: '不含税销售额 salePriceNoTax：含税站点（UK/DE/FR/IT/ES/NL/SE/PL/BE/IN/JP）= 销售额 − 商品税(item-tax)；其余站点 = 销售额。',
+	salePriceAvg: '平均售价 salePriceAvg = 净销售额 salesPriceNet ÷ 销量 saleNum（均值重算）。',
+	orderNum: '订单量 orderNum：按当前统计维度 COUNT(DISTINCT amazon_order_id)，有效订单（非取消/非多渠道，含 Pending）；订单量不可 SUM 日单量，一单多 ASIN 时 ΣASIN 订单量 > 店铺订单量。',
+	saleNum: '销量 saleNum = Σ 有效订单行 quantity（订单报表；非取消/非多渠道，含 Pending）。',
+	channelSaleNum: '多渠道销量 channelSaleNum = Non-Amazon 多渠道订单（非取消）件数；多渠道订单/移除不在销售额与利润口径内，此列仅展示。',
+	evaluationSaleNum: '测评销量：站内测评订单销量；当前账套未接入测评模块，显示 “-”。',
+	promotionPrice: '促销折扣 promotionPrice = −(item-promotion-discount + ship-promotion-discount)（商品折扣 + 运费折扣，费用为负）；有效订单全量计入。',
+	giftWrapAmount: '礼品包装费 giftWrapAmount = Σ gift-wrap-price（买家支付的礼品包装费）。',
+	shippingChargeAmount: '买家运费 shippingChargeAmount = Σ shipping-price（买家支付的运费，按 FBA/FBM 拆分）。',
+	taxPrice: '税费 taxPrice = Σ(item-tax + shipping-tax + gift-wrap-tax)（买家支付的销售税，含税站点商品税在利润中已含在销售额内，不重复计）。',
+	paymentMethodFeeAmount: 'COD（货到付款手续费）= Σ CODCharge/CODItemCharge/CODTax（结算金额行）；当前账套无此类流水，显示 “-”。',
+	regulatoryFeeAmount: '监管费 regulatoryFeeAmount = Σ RegulatoryFee 金额行；当前账套无此类流水，显示 “-”。',
+	otherPriceIncomeAmount: '其他收入 otherPriceIncomeAmount = Σ 18 类正项收入金额行（结算/财务事件）；当前账套无此类流水，显示 “-”。',
+	deferredAmount: '延迟中金额 deferredAmount：账户资金口径 DEFERRED 交易金额（无 SKU 维度，仅店铺维度展示，不进毛利润）；当前账套无此类流水，显示 “-”。',
+	withheldTaxAmount: '商城征税 withheldTaxAmount = 平台代扣代缴税（MarketplaceFacilitatorTax 等 12 类，费用为负）；与税费同源配比，净税额为 0。',
+	shippingPrice: '物流配送费 shippingPrice = FBA 配送费/Pick&Pack（已结算取 SETTLED 实际；未结算含 Pending 按 SKU 预估费率 EST 补足，缺省回退历史结算均值/件，费用为负）。',
+	shippingPercent: '物流配送费占比 = 物流配送费 shippingPrice ÷ 销售额 salePrice × 100%。',
+	amazonCommissionPrice: '销售佣金 amazonCommissionPrice = 结算 Order/Commission 实际值（未结算含 Pending 按 SKU 预估佣金率 EST 补足，缺省 15%，费用为负）；退款退回佣金计入 refundPrice。',
+	amazonCommissionPercent: '销售佣金占比 = 销售佣金 amazonCommissionPrice ÷ 销售额 salePrice × 100%。',
+	digitalServicesFeeAmount: '数字服务费 digitalServicesFeeAmount = Σ DigitalServicesFee（DST，费用为负）；当前账套无此类流水，显示 “-”。',
+	shippingChargebackAmount: '买家运费扣除 shippingChargebackAmount = Σ 结算 Order/ShippingChargeback（Amazon 收回买家支付的运费，费用为负）。',
+	giftwrapChargebackAmount: '礼品包装费扣除 giftwrapChargebackAmount = Σ 结算 Order/GiftwrapChargeback（费用为负）。',
+	costOfPointsGrantedAmount: '积分 costOfPointsGrantedAmount = Σ CostOfPointsGranted（日本站积分成本，费用为负）；当前账套无此类流水，显示 “-”。',
+	orderOtherPriceAmount: '订单其他费 orderOtherPriceAmount = 结算订单级其他费用（Variable closing fee 等 19 类，费用为负）。',
+	refundNum: '退款量 refundNum = 退货报表（t_amz_returns_report）按退货日去重件数；结算 Refund 行 quantity_purchased 为 NULL，暂以退货报表件数计，退款金额以 refundPrice 为准。',
+	refundPercent: '退款率 refundPercent = 退款量 refundNum ÷ 销量 saleNum × 100%（分子退款日口径、分母下单日口径，赛狐原样）。',
+	refundPrice: '退款 refundPrice = 结算 Refund 交易 9 类金额行之和（Principal/Tax/Shipping/Promotion/Commission/RefundCommission/ShippingChargeback/Other 等，含退回佣金/税冲回与退款管理费），按退款结算日 posted_date 归集；净额为负。',
+	refundPricePercent: '退款占比 refundPricePercent = 退款金额 refundPrice ÷ 销售额 salePrice × 100%。',
+	purchaseRefundNum: '订购时间内退款量 purchaseRefundNum：退货件数按原订单下单日归集（与退款量 refundNum 互斥，不可相加）。',
+	purchaseRefundPrice: '订购时间内退款金额 purchaseRefundPrice = 退款金额按原订单下单日归集（与 refundPrice 互斥，不可相加，不进毛利润）。',
+	compensationAmount: '赔偿 compensationAmount = FBA 库存赔偿（丢件/破损，含追回负数），带 SKU 落 ASIN，否则落店铺。',
+	adTotalCost: '广告花费 adTotalCost = SP 广告商品日表 cost 按广告日 bydate 归因（已归因落 SKU，未归因落 G3 店铺维度）；当前仅接入 SP。',
+	adTotalCostPercent: '广告花费占比 adTotalCostPercent = 广告花费 adTotalCost ÷ 销售额 salePrice × 100%。',
+	adTotalSale: '广告销售额 adTotalSale = SP 广告商品 7 天归因销售额（spAdvertisedProduct 报表 sales7d）之和，含同 SKU 与跨 SKU 归因；按广告 SKU + 广告日聚合，仅展示不进收入。',
+	adTotalOrderNum: '广告订单量 adTotalOrderNum = SP 广告商品 7 天归因订单量（spAdvertisedProduct 报表 unitsSoldClicks7d）之和，按广告 SKU + 广告日聚合，仅展示不进收入。',
+	adTotalOrderNumPercent: '广告订单量占比 = 广告订单量 adTotalOrderNum ÷ 订单量 orderNum × 100%。',
+	promotionTotalAmount: '推广费 promotionTotalAmount = 优惠券费(Coupon Fee)/秒杀费/Vine 报名费等促销费用（按天摊或事件日归集，费用为负）。',
+	promotionAmountPercent: '推广费占比 promotionAmountPercent = 推广费 promotionTotalAmount ÷ 销售额 salePrice × 100%。',
+	storageFeeAmount: '仓储费 storageFeeAmount = 月仓储/长期仓储费，按 G1 分摊 M1 按计费月自然天数均摊到日 → M2 按当日销量占比到 SKU（无销量日残差落 G3），费用为负。',
+	storageFeeAmountPercent: '仓储费占比 storageFeeAmountPercent = 仓储费 storageFeeAmount ÷ 销售额 salePrice × 100%。',
+	serviceFeeAmount: '服务费 serviceFeeAmount = 退货处理/入库配置/弃置/分级转售等服务费（带 SKU 落 G1，否则 G3）；店铺月租 Subscription Fee 仅 G3 店铺维度。',
+	revenueAmount: '清算 revenueAmount = 结算 Liquidations 收入与调整（正负均有）。',
+	otherPriceAmount: '其他费 otherPriceAmount = 账户调整（拒付/A-Z/账户调整等，仅店铺维度 G3，不摊到 ASIN）。',
+	purchaseCost: '采购成本 purchaseCost = 本地产品 SKU 单位采购价（CNY，按站点币种汇率折算）× 有效订单件数（非取消/非多渠道，含 Pending）；缺本地价回退结算月表单位成本。',
+	avgPurchaseCost: '平均采购成本 avgPurchaseCost = 采购成本 purchaseCost ÷ 销量 saleNum（均值重算）。',
+	purchaseCostPercent: '采购成本占比 purchaseCostPercent = 采购成本 purchaseCost ÷ 销售额 salePrice × 100%。',
+	headTripPrice: '头程费用 headTripPrice = 本地产品计费重（max(实重, 体积重/5000)）× 海运单价（CNY 折站点币种）× 有效订单件数（含 Pending）。',
+	avgHeadTripPrice: '平均头程费用 avgHeadTripPrice = 头程费用 headTripPrice ÷ 销量 saleNum（均值重算）。',
+	headTripPricePercent: '头程费用占比 headTripPricePercent = 头程费用 headTripPrice ÷ 销售额 salePrice × 100%。',
+	commodityCost: '商品成本 commodityCost = 采购成本 purchaseCost + 头程费用 headTripPrice（派生展示，不重复进公式）。',
+	commodityCostPercent: '商品成本占比 commodityCostPercent = 商品成本 commodityCost ÷ 销售额 salePrice × 100%。',
+	evaluationFee: '测评费用 evaluationFee = 测评本金 + 佣金（站内自建）；当前账套未接入测评模块，显示 “-”。',
+	customAsinFee: '商品自定义费用 customAsinFee = 录入区间按天均摊到 ASIN 的站内自定义费用；当前账套未录入，显示 “-”。',
+	customShopFee: '店铺自定义费用 customShopFee = 录入区间按天均摊的店铺级自定义费（G3），仅店铺维度计入毛利润，ASIN 行不摊。',
 };
 
 const state = reactive({
 	queryParams: {
 		currentpage: 1,
 		pagesize: 50,
-		ftype: 'sku',
-		groupBy: 'sku',
+		dim: 'asin',
 		search: '',
 		groupid: 'all',
 		marketplaceid: '',
-		// 默认按 7 日销量降序展示（建议补货量源数据稀疏，不适合做默认排序）
-		sort: 'sales7',
+		sort: 'profit',
 		order: 'desc',
+		beginDate: dateRange.value[0],
+		endDate: dateRange.value[1],
 	},
-	tableData: { records: [], total: 0 },
-	fieldCols: [], // 后端字段配置(已按 findex 排序、isShow 过滤)
-	profitFormulaVer: '',
+	records: [],
+	total: 0,
+	summary: {},
+	meta: {},
 });
-const { queryParams, tableData } = toRefs(state);
+const { queryParams, records, total, summary, meta } = toRefs(state);
 
-// 最终展示列 = 字段配置 ∩ 列组快捷筛选；父SKU模式下 SKU 列标题改为"父SKU"
-const displayColumns = computed(() => {
-	const parentSku = state.queryParams.groupBy === 'parentsku';
-	return state.fieldCols.filter(col => {
-		if (colGroup.value === 'all') return true;
-		if (col.group === 'base') return true; // 基础列常驻
-		return col.group === colGroup.value;
-	}).map(col => (parentSku && col.prop === 'sku')
-		? Object.assign({}, col, { title: '父SKU' }) : col);
-});
+const formulaVer = computed(() => state.meta.formulaVersion || 'formula-v1.1-saihu-28');
 
-// 切换 SKU / 父SKU 聚合维度：重置到第一页并重查
-function onGroupByChange() {
-	state.queryParams.currentpage = 1;
-	handleQuery();
-}
-
-// 打开自定义列弹窗（复用项目 column_set.vue：卡片网格 + 显示开关 + 拖拽排序 + 保存）
-function openColumnSet() {
-	if (columnSetRef.value) columnSetRef.value.show(FIELD_QUERY);
-}
-
-// 旧利润列 → 新统一引擎列：保持用户已保存的自定义列顺序/显隐，无需改数据库配置表
-const FIELD_ALIAS = { grossProfit: 'profit', grossMargin: 'profitRate', avgGrossProfit: null, finalProfit: null, finalMargin: null };
-function makeCol(prop, def, width) {
-	return { prop, title: def.title, width: width || def.width, group: def.group,
-		fixedLeft: !!def.fixedLeft, sortable: !!def.sortable, fmt: fmtFor(def.fmt) };
-}
-// 加载后端字段配置：无勾选时显示全部(与 GlobalTable 一致的安全默认)
-function loadFields() {
-	queryFieldApi.getVersionFieldByUserQueryName({ queryname: FIELD_QUERY }).then(res => {
-		let list = res.data || [];
-		list.sort((a, b) => (a.findex || 0) - (b.findex || 0));
-		const anyShown = list.some(f => f.isShow);
-		const cols = [];
-		let hasProfit = false;
-		list.forEach(f => {
-			// 字段别名：历史 grossProfit/grossMargin 指向赛狐口径毛利润/毛利率；旧结算月列下线不再渲染
-			let prop = f.ffield;
-			if (Object.prototype.hasOwnProperty.call(FIELD_ALIAS, prop)) {
-				prop = FIELD_ALIAS[prop];
-				if (prop === null) return;
-			}
-			if (prop === 'profit') hasProfit = true;
-			const def = COL_DEF[prop];
-			if (!def) return;
-			if (anyShown && !f.isShow) return;
-			cols.push(makeCol(prop, def, f.width));
-		});
-		// 兼容兜底：历史配置完全没有毛利润列时补默认两列
-		if (!hasProfit && !anyShown) {
-			cols.push(makeCol('profit', COL_DEF.profit));
-			cols.push(makeCol('profitRate', COL_DEF.profitRate));
-		}
-		// 手册口径新增列：历史自定义列配置里没有这些字段时自动补齐（含成本/头程/费用分项）
-		const newProps = ['salePrice','saleNum','orderNum','profit','profitRate','refundPrice','refundNum',
-			'purchaseRefundPrice','amazonCommissionPrice','shippingPrice','adTotalCost','storageFeeAmount',
-			'serviceFeeAmount','promotionPrice','promotionTotalAmount','purchaseCost','headTripPrice',
-			'giftWrapAmount','shippingChargeAmount','taxPrice','withheldTaxAmount','shippingChargebackAmount',
-			'giftwrapChargebackAmount','orderOtherPriceAmount','compensationAmount','revenueAmount','otherPriceAmount',
-			'evaluationFee','customAsinFee'];
-		const exist = new Set(cols.map(c => c.prop));
-		const extra = newProps.filter(pp => !exist.has(pp) && COL_DEF[pp]).map(pp => makeCol(pp, COL_DEF[pp]));
-		if (extra.length) cols.push(...extra);
-		// 列顺序整理：销售/利润/成本核心列紧跟 ASIN 之后，其余列保持用户自定义顺序
-		const HANDBOOK_ORDER = ['salePrice','saleNum','orderNum','profit','profitRate','purchaseCost','headTripPrice',
-			'refundPrice','refundNum','amazonCommissionPrice','shippingPrice','adTotalCost','promotionPrice','promotionTotalAmount',
-			'storageFeeAmount','serviceFeeAmount','purchaseRefundPrice','compensationAmount','revenueAmount','otherPriceAmount',
-			'taxPrice','withheldTaxAmount','giftWrapAmount','shippingChargeAmount','shippingChargebackAmount',
-			'giftwrapChargebackAmount','orderOtherPriceAmount','evaluationFee','customAsinFee'];
-		const inHb = new Set(HANDBOOK_ORDER);
-		const restCols = cols.filter(c => !inHb.has(c.prop));
-		const hbCols = HANDBOOK_ORDER.map(pp => cols.find(c => c.prop === pp)).filter(Boolean);
-		let insertAt = restCols.findIndex(c => c.prop === 'asin');
-		insertAt = insertAt >= 0 ? insertAt + 1 : Math.min(3, restCols.length);
-		state.fieldCols = [...restCols.slice(0, insertAt), ...hbCols, ...restCols.slice(insertAt)];
-		// 动态列异步加载：default-sort 在表格首次渲染时列尚未就绪，需列就绪后手动同步默认降序箭头
-		nextTick(() => {
-			if (tableRef.value && state.fieldCols.some(c => c.prop === 'sales7')) {
-				tableRef.value.sort('sales7', 'descending');
-			}
-		});
+// 当前展示列（列组快捷筛选 + 维度列标题动态化）
+const displayCols = computed(() => {
+	const dimLabel = (DIMS.find(d => d.value === state.queryParams.dim) || DIMS[0]).label;
+	const context = ['imageUrl', 'dimLabel', 'title'];
+	let cols;
+	if (colGroup.value === 'all') cols = COLUMNS.slice();
+	else if (colGroup.value === 'base') cols = COLUMNS.filter(c => c.group === 'base');
+	else if (colGroup.value === 'core') cols = COLUMNS.filter(c => context.includes(c.prop) || c.group === 'profit' || c.group === 'income');
+	else cols = COLUMNS.filter(c => context.includes(c.prop) || !['base', 'profit', 'income'].includes(c.group));
+	return cols.map(c => {
+		const o = Object.assign({}, c);
+		if (o.prop === 'dimLabel') o.title = dimLabel;
+		if (o.prop === 'imageUrl' || o.prop === 'dimLabel') o.fixed = 'left';
+		return o;
 	});
-}
-function fmtFor(type) {
-	if (type === 'money') return fmtMoney;
-	if (type === 'num') return fmtNum;
-	if (type === 'int') return fmtInt;
-	if (type === 'pct') return fmtPct;
-	if (type === 'ratio') return fmtRatio;
-	if (type === 'marginPct') return fmtMarginPct;
-	return undefined;
-}
+});
 
 onMounted(() => {
 	if (groupRef.value) groupRef.value.init(null, null);
-	loadFields();
 	handleQuery();
 });
 
@@ -618,50 +446,144 @@ function groupChange(obj) {
 	state.queryParams.currentpage = 1;
 	handleQuery();
 }
-
-// 表头排序：Element Plus(ascending/descending/null) -> 后端 sort/order -> 重新全局查询
+function onDimChange() {
+	state.queryParams.currentpage = 1;
+	handleQuery();
+}
 function handleSortChange({ prop, order }) {
-	if (!prop) return;
-	state.queryParams.sort = prop;
-	state.queryParams.order = order === 'ascending' ? 'asc' : 'desc';
+	if (!prop || !order) {
+		state.queryParams.sort = 'profit';
+		state.queryParams.order = 'desc';
+	} else {
+		state.queryParams.sort = prop;
+		state.queryParams.order = order === 'ascending' ? 'asc' : 'desc';
+	}
 	state.queryParams.currentpage = 1;
 	handleQuery();
 }
 
+let reqSeq = 0;
 function handleQuery() {
+	const seq = ++reqSeq;
 	loading.value = true;
-	const params = Object.assign({}, state.queryParams);
-	// 手册口径（2026-12-18）：始终按所选日期区间调用 wideListByPeriod，
-	// 销量/销售额/毛利润/28 项分项统一按同一区间（下单日 stat_date）聚合，不再混合快照与结算月。
-	if (dateRange.value && dateRange.value.length === 2) {
-		params.beginDate = dateRange.value[0];
-		params.endDate = dateRange.value[1];
-	}
-	params.compareMode = compareMode.value;
-	if (compareMode.value === 'custom' && cmpRange.value && cmpRange.value.length === 2) {
-		params.compareBegin = cmpRange.value[0];
-		params.compareEnd = cmpRange.value[1];
-	}
-	return productAnalysisWideApi.wideListByPeriod(params).then(res => {
-		const rows = (res.data && res.data.records) || [];
-		state.tableData.records = rows;
-		state.tableData.total = (res.data && res.data.total) || 0;
-		state.profitFormulaVer = rows.length ? (rows[0].profitFormulaVer || '') : state.profitFormulaVer;
+	state.queryParams.beginDate = dateRange.value[0];
+	state.queryParams.endDate = dateRange.value[1];
+	const p = {
+		dim: state.queryParams.dim,
+		begin: state.queryParams.beginDate,
+		end: state.queryParams.endDate,
+		search: state.queryParams.search,
+		page: state.queryParams.currentpage,
+		pageSize: state.queryParams.pagesize,
+		sort: state.queryParams.sort,
+		order: state.queryParams.order,
+		groupId: state.queryParams.groupid,
+		marketplaceId: state.queryParams.marketplaceid === 'all' ? '' : state.queryParams.marketplaceid,
+	};
+	const doReq = (retries) => productAnalysisWideApi.profitList(p).catch(err => {
+		if (retries > 0 && (!err || !err.response || err.response.status >= 500)) {
+			return new Promise(r => setTimeout(r, 2000)).then(() => doReq(retries - 1));
+		}
+		throw err;
+	});
+	return doReq(2).then(res => {
+		if (seq !== reqSeq) return; // 丢弃过期响应，避免筛选器与列表口径错位
+		const d = res.data || {};
+		state.records = d.records || [];
+		state.total = d.total || 0;
+		state.summary = d.summary || {};
+		state.meta = d.meta || {};
 	}).catch(() => {
-		state.tableData.records = [];
-		state.tableData.total = 0;
+		if (seq !== reqSeq) return;
+		state.records = [];
+		state.total = 0;
+		state.summary = {};
 		ElMessage.warning('销售利润数据读取失败，请稍后重试');
-	}).finally(() => { loading.value = false; });
+	}).finally(() => { if (seq === reqSeq) loading.value = false; });
 }
 
-// ===== 口径与对账 12 条（手册第 7 章） =====
+// ===== 单元格格式化 =====
+function fmtMoney(v) { return (v === null || v === undefined || v === '' || isNaN(Number(v))) ? '-' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function fmtInt(v) { return (v === null || v === undefined || v === '' || isNaN(Number(v))) ? '-' : Math.round(Number(v)).toLocaleString('zh-CN'); }
+function fmtPct(v) { return (v === null || v === undefined || v === '' || isNaN(Number(v))) ? '-' : Number(v).toFixed(2) + '%'; }
+function fmtPlain(v) { return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2); }
+function fmtCell(col, v) {
+	if (col.kind === 'money') return fmtMoney(v);
+	if (col.kind === 'int') return fmtInt(v);
+	if (col.kind === 'pct') return fmtPct(v);
+	return (v === null || v === undefined || v === '') ? '-' : v;
+}
+function cellClass(col, row) {
+	const v = row[col.prop];
+	if (col.kind === 'money' && v !== null && v !== undefined && Number(v) < 0) return 'neg';
+	return '';
+}
+
+// ===== 合计行：可加字段 SUM（后端 summary），比率/均值按 Σ分子÷Σ分母重算 =====
+const ADDITIVE = new Set(['salePrice','salesPriceNet','salePriceNoTax','promotionPrice','giftWrapAmount','shippingChargeAmount',
+	'taxPrice','withheldTaxAmount','shippingPrice','amazonCommissionPrice','shippingChargebackAmount','giftwrapChargebackAmount',
+	'orderOtherPriceAmount','compensationAmount','adTotalCost','promotionTotalAmount','storageFeeAmount','serviceFeeAmount',
+	'revenueAmount','otherPriceAmount','purchaseCost','headTripPrice','evaluationFee','customAsinFee','customShopFee',
+	'profit','saleNum','orderNum','refundNum','purchaseRefundNum','channelSaleNum','adTotalSale','adTotalOrderNum','available']);
+function getSummaries({ columns }) {
+	return columns.map((col, idx) => {
+		const p = col.property;
+		if (idx === 0) return '合计';
+		if (p === 'dimLabel' || p === 'imageUrl' || p === 'title' || !p) return '';
+		const v = state.summary[p];
+		if (p === 'profitRate' || p === 'profitRateNet' || p === 'refundPercent' || p === 'refundPricePercent'
+			|| p === 'shippingPercent' || p === 'amazonCommissionPercent' || p === 'adTotalCostPercent'
+			|| p === 'adTotalOrderNumPercent' || p === 'promotionAmountPercent' || p === 'storageFeeAmountPercent'
+			|| p === 'purchaseCostPercent' || p === 'headTripPricePercent' || p === 'commodityCostPercent') {
+			return fmtPct(v);
+		}
+		if (ADDITIVE.has(p)) {
+			const colDef = COLUMNS.find(c => c.prop === p);
+			const kind = colDef ? colDef.kind : 'money';
+			if (kind === 'int') return fmtInt(v);
+			return fmtMoney(v);
+		}
+		return '';
+	});
+}
+
+// ===== 毛利润构成明细 =====
+const HANDBOOK_ITEMS = [
+	['salePrice', '销售额', '+'], ['refundPrice', '退款(9类)', '-'], ['promotionPrice', '促销折扣', '-'],
+	['giftWrapAmount', '礼品包装费', '+'], ['shippingChargeAmount', '买家运费', '+'], ['taxPrice', '税费', '+'],
+	['withheldTaxAmount', '商城征税', '-'], ['shippingPrice', '物流配送费', '-'], ['amazonCommissionPrice', '销售佣金', '-'],
+	['shippingChargebackAmount', '买家运费扣除', '-'], ['giftwrapChargebackAmount', '礼品包装费扣除', '-'],
+	['costOfPointsGrantedAmount', '积分', '-'], ['paymentMethodFeeAmount', 'COD', '-'], ['orderOtherPriceAmount', '订单其他费', '-'],
+	['otherPriceAmount', '其他费(拒付/A-Z/账户调整)', '±'], ['compensationAmount', '赔偿', '+'], ['adTotalCost', '广告花费', '-'],
+	['promotionTotalAmount', '推广费', '-'], ['storageFeeAmount', '仓储费', '-'], ['serviceFeeAmount', '服务费', '-'],
+	['revenueAmount', '清算', '±'], ['purchaseCost', '采购成本', '-'], ['headTripPrice', '头程费用', '-'],
+	['evaluationFee', '测评费用', '-'], ['customAsinFee', 'ASIN自定义费用', '±'], ['customShopFee', '店铺自定义费用(仅店铺维度)', '±'],
+];
+const profitDetailVisible = ref(false);
+const profitDetailRow = ref(null);
+const detailSubTitle = computed(() => {
+	const r = profitDetailRow.value;
+	if (!r) return '';
+	return `${r.dimLabel || ''}${r.title ? ' · ' + r.title : ''}`;
+});
+const handbookProfitRows = computed(() => {
+	const r = profitDetailRow.value;
+	if (!r) return [];
+	return HANDBOOK_ITEMS.map(([key, name, sign]) => ({
+		key, name, sign,
+		val: (r[key] === null || r[key] === undefined) ? null : Number(r[key]),
+	}));
+});
+function openDetail(row) { profitDetailRow.value = row; profitDetailVisible.value = true; }
+
+// ===== 口径与对账 12 条 =====
 const reconVisible = ref(false);
 const reconLoading = ref(false);
 const reconRows = ref([]);
 const shopSummary = ref(null);
 function openRecon() {
 	reconVisible.value = true;
-	const b = dateRange.value && dateRange.value[0], e = dateRange.value && dateRange.value[1];
+	const b = queryParams.value.beginDate, e = queryParams.value.endDate;
 	if (!b || !e) return;
 	reconLoading.value = true;
 	Promise.all([
@@ -674,163 +596,30 @@ function openRecon() {
 		ElMessage.warning('对账数据读取失败（事实层可能尚未构建）');
 	}).finally(() => { reconLoading.value = false; });
 }
-function fmtPlain(v) {
-	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2);
-}
-
-// ===== 手册口径 28 项明细（详情抽屉） =====
-const HANDBOOK_ITEMS = [
-	['salePrice', '销售额', '+'], ['refundPrice', '退款(9类)', '-'], ['promotionPrice', '促销折扣', '-'],
-	['giftWrapAmount', '礼品包装费', '+'], ['shippingChargeAmount', '买家运费', '+'], ['taxPrice', '税费', '+'],
-	['withheldTaxAmount', '商城代扣税', '-'], ['shippingPrice', '物流配送费', '-'], ['amazonCommissionPrice', '销售佣金', '-'],
-	['shippingChargebackAmount', '买家运费扣除', '-'], ['giftwrapChargebackAmount', '礼品包装扣回', '-'],
-	['orderOtherPriceAmount', '订单其他费', '-'], ['compensationAmount', '赔偿', '+'], ['adTotalCost', '广告花费', '-'],
-	['promotionTotalAmount', '推广费', '-'], ['storageFeeAmount', '仓储费', '-'], ['serviceFeeAmount', '服务费', '-'],
-	['revenueAmount', '清算', '±'], ['otherPriceAmount', '其他费', '-'], ['purchaseCost', '采购成本', '-'],
-	['headTripPrice', '头程费用', '-'], ['evaluationFee', '测评费用', '-'], ['customAsinFee', 'ASIN自定义费', '±']
-];
-const handbookProfitRows = computed(() => {
-	const r = profitDetailRow.value;
-	if (!r) return [];
-	return HANDBOOK_ITEMS.map(([key, name, sign]) => ({
-		key, name, sign,
-		val: (r[key] === null || r[key] === undefined) ? null : Number(r[key]).toFixed(2)
-	}));
-});
-
-// ===== 毛利润缺口诊断（赛狐口径：无有效销售额时不出利润，不补零）=====
-function diagnosisText() {
-	return '所选区间该 SKU 无有效销售额（或仅有 Pending 未计价订单），按口径不计算毛利润、不补零。';
-}
-
-// ===== SKU 利润详情溯源抽屉（任务书 P4/最终验收：可解释任意SKU、每笔费用可追溯）=====
-const profitDetailVisible = ref(false);
-const profitDetailRow = ref(null);
-function openProfitDetail(row) {
-	profitDetailRow.value = row;
-	profitDetailVisible.value = true;
-}
-// ===== 格式化 =====
-function fmtMoney(row, col, val) {
-	const v = val ?? row[col.property];
-	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2);
-}
-function fmtNum(row, col, val) {
-	const v = val ?? row[col.property];
-	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(1);
-}
-// 整数计数指标（销量/订单量/曝光/点击等）：后端为整数，不显示 .0
-function fmtInt(row, col, val) {
-	const v = val ?? row[col.property];
-	return (v === null || v === undefined || v === '') ? '-' : Math.round(Number(v)).toLocaleString('zh-CN');
-}
-function fmtPct(row, col, val) {
-	const v = val ?? row[col.property];
-	return (v === null || v === undefined || v === '') ? '-' : Number(v).toFixed(2) + '%';
-}
-// 小数比例字段（ACOS/CTR 源值如 0.0893=8.93%）：先 ×100 再格式化；不区分 0 与缺失由调用方数据决定
-function fmtRatio(row, col, val) {
-	const v = val ?? row[col.property];
-	return (v === null || v === undefined || v === '') ? '-' : (Number(v) * 100).toFixed(2) + '%';
-}
-// 利润率（统一引擎口径）：无结算数据或净销售收入<=0 时显示 '--'，符合唯一公式规范
-function fmtMarginPct(row, col, val) {
-	const v = val ?? row[col.property];
-	return (v === null || v === undefined || v === '') ? '--' : Number(v).toFixed(2) + '%';
-}
-
-// ===== 汇总行：数量列求和；率值列按"先汇总分子分母再相除"重算 =====
-const SUM_COLS = ['sales7','sales15','sales30','order7','order30','unitsOrdered','sessions','pv',
-	'adImpressions','adClicks','adSpend','adSales',
-	'salePrice','saleNum','orderNum','profit','refundPrice','refundNum','promotionPrice','promotionTotalAmount',
-	'amazonCommissionPrice','shippingPrice','adTotalCost','storageFeeAmount','serviceFeeAmount','purchaseCost',
-	'headTripPrice','compensationAmount','revenueAmount','otherPriceAmount','taxPrice','withheldTaxAmount',
-	'giftWrapAmount','shippingChargeAmount','shippingChargebackAmount','giftwrapChargebackAmount',
-	'orderOtherPriceAmount','purchaseRefundPrice','evaluationFee','customAsinFee',
-	'fbaFulfillable','fbaAvailable','fbaInbound','reservedTransfers','reservedProcessing',
-	'reservedCustomerOrders','inboundWorking','inboundShipped','inboundReceiving','fbaUnsellable',
-	'researching','suggestedReplenish','age0to90','age91to180','age181to270','age271to365','age365plus',
-	'returnCount'];
-function getSummaries({ columns, data }) {
-	const sums = [];
-	const sum = {};
-	SUM_COLS.forEach(k => sum[k] = 0);
-	// 手册 §4.5-b：合计行比率按 Σ分子 ÷ Σ分母 重算；缺利润的行不参与利润合计与毛利率分母
-	let profitValSum = 0, profitSaleBase = 0, hasProfit = false;
-	data.forEach(r => {
-		SUM_COLS.forEach(k => { const v = Number(r[k]); if (!isNaN(v)) sum[k] += v; });
-		if (r.profit !== null && r.profit !== undefined && r.profit !== '' && !isNaN(Number(r.profit))) {
-			hasProfit = true; profitValSum += Number(r.profit); profitSaleBase += Number(r.salePrice) || 0;
-		}
-	});
-	columns.forEach((col, idx) => {
-		const p = col.property;
-		if (idx === 0) { sums[idx] = '合计'; return; }
-		if (SUM_COLS.includes(p)) {
-			const isMoney = COL_DEF[p] && COL_DEF[p].fmt === 'money';
-			sums[idx] = isMoney ? fmtMoneyRaw(sum[p]) : fmtNumRaw(sum[p]);
-			return;
-		}
-		if (p === 'profitRate') {
-			sums[idx] = (hasProfit && profitSaleBase > 0) ? (profitValSum / profitSaleBase * 100).toFixed(2) + '%' : '--';
-			return;
-		}
-		if (p === 'adAcos') { sums[idx] = sum.adSales ? (sum.adSpend / sum.adSales * 100).toFixed(2) + '%' : '-'; return; }
-		if (p === 'adCtr') { sums[idx] = sum.adImpressions ? (sum.adClicks / sum.adImpressions * 100).toFixed(2) + '%' : '-'; return; }
-		if (p === 'adCpc') { sums[idx] = sum.adClicks ? (sum.adSpend / sum.adClicks).toFixed(2) : '-'; return; }
-		if (p === 'conversionRate') { sums[idx] = sum.sessions ? (sum.order7 / sum.sessions * 100).toFixed(2) + '%' : '-'; return; }
-		sums[idx] = '';
-	});
-	return sums;
-}
-function fmtNumRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 1 }); }
-function fmtMoneyRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '' : Number(v).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 </script>
 
-<style scoped="scoped">
+<style scoped>
 .main-sty { padding: 0; }
 .gird-line-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
-.dim-switch { margin-right: 2px; }
-.period-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; margin-top: 8px; flex-wrap: nowrap; }
-.period-bar .ic-btn { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.period-bar .cmp-tag { margin-left: 0; }
-.period-bar .bar-sep { width: 1px; height: 20px; background: var(--el-border-color); margin: 0 4px; flex-shrink: 0; }
-.period-bar .group-switch { flex-shrink: 0; }
+.bar-label { font-size: 13px; color: var(--el-text-color-regular); white-space: nowrap; }
+.dim-switch :deep(.el-radio-button__inner) { padding: 8px 12px; }
+.period-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; margin-top: 8px; flex-wrap: wrap; }
+.period-bar .ic-btn { display: inline-flex; align-items: center; gap: 4px; }
+.period-bar .bar-sep { width: 1px; height: 20px; background: var(--el-border-color); margin: 0 4px; }
+.period-hint { font-size: 12px; color: var(--el-text-color-secondary); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 48vw; }
 .table-wrap { margin-top: 8px; padding: 8px 12px; }
 .pagination-wrap { display: flex; justify-content: flex-end; padding: 12px 0; }
-/* 对比弹窗 */
-.compare-pop { padding: 4px; }
-.compare-title { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
-.compare-opts { display: flex; flex-direction: column; gap: 8px; }
-.cmp-range { margin-top: 12px; }
-.cmp-hint { margin-top: 10px; font-size: 12px; color: var(--el-color-warning); }
-.compare-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-/* 表头公式问号：与截图样式一致，鼠标悬停展示具体计算公式 */
-.col-header { display: inline-flex; align-items: center; gap: 4px; }
+.col-header { display: inline-flex; align-items: center; gap: 3px; }
 .formula-icon { color: var(--el-text-color-placeholder); cursor: help; font-size: 13px; }
 .formula-icon:hover { color: var(--el-color-primary); }
-.formula-tip { max-width: 340px; line-height: 1.6; font-size: 12px; white-space: normal; }
-/* 单元格对比值：中国习惯 涨红跌绿 */
-.cell-main { line-height: 1.3; }
-.cell-cmp { font-size: 11px; line-height: 1.3; margin-top: 2px; white-space: nowrap; }
-.cmp-label { color: var(--el-text-color-secondary); margin-right: 3px; }
-.cmp-up { color: #d9001b; font-weight: 600; }
-.cmp-down { color: #16a34a; font-weight: 600; }
-.cmp-flat { color: var(--el-text-color-placeholder); }
-/* 毛利缺口诊断：值为空时显示可点击的问号标签 */
-.profit-gap-tag { color: var(--el-text-color-placeholder); cursor: pointer; display: inline-flex; align-items: center; gap: 2px; }
-.profit-gap-tag:hover { color: var(--el-color-primary); }
-.profit-diagnosis { font-size: 13px; line-height: 1.6; }
-.profit-diagnosis .pd-title { font-weight: 600; margin-bottom: 6px; }
-.profit-diagnosis .pd-reason { color: var(--el-color-warning); margin-bottom: 8px; }
-.profit-diagnosis .pd-detail { background: var(--el-fill-color-light); padding: 8px; border-radius: 4px; margin-bottom: 8px; }
-.profit-diagnosis .pd-hint { color: var(--el-text-color-secondary); font-size: 12px; margin-bottom: 8px; }
-.profit-diagnosis .pd-actions { display: flex; justify-content: flex-end; gap: 8px; }
-/* 最终利润可点击查看详情 */
-.profit-detail-link { cursor: pointer; color: var(--el-color-primary); display: inline-flex; align-items: center; gap: 2px; }
-.profit-detail-link:hover { text-decoration: underline; }
+.formula-tip { max-width: 360px; line-height: 1.65; font-size: 12px; white-space: normal; }
+.profit-link { cursor: pointer; color: var(--el-color-primary); display: inline-flex; align-items: center; gap: 2px; font-weight: 600; }
+.profit-link:hover { text-decoration: underline; }
 .profit-detail-arrow { font-size: 11px; opacity: .6; }
-/* SKU 利润详情溯源抽屉 */
+.profit-table :deep(.cell) { font-variant-numeric: tabular-nums; }
+.neg { color: #d9001b; }
+.cell-null { color: var(--el-text-color-placeholder); }
+/* 明细抽屉 */
 .pdd-wrap { padding: 4px 8px 24px; }
 .pdd-head { position: relative; border-bottom: 1px solid var(--el-border-color-lighter); padding-bottom: 14px; margin-bottom: 16px; }
 .pdd-title { font-size: 18px; font-weight: 700; }
@@ -840,36 +629,25 @@ function fmtMoneyRaw(v) { return (v === null || v === undefined || isNaN(v)) ? '
 .pdd-hero-label { font-size: 13px; color: var(--el-text-color-secondary); display: flex; align-items: center; gap: 4px; }
 .pdd-hero-value { font-size: 34px; font-weight: 800; line-height: 1.3; margin: 4px 0 8px; color: var(--el-color-primary); }
 .pdd-hero-value.neg { color: #d9001b; }
-.pdd-hero-meta { font-size: 13px; color: var(--el-text-color-regular); }
+.pdd-hero-meta { font-size: 13px; color: var(--el-text-color-regular); line-height: 1.8; }
 .pdd-hero-meta b { color: var(--el-text-color-primary); }
 .pdd-sep { color: var(--el-border-color); margin: 0 8px; }
-.pdd-flags { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
 .pdd-section { margin-bottom: 18px; }
 .pdd-section-title { font-size: 14px; font-weight: 700; margin-bottom: 10px; padding-left: 8px; border-left: 3px solid var(--el-color-primary); }
 .pdd-hint-inline { font-size: 12px; font-weight: 400; color: var(--el-text-color-secondary); }
-.pdd-table { width: 100%; }
 .pdd-row { display: grid; grid-template-columns: 1fr 120px 60px; gap: 8px; padding: 7px 10px; font-size: 13px; border-bottom: 1px solid var(--el-border-color-lighter); }
 .pdd-row-head { background: var(--el-fill-color-light); font-weight: 600; color: var(--el-text-color-secondary); border-radius: 4px 4px 0 0; }
 .pdd-row .pdd-amt { text-align: right; font-variant-numeric: tabular-nums; }
 .pdd-row .pdd-note { text-align: right; color: var(--el-text-color-placeholder); font-size: 12px; }
+.pdd-row .pdd-key { font-size: 11px; color: var(--el-text-color-placeholder); margin-left: 4px; }
 .pdd-row.pdd-income .pdd-amt { color: #16a34a; }
-.pdd-row.pdd-cost .pdd-amt { color: var(--el-text-color-primary); }
-.pdd-row.pdd-subtotal { background: var(--el-color-primary-light-9); font-weight: 700; }
-.pdd-row.pdd-subtotal .pdd-amt { color: var(--el-color-primary); }
-.pdd-layers { display: flex; flex-direction: column; gap: 6px; }
-.pdd-layer { display: flex; justify-content: space-between; padding: 9px 12px; background: var(--el-fill-color-light); border-radius: 5px; font-size: 13px; }
-.pdd-layer.highlight { background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-5); font-weight: 700; }
-.pdd-layer b { font-variant-numeric: tabular-nums; }
-.pdd-trace { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 13px; }
-.pdd-trace > div { display: flex; flex-direction: column; gap: 2px; }
-.pdd-trace-full { grid-column: 1 / -1; }
-.pdd-trace span { color: var(--el-text-color-secondary); font-size: 12px; }
-.pdd-trace b { color: var(--el-text-color-primary); font-weight: 600; word-break: break-all; }
 .pdd-disclaimer { font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; background: var(--el-fill-color-light); padding: 10px 12px; border-radius: 5px; margin-top: 4px; }
-.pdd-recon { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 13px; }
-.pdd-recon > div { display: flex; flex-direction: column; gap: 2px; }
-.pdd-recon span { color: var(--el-text-color-secondary); font-size: 12px; }
-.pdd-recon b { color: var(--el-text-color-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
-.pdd-recon-note { grid-column: 1 / -1; font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); background: var(--el-fill-color-light); padding: 8px 10px; border-radius: 5px; }
-.pdd-recon-diff.warn b { color: var(--el-color-danger); }
+/* 对账抽屉 */
+.recon-wrap { padding: 4px 8px 24px; }
+.recon-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.recon-card { background: var(--el-fill-color-light); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.recon-card span { font-size: 12px; color: var(--el-text-color-secondary); }
+.recon-card b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.recon-card.highlight { background: var(--el-color-primary-light-9); }
+.recon-card.highlight b { color: var(--el-color-primary); }
 </style>

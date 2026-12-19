@@ -31,7 +31,7 @@
 
 		<div class="stat-bar">
 			<span>共 <b>{{ total }}</b> 条</span>
-			<span class="tip">可对每个 SKU 人工选择 A/B/C/D/F 标签并锁定（防重算覆盖）；标签自动进入 P2 广告决策与 P4 影子决策。NEEDS_DATA=数据不足不强行判断。</span>
+			<span class="tip">人工标签锁定后不被重算覆盖；NEEDS_DATA=数据不足不强行判定。</span>
 		</div>
 
 		<el-table :data="pagedRows" border stripe size="small" v-loading="loading" height="calc(100vh - 250px)" @sort-change="onSortChange">

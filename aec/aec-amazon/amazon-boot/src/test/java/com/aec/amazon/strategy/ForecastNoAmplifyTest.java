@@ -34,8 +34,9 @@ public class ForecastNoAmplifyTest {
         f.setSalesSeven(210);   // 日均30
         f.setSalesFifteen(450); // 日均30
         f.setSalesMonth(900);   // 非低基数(>=30)
-        f.setMode(DemandForecastEngine.MODE_BASE_MONTH);
-        // 无季节权重 → factor=1，natural=baseDemand
+        f.setAvgSales(new BigDecimal("30.00")); // P0 加权日均唯一基数
+        f.setDataEnough(true);
+        // 无季节权重 → factor=1，natural=P0加权日均30×30=900
         demand.evaluate(f, null, 1, false, false, BigDecimal.ZERO, null);
 
         assertNotNull(f.getForecast30());
@@ -44,9 +45,8 @@ public class ForecastNoAmplifyTest {
                 "forecast60 必须等于 forecast30（不放大）");
         assertEquals(0, f.getForecast90().compareTo(f.getForecast30()),
                 "forecast90 必须等于 forecast30（不放大）");
-        assertTrue(DemandForecastEngine.CALC_VERSION.startsWith("v1.1.0")
-                        || DemandForecastEngine.CALC_VERSION.startsWith("v1.2.0"),
-                "版本应为 v1.1.0+（冻结不放大口径），v1.2.0 起额外纳入历史同窗口置信度");
+        assertTrue(DemandForecastEngine.CALC_VERSION.startsWith("v1.5.0"),
+                "版本应为 v1.5.0（P0加权日均唯一基数 + 权重比1~10倍 + 不放大口径）");
     }
 
     /** P1 需求预测：带广告增量时，60/90 同样沿用含广告的 30 日总需求 */
@@ -54,7 +54,8 @@ public class ForecastNoAmplifyTest {
     public void demand_60_90_include_ad_once() {
         ProductDemandForecast f = new ProductDemandForecast();
         f.setSalesMonth(900);
-        f.setMode(DemandForecastEngine.MODE_BASE_MONTH);
+        f.setAvgSales(new BigDecimal("30.00"));
+        f.setDataEnough(true);
         demand.evaluate(f, null, 1, false, false, new BigDecimal("50"), null);
 
         assertEquals(0, f.getForecast60().compareTo(f.getForecast30()));

@@ -181,6 +181,33 @@ public class AmzProductRefreshController {
         return Result.success(stat);
     }
 
+    @ApiOperation(value = "从亚马逊API拉回父ASIN关系（指定授权+站点，limit=0全量）")
+    @GetMapping("/refreshParentRelations")
+    public Result<?> refreshParentRelationsAction(String authid, String marketplaceid, Integer limit) {
+        log.info("refreshParentRelationsAction-----authid={}, marketplaceid={}, limit={}", authid, marketplaceid, limit);
+        AmazonAuthority auth = amazonAuthorityService.getById(authid);
+        if (auth == null) return Result.failed("未找到对应授权");
+        return Result.success(iProductCatalogItemService.refreshParentRelations(auth, marketplaceid, limit == null ? 0 : limit));
+    }
+
+    @ApiOperation(value = "全量从亚马逊API拉回父ASIN关系，异步执行，quartz自愈入口")
+    @GetMapping("/refreshAllParentRelations")
+    public Result<?> refreshAllParentRelationsAction() {
+        log.info("refreshAllParentRelationsAction-----" + new Date());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Map<String, Object> stat = iProductCatalogItemService.refreshAllParentRelations();
+                    log.info("refreshAllParentRelationsAction 完成: {}", stat);
+                } catch (Exception e) {
+                    log.error("refreshAllParentRelationsAction 异常", e);
+                }
+            }
+        }, "parent-asin-backfill").start();
+        return Result.judge(true);
+    }
+
     @ApiOperation(value = "全量补全残缺商品名(name为空且有asin)，异步执行，quartz自愈入口")
     @GetMapping("/refreshAllMissingNames")
     public Result<?> refreshAllMissingNamesAction() {
