@@ -54,14 +54,7 @@
 					</el-dropdown>
 					<el-button @click="openRuleDialog"><el-icon><Setting /></el-icon>补货规则</el-button>
 					<el-button type="primary" @click="handleCalculate" :loading="calculating">重新计算</el-button>
-					<el-dropdown trigger="click">
-						<el-button><el-icon><Operation /></el-icon>列设置</el-button>
-						<template #dropdown>
-							<div class="col-dropdown">
-								<el-checkbox v-for="c in allColumns" :key="c.prop" v-model="c.visible">{{ c.label }}</el-checkbox>
-							</div>
-						</template>
-					</el-dropdown>
+					<ColumnSetting :columns="replenishColumns" @update:columns="updateReplenishColumns" @reset="resetReplenishColumns" />
 					<el-button @click="exportCsv"><el-icon><Download /></el-icon>导出</el-button>
 				</div>
 			</el-row>
@@ -93,148 +86,150 @@
 					<div v-if="scope.row.pname" class="font-extraSmall">{{ scope.row.pname }}</div>
 				</template>
 			</el-table-column>
-			<el-table-column v-if="col('shop')" label="店铺/站点" width="126" show-overflow-tooltip>
-				<template #default="scope"><div>{{ shopLabel(scope.row) }}</div><div class="font-extraSmall">{{ scope.row.owner || '' }}</div></template>
-			</el-table-column>
+			<template v-for="col in configurableReplenishColumns" :key="col.prop">
+				<el-table-column v-if="col.prop === 'shop'" label="店铺/站点" width="126" show-overflow-tooltip>
+					<template #default="scope"><div>{{ shopLabel(scope.row) }}</div><div class="font-extraSmall">{{ scope.row.owner || '' }}</div></template>
+				</el-table-column>
 
-			<!-- B 销售分析：7/15/30天分三列，各自可排序 -->
-			<el-table-column v-if="col('sales7')" prop="salesSeven" label="7日销量" width="74" align="right" sortable="custom" />
-			<el-table-column v-if="col('sales15')" prop="salesFifteen" label="15日销量" width="74" align="right" sortable="custom" />
-			<el-table-column v-if="col('sales30')" prop="salesMonth" label="30日销量" width="74" align="right" sortable="custom" />
-			<el-table-column v-if="col('avg')" prop="avgSales" width="78" align="right">
-				<template #header>
-					<span>加权日均</span>
-					<el-tooltip placement="top" effect="light" :show-after="80" popper-class="formula-tip-popper">
-						<template #content>
-							<div class="formula-tip">
-								<div><b>【加权日均 D】</b> 店铺日销量公式（可手工反推）</div>
-								<div>默认：D = 近7天÷7 × 0.5 + 近15天÷15 × 0.3 + 近30天÷30 × 0.2</div>
-								<div>店铺自定义公式时按“补货规则→日销量规则”配置的权重计算；新品按上架天数缩短窗口</div>
-								<div>最终日均 = D × 淡旺季权重比 R × 历史系数 histCoef（见“建议补货量”问号）</div>
-							</div>
-						</template>
-						<el-icon><QuestionFilled /></el-icon>
-					</el-tooltip>
-				</template>
-			</el-table-column>
-			<el-table-column v-if="col('forecast')" prop="forecastMonthSales" label="预估月销量" width="88" align="right">
-				<template #header>
-					<span>预估月销量</span>
-					<el-tooltip placement="top" effect="light" :show-after="80" popper-class="formula-tip-popper">
-						<template #content>
-							<div class="formula-tip">
-								<div><b>【预估月销量】</b> = 近30天销量 × 淡旺季权重比 R（历史系数不重复乘在本列）</div>
-								<div>① 基准 B = 近30天销量（列“30日销量”）</div>
-								<div>② 淡旺季权重比 <b>R = 到货月权重 ÷ 当前月权重</b>（权重取 W1~W12，10~100；系数 1~10 倍，低于1按1、高于10按10；到货月=今天+补货总周期 leadDays 所在月份）</div>
-								<div>③ <b>预估月销量 = B × R</b></div>
-								<div>④ 列数值为蓝色表示 R≠1（当前淡旺季权重已生效）</div>
-								<div><b>例</b>：B=50（近30天销量），当前月权重 10，到货月权重 50 → R=5.00 → 预估月销量=250</div>
-								<div><b>不生效（R=1）</b>：影响因子开关关闭 / 无权重 / 当前月或到货月权重≤0 / 近30天销量≤0</div>
-							</div>
-						</template>
-						<el-icon><QuestionFilled /></el-icon>
-					</el-tooltip>
-				</template>
-				<template #default="scope">
-					<span :class="{ 'text-blue': scope.row.seasonFactor && scope.row.seasonFactor != 1 }">
-						{{ scope.row.forecastMonthSales == null ? '-' : scope.row.forecastMonthSales }}
-					</span>
-				</template>
-			</el-table-column>
-			<!-- P2 历史同期叠加系数 -->
-			<el-table-column v-if="col('hist')" label="历史系数" width="78" align="right">
-				<template #header>
-					<span>历史系数</span>
-					<el-tooltip placement="top" effect="light" :show-after="80" popper-class="formula-tip-popper">
-						<template #content>
-							<div class="formula-tip">
-								<div><b>【历史系数 histCoef】</b>（去年同窗口真实销量权重）</div>
-								<div>① 历史指数 = 去年同窗口（到货月及后 N-1 月，N=参考窗口默认3，可在历史权重页设1~6）日均销量 ÷ 去年全年日均销量（销量取自 t_orders_summary_month，按 ASIN 聚合，参考年=到货年度-1）</div>
-								<div>② 系统指数 = 窗口月权重日历天数加权均值 ÷ 全年权重日历天数加权均值</div>
-								<div>③ <b>histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)</b>（α=补货规则→历史权重页“影响权重”，0~100%，默认20%）</div>
-								<div>④ 最终日均 = 加权日均 × 淡旺季权重比 R × histCoef；历史系数作为权重乘入最终日均，直接影响建议补货量</div>
-								<div><b>不生效（1.00）</b>：历史权重开关关闭 / α=0 / 去年同窗口各月（默认3个月）任一销量缺失或为0 / 全年销量为0 / SKU/站点/店铺不匹配</div>
-							</div>
-						</template>
-						<el-icon><QuestionFilled /></el-icon>
-					</el-tooltip>
-				</template>
-				<template #default="scope">
-					<span :class="{ 'text-blue': scope.row.histCoef && Number(scope.row.histCoef) != 1 }">
-						{{ scope.row.histCoef == null ? '-' : scope.row.histCoef }}
-					</span>
-				</template>
-			</el-table-column>
-			<!-- C FBA库存 -->
-			<el-table-column v-if="col('fba')" label="FBA可用/预留" width="98" align="right">
-				<template #default="scope">{{ scope.row.fbaAvailable || 0 }} / {{ scope.row.fbaReserved || 0 }}</template>
-			</el-table-column>
-			<el-table-column v-if="col('fbaIn')" label="FBA在途(W/S/R)" width="108" align="right">
-				<template #default="scope">{{ scope.row.fbaInboundWorking || 0 }}/{{ scope.row.fbaInboundShipped || 0 }}/{{ scope.row.fbaInboundReceived || 0 }}</template>
-			</el-table-column>
-			<!-- E 国内/采购 -->
-			<el-table-column v-if="col('oversea')" prop="overseaQty" label="海外仓" width="58" align="right" />
-			<el-table-column v-if="col('domestic')" prop="domesticQty" label="国内仓" width="58" align="right" />
-			<el-table-column v-if="col('purchase')" label="采购在途/未交" width="96" align="right">
-				<template #default="scope">{{ scope.row.purchaseOnway || 0 }} / {{ scope.row.purchaseUndelivered || 0 }}</template>
-			</el-table-column>
-			<!-- F 库存分析 -->
-			<el-table-column v-if="col('cover')" prop="coverDays" label="可售天数" width="72" align="right" sortable="custom">
-				<template #default="scope"><span :class="{ 'text-red': scope.row.coverDays != null && scope.row.coverDays < 15 }">{{ scope.row.coverDays == null ? '-' : scope.row.coverDays }}</span></template>
-			</el-table-column>
-			<el-table-column v-if="col('stockout')" prop="stockoutDate" label="预计断货" width="118" align="center">
-				<template #default="scope">
-					<span :class="{ 'text-red': ['补货时间不足','即将断货','已断货'].includes(scope.row.stockoutStatus) }">
-						{{ stockoutLabel(scope.row) }}
-					</span>
-				</template>
-			</el-table-column>
-			<el-table-column v-if="col('lead')" label="补货周期/路径" width="96" align="right">
-				<template #default="scope">{{ scope.row.leadDays || '-' }}天 / {{ scope.row.routeType === 2 ? '海外中转' : '国内直发' }}</template>
-			</el-table-column>
-			<!-- G 补货建议 -->
-			<el-table-column v-if="col('suggest')" prop="finalQty" label="建议补货量" width="92" align="right" sortable="custom">
-				<template #header>
-					<span>建议补货量</span>
-					<el-tooltip placement="top" effect="light" :show-after="80" popper-class="formula-tip-popper">
-						<template #content>
-							<div class="formula-tip">
-								<div><b>【最终建议补货量 finalQty】</b>（列表显示值；可手工反推）</div>
-								<div>① 加权日均 D = 0.5×(近7天÷7) + 0.3×(近15天÷15) + 0.2×(近30天÷30)（默认“7日50%+15日30%+30日20%”，店铺自定义日销公式时按配置公式）</div>
-								<div>② 淡旺季权重比 <b>R = 到货月权重 ÷ 当前月权重</b>（权重 W1~W12，10~100；系数 1~10 倍，低于1按1、高于10按10；开关关闭/权重缺失/≤0→1；详见“预估月销量”问号）</div>
-								<div>③ 历史系数 histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)（详见“历史系数”问号）</div>
-								<div>④ <b>最终日均 = D × R × histCoef</b></div>
-								<div>⑤ <b>目标库存 = ⌈最终日均 × (补货总周期 + 目标覆盖天数 + 安全库存天数)⌉</b>（三个天数均取命中补货规则）</div>
-								<div>⑥ <b>库存位置 = max(0, FBA可用 + FBA在途(W+S+R) − FBA预留)</b>（海外仓/国内仓/采购在途不计入，避免重复抵扣）</div>
-								<div>⑦ <b>建议补货量 = max(0, 目标库存 − 库存位置)</b>（不做 MOQ / 包装倍数取整，finalQty = suggestQty）</div>
-								<div><b>例</b>：D=2.00，R=1.15，histCoef=1.05 → 最终日均=2.415；补货周期33+覆盖30+安全10=73天 → 目标库存=⌈2.415×73⌉=177；库存位置=60 → 建议补货=117 件</div>
-								<div><b>清库存红线</b>：命中 C_CLEAR / F_CLEARANCE 标签 → 目标库存=0、建议补货量强制=0（任何系数不可覆盖）</div>
-								<div><b>不生成建议</b>：新品（上架&lt;7天）或 7/15/30天销量全为0 或 最终日均≤0 → 显示“数据不足/0”</div>
-							</div>
-						</template>
-						<el-icon><QuestionFilled /></el-icon>
-					</el-tooltip>
-				</template>
-				<template #default="scope"><span class="text-blue">{{ scope.row.finalQty == null ? (scope.row.dataEnough ? '0' : '数据不足') : scope.row.finalQty }}</span></template>
-			</el-table-column>
-			<el-table-column v-if="col('priority')" label="优先级" width="76" align="center">
-				<template #header>
-					<span>优先级</span>
-					<el-tooltip content="点击优先级标签可置顶该优先级（再次点击取消置顶）" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
-				</template>
-				<template #default="scope">
-					<el-tag :type="priorityType(scope.row.priority)" size="small"
-						class="priority-tag" @click="togglePriorityTop(scope.row.priority)">{{ scope.row.priority || '-' }}</el-tag>
-				</template>
-			</el-table-column>
-			<el-table-column v-if="col('status')" prop="planStatus" label="计划状态" width="80" align="center">
-				<template #default="scope">
-					<el-tag :type="scope.row.planStatus === '已加入计划' ? 'success' : 'info'" size="small" effect="plain">{{ scope.row.planStatus || '待处理' }}</el-tag>
-				</template>
-			</el-table-column>
-			<el-table-column v-if="col('cutoff')" prop="dataCutoff" label="销量截止" width="84" align="center">
-				<template #default="scope"><span class="font-extraSmall">{{ scope.row.dataCutoff ? formatDate(scope.row.dataCutoff) : '-' }}</span></template>
-			</el-table-column>
+				<!-- B 销售分析：7/15/30天分三列，各自可排序 -->
+				<el-table-column v-if="col.prop === 'sales7'" prop="salesSeven" label="7日销量" width="74" align="right" sortable="custom" />
+				<el-table-column v-if="col.prop === 'sales15'" prop="salesFifteen" label="15日销量" width="74" align="right" sortable="custom" />
+				<el-table-column v-if="col.prop === 'sales30'" prop="salesMonth" label="30日销量" width="74" align="right" sortable="custom" />
+				<el-table-column v-if="col.prop === 'avg'" prop="avgSales" width="78" align="right">
+					<template #header>
+						<span>加权日均</span>
+						<el-tooltip placement="top" effect="light" :show-after="80" popper-class="formula-tip-popper">
+							<template #content>
+								<div class="formula-tip">
+									<div><b>【加权日均 D】</b> 店铺日销量公式（可手工反推）</div>
+									<div>默认：D = 近7天÷7 × 0.5 + 近15天÷15 × 0.3 + 近30天÷30 × 0.2</div>
+									<div>店铺自定义公式时按“补货规则→日销量规则”配置的权重计算；新品按上架天数缩短窗口</div>
+									<div>最终日均 = D × 淡旺季权重比 R × 历史系数 histCoef（见“建议补货量”问号）</div>
+								</div>
+							</template>
+							<el-icon><QuestionFilled /></el-icon>
+						</el-tooltip>
+					</template>
+				</el-table-column>
+				<el-table-column v-if="col.prop === 'forecast'" prop="forecastMonthSales" label="预估月销量" width="88" align="right">
+					<template #header>
+						<span>预估月销量</span>
+						<el-tooltip placement="top" effect="light" :show-after="80" popper-class="formula-tip-popper">
+							<template #content>
+								<div class="formula-tip">
+									<div><b>【预估月销量】</b> = 近30天销量 × 淡旺季权重比 R（历史系数不重复乘在本列）</div>
+									<div>① 基准 B = 近30天销量（列“30日销量”）</div>
+									<div>② 淡旺季权重比 <b>R = 到货月权重 ÷ 当前月权重</b>（权重取 W1~W12，10~100；系数 1~10 倍，低于1按1、高于10按10；到货月=今天+补货总周期 leadDays 所在月份）</div>
+									<div>③ <b>预估月销量 = B × R</b></div>
+									<div>④ 列数值为蓝色表示 R≠1（当前淡旺季权重已生效）</div>
+									<div><b>例</b>：B=50（近30天销量），当前月权重 10，到货月权重 50 → R=5.00 → 预估月销量=250</div>
+									<div><b>不生效（R=1）</b>：影响因子开关关闭 / 无权重 / 当前月或到货月权重≤0 / 近30天销量≤0</div>
+								</div>
+							</template>
+							<el-icon><QuestionFilled /></el-icon>
+						</el-tooltip>
+					</template>
+					<template #default="scope">
+						<span :class="{ 'text-blue': scope.row.seasonFactor && scope.row.seasonFactor != 1 }">
+							{{ scope.row.forecastMonthSales == null ? '-' : scope.row.forecastMonthSales }}
+						</span>
+					</template>
+				</el-table-column>
+				<!-- P2 历史同期叠加系数 -->
+				<el-table-column v-if="col.prop === 'hist'" label="历史系数" width="78" align="right">
+					<template #header>
+						<span>历史系数</span>
+						<el-tooltip placement="top" effect="light" :show-after="80" popper-class="formula-tip-popper">
+							<template #content>
+								<div class="formula-tip">
+									<div><b>【历史系数 histCoef】</b>（去年同窗口真实销量权重）</div>
+									<div>① 历史指数 = 去年同窗口（到货月及后 N-1 月，N=参考窗口默认3，可在历史权重页设1~6）日均销量 ÷ 去年全年日均销量（销量取自 t_orders_summary_month，按 ASIN 聚合，参考年=到货年度-1）</div>
+									<div>② 系统指数 = 窗口月权重日历天数加权均值 ÷ 全年权重日历天数加权均值</div>
+									<div>③ <b>histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)</b>（α=补货规则→历史权重页“影响权重”，0~100%，默认20%）</div>
+									<div>④ 最终日均 = 加权日均 × 淡旺季权重比 R × histCoef；历史系数作为权重乘入最终日均，直接影响建议补货量</div>
+									<div><b>不生效（1.00）</b>：历史权重开关关闭 / α=0 / 去年同窗口各月（默认3个月）任一销量缺失或为0 / 全年销量为0 / SKU/站点/店铺不匹配</div>
+								</div>
+							</template>
+							<el-icon><QuestionFilled /></el-icon>
+						</el-tooltip>
+					</template>
+					<template #default="scope">
+						<span :class="{ 'text-blue': scope.row.histCoef && Number(scope.row.histCoef) != 1 }">
+							{{ scope.row.histCoef == null ? '-' : scope.row.histCoef }}
+						</span>
+					</template>
+				</el-table-column>
+				<!-- C FBA库存 -->
+				<el-table-column v-if="col.prop === 'fba'" label="FBA可用/预留" width="98" align="right">
+					<template #default="scope">{{ scope.row.fbaAvailable || 0 }} / {{ scope.row.fbaReserved || 0 }}</template>
+				</el-table-column>
+				<el-table-column v-if="col.prop === 'fbaIn'" label="FBA在途(W/S/R)" width="108" align="right">
+					<template #default="scope">{{ scope.row.fbaInboundWorking || 0 }}/{{ scope.row.fbaInboundShipped || 0 }}/{{ scope.row.fbaInboundReceived || 0 }}</template>
+				</el-table-column>
+				<!-- E 国内/采购 -->
+				<el-table-column v-if="col.prop === 'oversea'" prop="overseaQty" label="海外仓" width="58" align="right" />
+				<el-table-column v-if="col.prop === 'domestic'" prop="domesticQty" label="国内仓" width="58" align="right" />
+				<el-table-column v-if="col.prop === 'purchase'" label="采购在途/未交" width="96" align="right">
+					<template #default="scope">{{ scope.row.purchaseOnway || 0 }} / {{ scope.row.purchaseUndelivered || 0 }}</template>
+				</el-table-column>
+				<!-- F 库存分析 -->
+				<el-table-column v-if="col.prop === 'cover'" prop="coverDays" label="可售天数" width="72" align="right" sortable="custom">
+					<template #default="scope"><span :class="{ 'text-red': scope.row.coverDays != null && scope.row.coverDays < 15 }">{{ scope.row.coverDays == null ? '-' : scope.row.coverDays }}</span></template>
+				</el-table-column>
+				<el-table-column v-if="col.prop === 'stockout'" prop="stockoutDate" label="预计断货" width="118" align="center">
+					<template #default="scope">
+						<span :class="{ 'text-red': ['补货时间不足','即将断货','已断货'].includes(scope.row.stockoutStatus) }">
+							{{ stockoutLabel(scope.row) }}
+						</span>
+					</template>
+				</el-table-column>
+				<el-table-column v-if="col.prop === 'lead'" label="补货周期/路径" width="96" align="right">
+					<template #default="scope">{{ scope.row.leadDays || '-' }}天 / {{ scope.row.routeType === 2 ? '海外中转' : '国内直发' }}</template>
+				</el-table-column>
+				<!-- G 补货建议 -->
+				<el-table-column v-if="col.prop === 'suggest'" prop="finalQty" label="建议补货量" width="92" align="right" sortable="custom">
+					<template #header>
+						<span>建议补货量</span>
+						<el-tooltip placement="top" effect="light" :show-after="80" popper-class="formula-tip-popper">
+							<template #content>
+								<div class="formula-tip">
+									<div><b>【最终建议补货量 finalQty】</b>（列表显示值；可手工反推）</div>
+									<div>① 加权日均 D = 0.5×(近7天÷7) + 0.3×(近15天÷15) + 0.2×(近30天÷30)（默认“7日50%+15日30%+30日20%”，店铺自定义日销公式时按配置公式）</div>
+									<div>② 淡旺季权重比 <b>R = 到货月权重 ÷ 当前月权重</b>（权重 W1~W12，10~100；系数 1~10 倍，低于1按1、高于10按10；开关关闭/权重缺失/≤0→1；详见“预估月销量”问号）</div>
+									<div>③ 历史系数 histCoef = clamp(1 + (历史指数 − 系统指数) × α, 0.70, 1.30)（详见“历史系数”问号）</div>
+									<div>④ <b>最终日均 = D × R × histCoef</b></div>
+									<div>⑤ <b>目标库存 = ⌈最终日均 × (补货总周期 + 目标覆盖天数 + 安全库存天数)⌉</b>（三个天数均取命中补货规则）</div>
+									<div>⑥ <b>库存位置 = max(0, FBA可用 + FBA在途(W+S+R) − FBA预留)</b>（海外仓/国内仓/采购在途不计入，避免重复抵扣）</div>
+									<div>⑦ <b>建议补货量 = max(0, 目标库存 − 库存位置)</b>（不做 MOQ / 包装倍数取整，finalQty = suggestQty）</div>
+									<div><b>例</b>：D=2.00，R=1.15，histCoef=1.05 → 最终日均=2.415；补货周期33+覆盖30+安全10=73天 → 目标库存=⌈2.415×73⌉=177；库存位置=60 → 建议补货=117 件</div>
+									<div><b>清库存红线</b>：命中 C_CLEAR / F_CLEARANCE 标签 → 目标库存=0、建议补货量强制=0（任何系数不可覆盖）</div>
+									<div><b>不生成建议</b>：新品（上架&lt;7天）或 7/15/30天销量全为0 或 最终日均≤0 → 显示“数据不足/0”</div>
+								</div>
+							</template>
+							<el-icon><QuestionFilled /></el-icon>
+						</el-tooltip>
+					</template>
+					<template #default="scope"><span class="text-blue">{{ scope.row.finalQty == null ? (scope.row.dataEnough ? '0' : '数据不足') : scope.row.finalQty }}</span></template>
+				</el-table-column>
+				<el-table-column v-if="col.prop === 'priority'" label="优先级" width="76" align="center">
+					<template #header>
+						<span>优先级</span>
+						<el-tooltip content="点击优先级标签可置顶该优先级（再次点击取消置顶）" placement="top"><el-icon><QuestionFilled /></el-icon></el-tooltip>
+					</template>
+					<template #default="scope">
+						<el-tag :type="priorityType(scope.row.priority)" size="small"
+							class="priority-tag" @click="togglePriorityTop(scope.row.priority)">{{ scope.row.priority || '-' }}</el-tag>
+					</template>
+				</el-table-column>
+				<el-table-column v-if="col.prop === 'status'" prop="planStatus" label="计划状态" width="80" align="center">
+					<template #default="scope">
+						<el-tag :type="scope.row.planStatus === '已加入计划' ? 'success' : 'info'" size="small" effect="plain">{{ scope.row.planStatus || '待处理' }}</el-tag>
+					</template>
+				</el-table-column>
+				<el-table-column v-if="col.prop === 'cutoff'" prop="dataCutoff" label="销量截止" width="84" align="center">
+					<template #default="scope"><span class="font-extraSmall">{{ scope.row.dataCutoff ? formatDate(scope.row.dataCutoff) : '-' }}</span></template>
+				</el-table-column>
+			</template>
 			<el-table-column label="操作" width="112" fixed="right">
 				<template #default="scope">
 					<el-button link type="primary" @click.stop="openDetail(scope.row)">详情</el-button>
@@ -276,7 +271,7 @@
 <script setup>
 	import { ref, reactive, toRefs, onMounted } from "vue";
 	import { ElMessage, ElMessageBox } from 'element-plus';
-	import { Search, Setting, Operation, Download, QuestionFilled } from '@element-plus/icons-vue';
+	import { Search, Setting, Download, QuestionFilled } from '@element-plus/icons-vue';
 	import { SortOne } from '@icon-park/vue-next';
 	import Group from '@/components/header/group.vue';
 	import replenishApi from '@/api/amazon/sales/replenishApi.js';
@@ -284,6 +279,9 @@
 	import DetailDrawer from './components/detailDrawer.vue';
 	import RuleDialog from './components/ruleDialog.vue';
 	import PlanManager from './components/planManager.vue';
+	import ColumnSetting from '@/components/Table/column_setting.vue';
+	import { useColumnSetting } from '@/components/Table/useColumnSetting.js';
+	import { computed } from 'vue';
 
 	const groupRef = ref();
 	const tableRef = ref();
@@ -308,29 +306,39 @@
 	];
 	const soltData = [{ name: '从低到高', value: 'asc' }, { name: '从高到低', value: 'desc' }];
 
-	// 列显隐配置
-	const allColumns = reactive([
-		{ prop: 'shop', label: '店铺/站点', visible: true },
-		{ prop: 'sales7', label: '7日销量', visible: true },
-		{ prop: 'sales15', label: '15日销量', visible: true },
-		{ prop: 'sales30', label: '30日销量', visible: true },
-		{ prop: 'avg', label: '加权日均', visible: true },
-		{ prop: 'forecast', label: '预估月销量', visible: true },
-		{ prop: 'hist', label: '历史系数', visible: true },
-		{ prop: 'fba', label: 'FBA可用/预留', visible: true },
-		{ prop: 'fbaIn', label: 'FBA在途', visible: true },
-		{ prop: 'oversea', label: '海外仓', visible: true },
-		{ prop: 'domestic', label: '国内仓', visible: true },
-		{ prop: 'purchase', label: '采购在途/未交', visible: true },
-		{ prop: 'cover', label: '覆盖天数', visible: true },
-		{ prop: 'stockout', label: '预计断货', visible: true },
-		{ prop: 'lead', label: '补货周期/路径', visible: true },
-		{ prop: 'suggest', label: '建议补货量', visible: true },
-		{ prop: 'priority', label: '优先级', visible: true },
-		{ prop: 'status', label: '计划状态', visible: true },
-		{ prop: 'cutoff', label: '销量截止', visible: true },
-	]);
-	function col(p) { const c = allColumns.find(x => x.prop === p); return c ? c.visible : true; }
+	// 自定义列设置：复用本地商品(erp/baseinfo/material)同款组件（隐藏 + 拖拽/上下移动排序，按本机浏览器持久化）
+	// 固定列（勾选/图/商品信息/操作）始终显示且位置固定，不参与隐藏与排序
+	const REPLENISH_COLUMN_META = [
+		{ prop: 'image', label: '图', locked: true },
+		{ prop: 'sku', label: '商品信息', locked: true },
+		{ prop: 'shop', label: '店铺/站点' },
+		{ prop: 'sales7', label: '7日销量' },
+		{ prop: 'sales15', label: '15日销量' },
+		{ prop: 'sales30', label: '30日销量' },
+		{ prop: 'avg', label: '加权日均' },
+		{ prop: 'forecast', label: '预估月销量' },
+		{ prop: 'hist', label: '历史系数' },
+		{ prop: 'fba', label: 'FBA可用/预留' },
+		{ prop: 'fbaIn', label: 'FBA在途(W/S/R)' },
+		{ prop: 'oversea', label: '海外仓' },
+		{ prop: 'domestic', label: '国内仓' },
+		{ prop: 'purchase', label: '采购在途/未交' },
+		{ prop: 'cover', label: '可售天数' },
+		{ prop: 'stockout', label: '预计断货' },
+		{ prop: 'lead', label: '补货周期/路径' },
+		{ prop: 'suggest', label: '建议补货量' },
+		{ prop: 'priority', label: '优先级' },
+		{ prop: 'status', label: '计划状态' },
+		{ prop: 'cutoff', label: '销量截止' },
+		{ prop: 'action', label: '操作', locked: true },
+	];
+	const {
+		columns: replenishColumns,
+		visibleColumns: visibleReplenishColumns,
+		updateColumns: updateReplenishColumns,
+		resetColumns: resetReplenishColumns,
+	} = useColumnSetting('amazon:sales:replenish', REPLENISH_COLUMN_META);
+	const configurableReplenishColumns = computed(() => visibleReplenishColumns.value.filter(c => !c.locked));
 
 	const state = reactive({
 		tableData: [], total: 0, loading: false,
