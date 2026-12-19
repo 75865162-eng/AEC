@@ -70,7 +70,7 @@
 						<template #default="{ row }">
 							<template v-if="col.prop === 'imageUrl'">
 								<el-image v-if="row.imageUrl" :src="row.imageUrl" :preview-src-list="[row.imageUrl]"
-									fit="cover" style="width:40px;height:40px" :hide-on-click-modal="true">
+									fit="cover" style="width:52px;height:52px" :hide-on-click-modal="true">
 									<template #error><span class="cell-null">无图</span></template>
 								</el-image>
 								<span v-else class="cell-null">-</span>
@@ -240,7 +240,7 @@ function resetPeriod() {
 // ===== 字段定义（赛狐 73 字段口径；kind: money/int/pct/text）=====
 // group: base 基础信息 / profit 利润 / income 收入 / order 支出-订单 / refund 退款 / comp 赔偿 / ad 支出-广告 / expense 支出 / cost 商品成本 / custom 自定义费
 const COLUMNS = [
-	{ prop: 'imageUrl', title: '图片', width: 70, group: 'base', kind: 'image', fixed: true },
+	{ prop: 'imageUrl', title: '图片', width: 92, group: 'base', kind: 'image', fixed: true },
 	{ prop: 'dimLabel', title: '统计维度值', width: 150, group: 'base', kind: 'text', fixed: true, sortable: true },
 	{ prop: 'title', title: '商品名称', width: 220, group: 'base', kind: 'text' },
 	{ prop: 'asin', title: 'ASIN', width: 125, group: 'base', kind: 'text', sortable: true },
@@ -444,8 +444,10 @@ const displayCols = computed(() => {
 	else if (colGroup.value === 'core') cols = COLUMNS.filter(c => context.includes(c.prop) || c.group === 'profit' || c.group === 'income');
 	else cols = COLUMNS.filter(c => context.includes(c.prop) || !['base', 'profit', 'income'].includes(c.group));
 	const byProp = new Map(cols.map(c => [c.prop, c]));
+	// 统计维度切到父ASIN时，首列 dimLabel 已动态显示"父ASIN"，隐藏固定 parentAsin 列，避免出现两列父ASIN
+	const hideParentAsin = state.queryParams.dim === 'parentasin';
 	// 以自定义列配置(可见+顺序)为准，与当前列组过滤取交集
-	return visibleProfitColumns.value.filter(v => byProp.has(v.prop)).map(v => {
+	return visibleProfitColumns.value.filter(v => byProp.has(v.prop) && !(hideParentAsin && v.prop === 'parentAsin')).map(v => {
 		const o = Object.assign({}, byProp.get(v.prop));
 		if (o.prop === 'dimLabel') o.title = dimLabel;
 		if (o.prop === 'imageUrl' || o.prop === 'dimLabel') o.fixed = 'left';
