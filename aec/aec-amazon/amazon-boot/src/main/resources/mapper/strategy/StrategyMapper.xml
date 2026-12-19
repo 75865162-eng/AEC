@@ -63,7 +63,7 @@
 		<if test="sku != null and sku != ''"> AND sku = #{sku} </if>
 		<if test="dimension != null and dimension != ''"> AND dimension = #{dimension} </if>
 		<if test="marketplaceid != null and marketplaceid != ''"> AND marketplaceid = #{marketplaceid} </if>
-		ORDER BY dimension, sku
+		ORDER BY (tag_code = 'NEEDS_DATA'), dimension, sku
 		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
 	</select>
 
@@ -75,7 +75,7 @@
 		<if test="asin != null and asin != ''"> AND asin = #{asin} </if>
 		<if test="marketplaceid != null and marketplaceid != ''"> AND marketplaceid = #{marketplaceid} </if>
 		<if test="dimension != null and dimension != ''"> AND dimension = #{dimension} </if>
-		ORDER BY dimension, sku
+		ORDER BY (tag_code = 'NEEDS_DATA'), dimension, sku
 		<if test="limit != null and limit > 0"> LIMIT #{limit} </if>
 	</select>
 
