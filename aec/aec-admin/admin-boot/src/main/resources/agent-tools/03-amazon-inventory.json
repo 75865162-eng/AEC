@@ -556,7 +556,7 @@
                                                    },
                                      "limit":  {
                                                    "type":  "integer",
-                                                   "description":  "返回条数上限，默认200"
+                                                   "description":  "返回条数上限，默认200，最大1000；需要完整清单时传1000"
                                                }
                                  },
                       "required":  [
