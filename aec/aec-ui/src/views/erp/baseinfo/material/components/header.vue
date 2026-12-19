@@ -162,6 +162,7 @@
 			<span v-else>0 </span>
 			</span></span>
 		   </div>
+	    <slot name="column-setting"></slot>
 	    <Helper name="产品管理" v-if="type=='product'" />
        <Helper name="辅料管理" v-if="type=='consumable'" />
        <Helper name="箱子管理" v-if="type=='package'" />

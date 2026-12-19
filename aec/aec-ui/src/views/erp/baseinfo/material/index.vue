@@ -2,7 +2,11 @@
 	<div class="main-sty lp-compact-table">
 	<!--  头部搜索区域 -->
 	<div class="con-header" >
-	     <Header @getdata="loadData" ref="headerRef"  type="product"/>
+	     <Header @getdata="loadData" ref="headerRef"  type="product">
+	     <template #column-setting>
+	        <ColumnSetting :columns="productColumns" @update:columns="updateProductColumns" @reset="resetProductColumns" />
+	     </template>
+	  </Header>
 	</div>
 	<el-row>
 	   <GlobalTable ref="globalTable" 
@@ -16,7 +20,8 @@
 		 :stripe="true"  style="width: 100%;margin-bottom:16px;">
 		   <template #field>
 	     <el-table-column fixed type="selection" width="38" />
-	      <el-table-column fixed prop="image" label="图片" width="64" >
+	     <template v-for="col in visibleProductColumns" :key="col.prop">
+	      <el-table-column v-if="col.prop === 'image'" fixed prop="image" label="图片" width="64" >
 	       <template #default="scope">
 	       
 			<el-popover
@@ -35,7 +40,7 @@
 			<el-image v-else :src="$require('empty/noimage40.png')"   width="40" height="40"  ></el-image>
 	      </template>
 	    </el-table-column>
-	    <el-table-column fixed prop="sku" label="名称/SKU" sortable="custom" min-width="240" show-overflow-tooltip>
+	    <el-table-column v-else-if="col.prop === 'sku'" fixed prop="sku" label="名称/SKU" sortable="custom" min-width="240" show-overflow-tooltip>
 	       <template #default="scope">
 	          <div class='name'>{{scope.row.name}}  
 			  </div>
@@ -46,30 +51,30 @@
 	          <div v-if="scope.row.upc" class="font-extraSmall">条码:{{scope.row.upc}}</div>
 	      </template>
 	    </el-table-column>
-	    <el-table-column prop="pairedAsin" label="已配对ASIN" min-width="150" show-overflow-tooltip>
+	    <el-table-column v-else-if="col.prop === 'pairedAsin'" prop="pairedAsin" label="已配对ASIN" min-width="150" show-overflow-tooltip>
 	       <template #default="scope">
 	          <span>{{NullTransform(scope.row.pairedAsin)}}</span>
 	       </template>
 	    </el-table-column>
-	    <el-table-column prop="pairedTitle" label="已配对标题" min-width="220" show-overflow-tooltip>
+	    <el-table-column v-else-if="col.prop === 'pairedTitle'" prop="pairedTitle" label="已配对标题" min-width="220" show-overflow-tooltip>
 	       <template #default="scope">
 	          <span>{{NullTransform(scope.row.pairedTitle)}}</span>
 	       </template>
 	    </el-table-column>
-	   <el-table-column prop="category"  label="品类" width="135" sortable="custom" >
+	   <el-table-column v-else-if="col.prop === 'category'" prop="category"  label="品类" width="135" sortable="custom" >
 			 <template #default="scope">
 				<div>{{NullTransform(scope.row.category)}}</div>
 				<div v-if="scope.row.specification" class="font-extraSmall">规格:{{scope.row.specification}}</div>
 			 </template>
 		</el-table-column>
-	    <el-table-column prop="weight" label="重量(kg)"  width="120" sortable="custom" >
+	    <el-table-column v-else-if="col.prop === 'weight'" prop="weight" label="重量(kg)"  width="120" sortable="custom" >
 			<template #default="scope">
 				<div v-if="scope.row.weight">{{NullTransform(scope.row.weight)}}</div>
 				<div v-else>-</div>
 				<div class="font-extraSmall" v-if="scope.row.length">{{scope.row.length}}*{{scope.row.width}}*{{scope.row.height}} cm</div>
 			 </template>
 		</el-table-column>
-	    <el-table-column prop="price" label="采购成本" width='100'  sortable="custom">
+	    <el-table-column v-else-if="col.prop === 'price'" prop="price" label="采购成本" width='100'  sortable="custom">
 		  <template #default="scope">
 			  <el-popover
 			      placement="top"
@@ -90,14 +95,14 @@
 
 		  </template>
 	    </el-table-column>
-	    <el-table-column prop="supplier" label="供应商" min-width='200'  sortable="custom">
+	    <el-table-column v-else-if="col.prop === 'supplier'" prop="supplier" label="供应商" min-width='200'  sortable="custom">
 			<template #default="scope">
 				<el-link v-if="scope.row.supplier" @click.stop="openPurchase(scope.row.purchaseUrl)" >{{scope.row.supplier}}</el-link>
 				<el-link v-else>-</el-link>
 			    <div ><span class="font-extraSmall">供货周期：</span>{{NullTransform(scope.row.delivery_cycle)}}</div>
 			</template>	
 		</el-table-column>	
-	    <el-table-column prop="fulfillable" label="可用库存" width="100"   sortable="custom">
+	    <el-table-column v-else-if="col.prop === 'fulfillable'" prop="fulfillable" label="可用库存" width="100"   sortable="custom">
 		<template #default="scope">
 			<el-popover
 			    placement="top"
@@ -127,9 +132,9 @@
 			  </el-popover>
 		</template>
 		 </el-table-column>
-         <el-table-column prop="unit" class-name="editable-cell" label="单位" width="60" >
+         <el-table-column v-else-if="col.prop === 'unit'" prop="unit" class-name="editable-cell" label="单位" width="60" >
          </el-table-column>
-	    <el-table-column prop="name" class-name="editable-cell" label="标签" width="150" >
+	    <el-table-column v-else-if="col.prop === 'name'" prop="name" class-name="editable-cell" label="标签" width="150" >
 	       <template #default="scope">
 	         <span class='tag-mr' v-if='scope.row.TagNameList'  v-for='(s,index) in scope.row.TagNameList' :key='index'>
 	             <el-tag size="small"  effect="plain" :title="s.name" :type="s.color">  {{s.name}}</el-tag>
@@ -138,19 +143,20 @@
 			<span class="edit-text" @click.stop="editTags(scope.row)" :class="scope.row.active">修改</span>
 	       </template>
 	    </el-table-column>
-		<el-table-column v-for="dim in strategyDimCols" :key="dim.k" :label="dim.label" :width="dim.width" >
+		<el-table-column v-else-if="col.dim" :label="col.label" :width="col.width" >
 		   <template #default="scope">
-			 <el-tag v-if="tagOf(scope.row, dim.k)" size="small" effect="plain"
-			   :title="tagOf(scope.row, dim.k).label+'：'+tagOf(scope.row, dim.k).text+(tagOf(scope.row, dim.k).source==='MANUAL'?'（人工锁定）':'')"
-			   :type="tagOf(scope.row, dim.k).source==='MANUAL'?'warning':'info'">{{tagOf(scope.row, dim.k).text}}</el-tag>
+			 <el-tag v-if="tagOf(scope.row, col.dim)" size="small" effect="plain"
+			   :title="tagOf(scope.row, col.dim).label+'：'+tagOf(scope.row, col.dim).text+(tagOf(scope.row, col.dim).source==='MANUAL'?'（人工锁定）':'')"
+			   :type="tagOf(scope.row, col.dim).source==='MANUAL'?'warning':'info'">{{tagOf(scope.row, col.dim).text}}</el-tag>
 			 <span v-else>-</span>
 		   </template>
 		</el-table-column>
-	    <el-table-column prop="remark" label="备注"  show-overflow-tooltip sortable="custom" >
+	    <el-table-column v-else-if="col.prop === 'remark'" prop="remark" label="备注"  show-overflow-tooltip sortable="custom" >
 			 <template #default="scope">
 				 {{NullTransform(scope.row.remark)}}
 			</template>
 		</el-table-column>
+	    </template>
 	    <el-table-column fixed="right" prop="operate" label="操作"  width="135" >
 	        <template #default="scope">
 	          <el-space>
@@ -197,6 +203,8 @@
 <script setup>
 	import {ref,reactive,toRefs,onMounted,onUnmounted,onActivated,inject,nextTick} from "vue"
 	import SeasonWeightImportDialog from "./components/SeasonWeightImportDialog.vue"
+	import ColumnSetting from "@/components/Table/column_setting.vue"
+	import {useColumnSetting} from "@/components/Table/useColumnSetting.js"
 	import {Copy,MenuUnfold,Plus,SettingTwo,Help,MoreOne} from '@icon-park/vue-next';
 	import Header from "./components/header.vue"
 	import {useRouter } from 'vue-router'
@@ -209,13 +217,28 @@
 	import inventoryApi from '@/api/erp/inventory/inventoryApi.js';
 	import {getStrategyTagIndex,refreshStrategyTagIndex,tagListOf} from "./components/strategyTagCols.js";
 	const emitter = inject("emitter");
+	// 自定义列设置元数据：顺序即默认列顺序；locked 为固定列（始终显示、位置固定）
 	// 经营标签四维分列：A生命周期/B库存健康/C经营策略/F经营目标（季节 D 维已下线）
-	const strategyDimCols = [
-		{ k:'A', label:'生命周期', width:100 },
-		{ k:'B', label:'库存健康', width:100 },
-		{ k:'C', label:'经营策略', width:100 },
-		{ k:'F', label:'经营目标', width:100 }
+	const COLUMN_META = [
+		{ prop:'image', label:'图片', locked:true },
+		{ prop:'sku', label:'名称/SKU', locked:true },
+		{ prop:'pairedAsin', label:'已配对ASIN' },
+		{ prop:'pairedTitle', label:'已配对标题' },
+		{ prop:'category', label:'品类' },
+		{ prop:'weight', label:'重量(kg)' },
+		{ prop:'price', label:'采购成本' },
+		{ prop:'supplier', label:'供应商' },
+		{ prop:'fulfillable', label:'可用库存' },
+		{ prop:'unit', label:'单位' },
+		{ prop:'name', label:'标签' },
+		{ prop:'strategy_A', label:'生命周期', width:100, dim:'A' },
+		{ prop:'strategy_B', label:'库存健康', width:100, dim:'B' },
+		{ prop:'strategy_C', label:'经营策略', width:100, dim:'C' },
+		{ prop:'strategy_F', label:'经营目标', width:100, dim:'F' },
+		{ prop:'remark', label:'备注' }
 	];
+	const {columns:productColumns,visibleColumns:visibleProductColumns,updateColumns:updateProductColumns,resetColumns:resetProductColumns} =
+		useColumnSetting('erp:baseinfo:material:localproduct', COLUMN_META);
 	function tagOf(row, dim) {
 		const list = row && row.strategyTags
 		if (!Array.isArray(list)) return null
