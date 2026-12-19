@@ -23,10 +23,10 @@
 | scope | 能做什么 | 用途 |
 |---|---|---|
 | `read` | 连接、`tools/list`、调用所有 `readOnlyHint=true` 的只读工具 | 数据采集、BI、只读 Agent |
-| `write` | 上述 + 调用 7 个写工具（广告活动/预算/竞价规则的增删改） | 需要代运营写操作的自动化 |
+| `write` | 上述 + 调用 8 个写工具（广告活动/预算/竞价规则/关键词竞价更新） | 需要代运营写操作的自动化 |
 | `admin` | 全部 | 管理用，一般不下发 |
 
-写工具清单（生产实测 7 个）：`ads_create_campaign`、`ads_update_campaign`、`ads_delete_campaigns`、`ads_create_budget_rule`、`ads_update_budget_rule`、`ads_create_bidding_rule` 等，均标记 `readOnlyHint=false`。
+写工具清单（8 个）：`ads_create_campaign`、`ads_update_campaign`、`ads_delete_campaigns`、`ads_create_budget_rule`、`ads_update_budget_rule`、`ads_create_bidding_rule`、`ads_update_bidding_rule`、`ads_update_keywords`，均标记 `readOnlyHint=false`，且全部走 prepare→confirm 闸门。
 
 ## 三、怎么用（调用示例）
 
@@ -82,6 +82,16 @@ X-API-Key: <你的KEY>
 ```
 
 > 建议生产尽快启用 HTTPS（当前 HTTPS 反代返回 502，见"剩余风险"），避免 Key 在公网明文传输。
+
+## 三·补充、页面生成与管理调用方 Token（推荐，2026-12-19 起）
+
+「系统管理 → AI 管理员 → MCP 服务配置」页面新增 **调用方 Token（MCP 鉴权）** 卡片：
+
+- **生成**：点击「生成 Token」→ 填写名称（如 Agent 名称）→ 选择权限 `read`（只读，默认）或 `read,write`（含广告写工具）→ 生成。**明文 token 仅在生成结果弹窗中显示一次**，请立即复制给 Agent；服务端仅存 SHA-256 哈希，关闭后无法再次查看。
+- **使用**：MCP 端点 `http://<host>/ai/api/v1/mcp`，HTTP Header 使用 `Authorization: Bearer <token>` 或 `X-API-Key: <token>`（Cursor / Claude / Codex 等客户端在 MCP Server 的 HTTP Headers 里配置即可）。
+- **列表 / 吊销**：列表展示名称、Key ID、前缀、权限、创建时间、最近使用、状态；点击「吊销」立即失效（保留记录），已吊销记录可「删除」。
+- **存储**：表 `db_ai.ai_mcp_api_keys`（`deploy/aec-p0/mysql-init/69-mcp-api-keys.sql` 幂等创建），只存 `token_hash`、前缀与时间戳；列表接口不回传明文与哈希。
+- **与运维 env 的关系**：鉴权同时接受环境变量 `AEC_MCP_API_KEYS` 中的静态 Key 与页面生成的动态 Key；两者皆为空时 fail-closed（503）。生产已移除 env 中的 `k_prod_ro` / `k_prod_rw`，统一改由页面生成。
 
 ## 四、Key 的配置与轮换（运维）
 

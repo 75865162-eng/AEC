@@ -42,6 +42,7 @@ import com.aec.ai.lili.StoreRestockTools;
 import com.aec.ai.lili.StoreAdsTools;
 import com.aec.ai.lili.MetaStoreTools;
 import com.aec.ai.lili.StoreWriteTools;
+import com.aec.ai.persistence.McpApiKeyStore;
 
 /**
  * Lili MCP 的 HTTP 挂载点（AEC 迁移补齐）。
@@ -75,6 +76,10 @@ public class LiliMcpController {
     @Value("${ai.mcp.auth.enabled:true}")
     private boolean mcpAuthEnabled;
 
+    /** 页面生成的调用方 Token 存储（db_ai）；未启用持久化时为 null。 */
+    @Autowired(required = false)
+    private McpApiKeyStore mcpApiKeyStore;
+
     private volatile McpApiKeyAuth mcpAuth;
 
     /** 审计 sink：写入应用日志（带 AUDIT 标记，便于采集/告警）。 */
@@ -84,11 +89,11 @@ public class LiliMcpController {
 
     @PostConstruct
     public void initMcpAuth() {
-        this.mcpAuth = new McpApiKeyAuth(mcpApiKeys, auditSink);
+        this.mcpAuth = new McpApiKeyAuth(mcpApiKeys, auditSink, mcpApiKeyStore);
         log.info("[MCP_AUTH] init enabled={} configured={} keyCount={} keys={}",
             mcpAuthEnabled, mcpAuth.isConfigured(), mcpAuth.keyCount(), mcpAuth.describe());
         if (mcpAuthEnabled && !mcpAuth.isConfigured())
-            log.warn("[MCP_AUTH] 警告：鉴权已启用但无任何 Key 配置，MCP 请求将全部被拒绝（fail-closed）。请注入 AEC_MCP_API_KEYS。");
+            log.warn("[MCP_AUTH] 警告：鉴权已启用但无任何 Key 配置（环境变量与页面 Token 均为空），MCP 请求将全部被拒绝（fail-closed）。请在「MCP 服务配置」页面生成调用方 Token。");
     }
 
     @Value("${ai.erp.gateway:http://127.0.0.1:8080}")

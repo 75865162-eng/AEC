@@ -1,6 +1,7 @@
 package com.aec.ai.security;
 
 import com.aec.ai.lili.McpApiKeyAuth;
+import com.aec.ai.persistence.McpApiKeyStore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
@@ -57,6 +58,10 @@ public class AiAuthFilter extends OncePerRequestFilter {
     @Value("${ai.mcp.auth.enabled:true}")
     private boolean mcpAuthEnabled = true;
 
+    /** 页面生成的调用方 Token 存储（db_ai）；memory 模式/未启用持久化时为 null。 */
+    @Autowired(required = false)
+    private McpApiKeyStore mcpApiKeyStore;
+
     /** 商用级 MCP API Key 鉴权（与登录态并行）；未配置 key 时 fail-closed。 */
     private volatile McpApiKeyAuth mcpApiKeyAuth;
 
@@ -69,7 +74,7 @@ public class AiAuthFilter extends OncePerRequestFilter {
                     String raw = System.getenv("AEC_MCP_API_KEYS");
                     if (raw == null) raw = System.getProperty("AEC_MCP_API_KEYS", "");
                     a = new McpApiKeyAuth(raw, (o, u, act, et, ei, meta) ->
-                        log.info("[MCP_AUDIT] action={} keyId={} source={} meta={}", act, u, o, meta));
+                        log.info("[MCP_AUDIT] action={} keyId={} source={} meta={}", act, u, o, meta), mcpApiKeyStore);
                     mcpApiKeyAuth = a;
                     log.info("[ai-auth] MCP API Key auth initialized: configured={} keys={}",
                         a.isConfigured(), a.keyCount());

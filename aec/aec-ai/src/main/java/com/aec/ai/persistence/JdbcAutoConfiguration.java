@@ -103,6 +103,12 @@ public class JdbcAutoConfiguration {
         return new MarketMcpSettingsStore(aiJdbcTemplate);
     }
 
+    /** MCP 调用方 API Key 存储（页面生成/吊销；鉴权动态读取）。 */
+    @Bean
+    public McpApiKeyStore mcpApiKeyStore(JdbcTemplate aiJdbcTemplate) {
+        return new McpApiKeyStore(aiJdbcTemplate);
+    }
+
     /** 市场数据源 MCP 真实调用服务（test / tools / call）。 */
     @Bean
     public MarketMcpService marketMcpService(MarketMcpSettingsStore marketMcpSettingsStore) {

@@ -11,6 +11,7 @@ import com.aec.ai.persistence.HttpLlmClient;
 import com.aec.ai.persistence.JdbcModelSettingsStore;
 import com.aec.ai.persistence.MarketMcpService;
 import com.aec.ai.persistence.MarketMcpSettingsStore;
+import com.aec.ai.persistence.McpApiKeyStore;
 import com.aec.ai.research.ResearchStore;
 import com.aec.ai.research.ResearchTypes.ResearchRun;
 import com.aec.ai.skill.AiModelSettings;
@@ -55,6 +56,9 @@ public class AiWriteController {
 
     @Autowired(required = false)
     private MarketMcpService marketMcpService;
+
+    @Autowired(required = false)
+    private McpApiKeyStore mcpApiKeyStore;
 
     @Autowired(required = false)
     private com.aec.ai.chat.ChatRunExecutor chatRunExecutor;
@@ -331,6 +335,62 @@ public class AiWriteController {
         if (marketMcpService == null)
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "MARKET_MCP_DISABLED");
         return marketMcpService.tools(validProvider(provider));
+    }
+
+    // ---------- MCP 调用方 Token（页面生成，仅存哈希） ----------
+
+    private McpApiKeyStore requireMcpKeyStore() {
+        if (mcpApiKeyStore == null)
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "AI_PERSISTENCE_DISABLED");
+        return mcpApiKeyStore;
+    }
+
+    private static String validKeyId(String keyId) {
+        String id = keyId == null ? "" : keyId.trim();
+        if (id.isEmpty() || id.length() > 64 || !id.matches("[A-Za-z0-9_-]+"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_KEY_ID");
+        return id;
+    }
+
+    /** 列出 MCP 调用方 Token（脱敏：仅前缀/权限/时间，不回传明文与哈希）。 */
+    @GetMapping("/mcp-keys")
+    public Object listMcpKeys() {
+        return requireMcpKeyStore().list();
+    }
+
+    /** 生成一个新 Token；明文仅在本响应中返回一次。 */
+    @PostMapping("/mcp-keys")
+    public Object createMcpKey(@RequestBody(required = false) Map<String, Object> body) {
+        McpApiKeyStore store = requireMcpKeyStore();
+        String name = body == null || body.get("name") == null ? "" : String.valueOf(body.get("name"));
+        String scope = body == null || body.get("scope") == null ? "read" : String.valueOf(body.get("scope"));
+        try {
+            return store.create(name, scope);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /** 吊销 Token（立即失效，保留记录）；重复吊销返回 revoked=false。 */
+    @PostMapping("/mcp-keys/{keyId}/revoke")
+    public Object revokeMcpKey(@PathVariable String keyId) {
+        McpApiKeyStore store = requireMcpKeyStore();
+        String id = validKeyId(keyId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("keyId", id);
+        out.put("revoked", store.revoke(id));
+        return out;
+    }
+
+    /** 删除一条 Token 记录（清理用）。 */
+    @DeleteMapping("/mcp-keys/{keyId}")
+    public Object deleteMcpKey(@PathVariable String keyId) {
+        McpApiKeyStore store = requireMcpKeyStore();
+        String id = validKeyId(keyId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("keyId", id);
+        out.put("deleted", store.delete(id));
+        return out;
     }
 
     // ---------- 积分 ----------

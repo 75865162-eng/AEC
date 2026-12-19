@@ -46,6 +46,12 @@ export const aiApi = {
   testMarketMcp: (provider) => request.post(`/ai/api/v1/market-mcp/${provider}/test`),
   marketMcpTools: (provider) => request.get(`/ai/api/v1/market-mcp/${provider}/tools`),
 
+  // MCP 调用方 Token（页面生成/吊销）：列表脱敏，明文仅在创建响应中返回一次
+  listMcpKeys: () => request.get('/ai/api/v1/mcp-keys'),
+  createMcpKey: (payload) => request.post('/ai/api/v1/mcp-keys', payload),
+  revokeMcpKey: (keyId) => request.post(`/ai/api/v1/mcp-keys/${encodeURIComponent(keyId)}/revoke`),
+  deleteMcpKey: (keyId) => request.delete(`/ai/api/v1/mcp-keys/${encodeURIComponent(keyId)}`),
+
   // 模型配置（前台配置窗口）：读取为脱敏视图，apiKey 不回传明文
   getLlmSettings: () => request.get('/ai/api/v1/llm/settings'),
   saveLlmSettings: (payload) => request.put('/ai/api/v1/llm/settings', payload),

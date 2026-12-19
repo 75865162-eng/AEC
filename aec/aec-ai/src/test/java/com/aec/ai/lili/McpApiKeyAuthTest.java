@@ -121,6 +121,54 @@ class McpApiKeyAuthTest {
     }
 
     @Test
+    void dynamicKeySourceWorksAndRevocationTakesEffect() {
+        List<McpApiKeyAuth.KeySpec> dyn = new ArrayList<>();
+        List<String> used = new ArrayList<>();
+        McpApiKeyAuth.KeySource source = new McpApiKeyAuth.KeySource() {
+            @Override public List<McpApiKeyAuth.KeySpec> activeKeys() { return new ArrayList<>(dyn); }
+            @Override public void onUsed(String keyId) { used.add(keyId); }
+        };
+        McpApiKeyAuth auth = new McpApiKeyAuth("", NOOP, 10, 60_000L, source);
+        assertFalse(auth.isConfigured());
+        assertEquals(503, auth.authenticate("Bearer anything", null, "ip").status);
+
+        String token = "dyn_read_token_1234567890";
+        dyn.add(new McpApiKeyAuth.KeySpec("mk_1", McpApiKeyAuth.sha256(token), List.of(Scope.READ)));
+        assertTrue(auth.isConfigured());
+        assertEquals(1, auth.keyCount());
+        Result ok = auth.authenticate("Bearer " + token, null, "ip");
+        assertTrue(ok.ok);
+        assertEquals("mk_1", ok.keyId);
+        assertTrue(ok.has(Scope.READ));
+        assertFalse(ok.has(Scope.WRITE));
+        assertEquals(List.of("mk_1"), used);
+        assertEquals(List.of(Scope.READ), auth.resolveScopes(null, token));
+
+        // 吊销/删除后立即失效（DB 不再返回该 Key）
+        dyn.clear();
+        assertFalse(auth.isConfigured());
+        assertFalse(auth.authenticate("Bearer " + token, null, "ip").ok);
+        assertTrue(auth.resolveScopes("Bearer " + token, null).isEmpty());
+    }
+
+    @Test
+    void dynamicSourceFailureDoesNotBreakStaticKeys() {
+        McpApiKeyAuth.KeySource broken = () -> { throw new IllegalStateException("db down"); };
+        McpApiKeyAuth auth = new McpApiKeyAuth(config(), NOOP, 10, 60_000L, broken);
+        assertTrue(auth.isConfigured());
+        assertTrue(auth.authenticate("Bearer " + PLAIN_RO, null, "ip").ok);
+    }
+
+    @Test
+    void pageScopeParsingOnlyAllowsReadOrReadWrite() {
+        assertEquals(List.of(Scope.READ), com.aec.ai.persistence.McpApiKeyStore.parseRequestedScopes("read"));
+        assertEquals(List.of(Scope.READ, Scope.WRITE), com.aec.ai.persistence.McpApiKeyStore.parseRequestedScopes("read,write"));
+        assertEquals(List.of(Scope.READ), com.aec.ai.persistence.McpApiKeyStore.parseRequestedScopes(""));
+        assertThrows(IllegalArgumentException.class,
+            () -> com.aec.ai.persistence.McpApiKeyStore.parseRequestedScopes("admin"));
+    }
+
+    @Test
     void sha256IsStable() {
         assertEquals(McpApiKeyAuth.sha256("abc"), McpApiKeyAuth.sha256("abc"));
         assertNotEquals(McpApiKeyAuth.sha256("abc"), McpApiKeyAuth.sha256("abd"));

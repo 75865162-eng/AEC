@@ -59,8 +59,32 @@ public final class McpApiKeyAuth {
         final String secret;                 // 归一化后的比对值（hash hex 或明文）
         final boolean hashed;
         final List<Scope> scopes;
+        final boolean dynamic;               // 是否来自动态 KeySource（页面生成/DB）
         KeyRecord(String id, String secret, boolean hashed, List<Scope> scopes) {
-            this.id = id; this.secret = secret; this.hashed = hashed; this.scopes = scopes;
+            this(id, secret, hashed, scopes, false);
+        }
+        KeyRecord(String id, String secret, boolean hashed, List<Scope> scopes, boolean dynamic) {
+            this.id = id; this.secret = secret; this.hashed = hashed; this.scopes = scopes; this.dynamic = dynamic;
+        }
+    }
+
+    /** 动态 Key 来源（页面生成的调用凭证存 db_ai，仅存哈希）。实现方需保证线程安全。 */
+    public interface KeySource {
+        /** 返回当前启用且未吊销的 Key（keyId + token SHA-256 + scopes）。 */
+        List<KeySpec> activeKeys();
+        /** 认证成功后的使用回写（如更新最近使用时间）；默认空实现。 */
+        default void onUsed(String keyId) { }
+    }
+
+    /** 动态 Key 的不可变描述。 */
+    public static final class KeySpec {
+        public final String keyId;
+        public final String secretSha256;
+        public final List<Scope> scopes;
+        public KeySpec(String keyId, String secretSha256, List<Scope> scopes) {
+            this.keyId = keyId;
+            this.secretSha256 = secretSha256 == null ? "" : secretSha256.trim().toLowerCase(Locale.ROOT);
+            this.scopes = scopes == null || scopes.isEmpty() ? List.of(Scope.READ) : List.copyOf(scopes);
         }
     }
 
@@ -70,21 +94,30 @@ public final class McpApiKeyAuth {
         long lockedUntilMs;
     }
 
-    private final Map<String, KeyRecord> keys;           // id -> record
+    private final Map<String, KeyRecord> keys;           // 静态 Key（环境变量）id -> record
+    private final KeySource keySource;                    // 动态 Key（db_ai 页面生成），可为 null
     private final ConcurrentHashMap<String, FailState> failures = new ConcurrentHashMap<>();
     private final Ports.AuditSink audit;
     private final int maxFailures;                        // 触发锁定阈值
     private final long lockMs;                            // 锁定时长
-    private final boolean configured;                     // 是否配置了至少一个有效 Key
 
     public McpApiKeyAuth(String rawConfig, Ports.AuditSink audit) {
-        this(rawConfig, audit, 10, 60_000L);
+        this(rawConfig, audit, 10, 60_000L, null);
+    }
+
+    public McpApiKeyAuth(String rawConfig, Ports.AuditSink audit, KeySource keySource) {
+        this(rawConfig, audit, 10, 60_000L, keySource);
     }
 
     public McpApiKeyAuth(String rawConfig, Ports.AuditSink audit, int maxFailures, long lockMs) {
+        this(rawConfig, audit, maxFailures, lockMs, null);
+    }
+
+    public McpApiKeyAuth(String rawConfig, Ports.AuditSink audit, int maxFailures, long lockMs, KeySource keySource) {
         this.audit = audit == null ? Ports.NOOP_AUDIT : audit;
         this.maxFailures = maxFailures;
         this.lockMs = lockMs;
+        this.keySource = keySource;
         Map<String, KeyRecord> parsed = new LinkedHashMap<>();
         if (rawConfig != null && !rawConfig.isBlank()) {
             for (String seg : rawConfig.split(";")) {
@@ -92,7 +125,7 @@ public final class McpApiKeyAuth {
                 if (s.isEmpty()) continue;
                 String[] parts = s.split(":", 3);
                 if (parts.length != 3) {
-                    audit.record("system", "system", "mcp_key_parse_error", "mcp_api_key", s,
+                    this.audit.record("system", "system", "mcp_key_parse_error", "mcp_api_key", s,
                         Map.of("reason", "malformed_segment"));
                     continue;
                 }
@@ -108,7 +141,7 @@ public final class McpApiKeyAuth {
                     secret = hex; hashed = true;
                 } else {
                     // 明文 Key：要求最小长度，记审计告警
-                    audit.record("system", "system", "mcp_key_plaintext_warning", "mcp_api_key", id,
+                    this.audit.record("system", "system", "mcp_key_plaintext_warning", "mcp_api_key", id,
                         Map.of("reason", "plaintext_key_configured_use_sha256"));
                     secret = sha256(secretRaw);
                     hashed = true;
@@ -117,9 +150,31 @@ public final class McpApiKeyAuth {
             }
         }
         this.keys = Map.copyOf(parsed);
-        this.configured = !this.keys.isEmpty();
-        audit.record("system", "system", "mcp_auth_init", "mcp_api_key", "global",
-            Map.of("configured", configured, "keyCount", keys.size()));
+        Map<String, KeyRecord> active = activeKeys();
+        this.audit.record("system", "system", "mcp_auth_init", "mcp_api_key", "global",
+            Map.of("configured", !active.isEmpty(), "keyCount", active.size(),
+                "staticKeyCount", keys.size(), "dynamicKeyCount", Math.max(0, active.size() - keys.size())));
+    }
+
+    /** 合并静态（环境变量）与动态（页面/DB）Key；动态源异常不影响静态 Key，两者皆空时 fail-closed。 */
+    private Map<String, KeyRecord> activeKeys() {
+        Map<String, KeyRecord> merged = new LinkedHashMap<>(keys);
+        if (keySource != null) {
+            try {
+                List<KeySpec> dyn = keySource.activeKeys();
+                if (dyn != null) {
+                    for (KeySpec spec : dyn) {
+                        if (spec == null || spec.keyId == null || spec.keyId.isBlank()
+                            || spec.secretSha256 == null || spec.secretSha256.isEmpty()) continue;
+                        merged.put(spec.keyId, new KeyRecord(spec.keyId, spec.secretSha256, true, spec.scopes, true));
+                    }
+                }
+            } catch (Exception e) {
+                audit.record("system", "system", "mcp_dynamic_key_load_error", "mcp_api_key", "global",
+                    Map.of("error", String.valueOf(e.getMessage())));
+            }
+        }
+        return merged;
     }
 
     private static List<Scope> parseScopes(String raw) {
@@ -152,8 +207,9 @@ public final class McpApiKeyAuth {
         if (fs.lockedUntilMs > 0 && fs.lockedUntilMs <= now) { // 锁定到期重置
             fs.lockedUntilMs = 0; fs.failures = 0;
         }
-        // fail-closed：无任何配置时拒绝所有请求
-        if (!configured) {
+        Map<String, KeyRecord> active = activeKeys();
+        // fail-closed：无任何配置（静态 + 动态均无）时拒绝所有请求
+        if (active.isEmpty()) {
             audit.record("system", src, "mcp_auth_denied_no_config", "mcp_api_key", src, Map.of());
             return Result.deny(503, "MCP_AUTH_NOT_CONFIGURED", "MCP API key auth is not configured (fail-closed).");
         }
@@ -164,7 +220,7 @@ public final class McpApiKeyAuth {
         String presentedHash = sha256(presented);
         KeyRecord matched = null;
         // 遍历所有 key，恒定时间比较（避免按 id 短路导致时序泄漏）
-        for (KeyRecord r : keys.values()) {
+        for (KeyRecord r : active.values()) {
             boolean eq = constantTimeEquals(r.secret, presentedHash);
             if (eq) matched = r;
         }
@@ -172,6 +228,9 @@ public final class McpApiKeyAuth {
             return fail(fs, src, null, "INVALID_API_KEY", "Invalid API key.", now);
         }
         fs.failures = 0; fs.lockedUntilMs = 0;
+        if (matched.dynamic && keySource != null) {
+            try { keySource.onUsed(matched.id); } catch (Exception ignore) { }
+        }
         audit.record(matched.id, src, "mcp_auth_ok", "mcp_api_key", matched.id,
             Map.of("scopes", String.join(",", matched.scopes.stream().map(Enum::name).toList())));
         return Result.allow(matched.id, matched.scopes);
@@ -184,9 +243,11 @@ public final class McpApiKeyAuth {
      */
     public List<Scope> resolveScopes(String authorization, String apiKeyHeader) {
         String presented = extract(authorization, apiKeyHeader);
-        if (presented == null || presented.isEmpty() || !configured) return List.of();
+        if (presented == null || presented.isEmpty()) return List.of();
+        Map<String, KeyRecord> active = activeKeys();
+        if (active.isEmpty()) return List.of();
         String hash = sha256(presented);
-        for (KeyRecord r : keys.values())
+        for (KeyRecord r : active.values())
             if (constantTimeEquals(r.secret, hash)) return r.scopes;
         return List.of();
     }
@@ -222,8 +283,8 @@ public final class McpApiKeyAuth {
         return true;
     }
 
-    public boolean isConfigured() { return configured; }
-    public int keyCount() { return keys.size(); }
+    public boolean isConfigured() { return !activeKeys().isEmpty(); }
+    public int keyCount() { return activeKeys().size(); }
 
     private static boolean constantTimeEquals(String a, String b) {
         if (a == null || b == null) return false;
@@ -252,7 +313,8 @@ public final class McpApiKeyAuth {
     /** 供日志/诊断使用的脱敏配置摘要（不泄露密钥）。 */
     public Map<String, Object> describe() {
         Map<String, Object> m = new TreeMap<>();
-        for (KeyRecord r : keys.values()) m.put(r.id, Map.of("hashed", r.hashed,
+        for (KeyRecord r : activeKeys().values()) m.put(r.id, Map.of("hashed", r.hashed,
+            "dynamic", r.dynamic,
             "scopes", r.scopes.stream().map(Enum::name).toList()));
         return m;
     }
