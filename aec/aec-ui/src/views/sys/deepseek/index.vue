@@ -1,2416 +1,2149 @@
-
 <template>
-  <div class="deepseek-app" :class="{ 'drawer-mode': drawerMode }">
-    <el-row v-if="innerType=='deepseek'" class="deepseek-row">
-      <!-- 左侧会话列表 -->
-      <el-col v-if="!drawerMode" :span="4" class="sidebar-left">
-        <div class="sidebar-header">
-          <el-button type="primary" class="new-session-btn" @click="handleAddSession()">
+  <div class="deepseek-app ai-assistant" :class="{ 'drawer-mode': drawerMode, 'product-mode': isProduct, 'side-open': sideOpen }">
+    <!-- 顶部栏 -->
+    <header v-if="!isProduct" class="ai-head">
+      <div class="head-left">
+        <div class="brand">
+          <div class="brand-mark"><span>AI</span></div>
+          <div class="brand-text">
+            <div class="brand-title">AI 运营助手</div>
+            <div class="brand-sub">
+              <span class="live-dot" :class="{ off: !agentMode }"></span>
+              {{ agentMode ? 'Agent 就绪 · 可查业务数据' : '问答模式 · 基于页面帮助文档' }}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="head-right">
+        <span v-if="pageTitle" class="page-chip" :title="pageTitle">{{ pageTitle }}</span>
+        <button v-if="drawerMode || narrow" class="icon-btn" title="历史会话" @click="sideOpen = !sideOpen">
+          <el-icon><Clock /></el-icon>
+        </button>
+        <button class="icon-btn" title="新对话" @click="newSession">
+          <el-icon><Plus /></el-icon>
+        </button>
+        <button v-if="drawerMode" class="icon-btn" title="关闭" @click="emit('close')">
+          <el-icon><Close /></el-icon>
+        </button>
+      </div>
+    </header>
+
+    <div class="ai-body">
+      <!-- 会话侧栏 -->
+      <aside v-if="!isProduct" class="ai-side" :class="{ 'is-open': sideOpen }">
+        <div class="side-head">
+          <span class="side-title">历史会话</span>
+          <button class="icon-btn sm" title="新对话" @click="newSession">
             <el-icon><Plus /></el-icon>
-            <span>新建会话</span>
-          </el-button>
+          </button>
         </div>
-        <el-scrollbar height="calc(100vh - 160px)" class="session-scrollbar">
-          <div class="session-list">
-            <div v-if="sessions.length === 0" class="empty-state">
-              <div class="empty-icon">💬</div>
-              <div class="empty-text">暂无会话</div>
-              <div class="empty-subtitle">点击上方按钮创建新会话</div>
-            </div>
-            <div
-              v-for="item in sessions"
-              :key="item.id"
-              class="session-item"
-              :class="{ 'active': sessionid === item.id }"
-              @click="handleSession(item)"
+        <el-input
+          v-model="sessionKeyword"
+          class="side-search"
+          size="small"
+          clearable
+          placeholder="搜索会话标题"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <div v-loading="sidebarLoading" class="side-list">
+          <div v-for="g in groupedSessions" :key="g.key" class="side-group">
+            <div class="side-group-title">{{ g.label }}</div>
+            <button
+              v-for="s in g.items"
+              :key="s.id"
+              class="side-item"
+              :class="{ active: s.id === sessionid }"
+              @click="openSession(s)"
             >
-              <div class="session-item-content">
-                <div class="session-title">{{ item.title || '新会话' }}</div>
-              </div>
-              <div class="session-item-actions">
-                <el-button 
-                  type="danger" 
-                  size="small" 
-                  circle 
-                  @click.stop="handleDeleteSession(item)"
-                  title="删除会话"
-                >
-                  <el-icon><Delete /></el-icon>
-                </el-button>
-              </div>
-            </div>
+              <span class="side-item-title">{{ s.title }}</span>
+              <span class="side-item-meta">
+                <span>{{ s.count }} 条</span>
+                <span>{{ s.timeText }}</span>
+              </span>
+              <span class="side-del" title="删除会话" @click.stop="removeSession(s)">
+                <el-icon><Delete /></el-icon>
+              </span>
+            </button>
           </div>
-        </el-scrollbar>
-      </el-col>
-
-      <!-- 中间聊天区域 -->
-      <el-col :span="drawerMode ? 24 : 16" class="chat-main">
-        <div ref="messagesWrapperRef" class="messages-wrapper">
-          <template v-for="(item, index) in messages" :key="item.id || item.message_id || index">
-            <div class="message-wrapper" :class="item.role=='user' ? 'user-message' : 'assistant-message'">
-              <div class="message-avatar">
-                <div v-if="item.role=='user'" class="avatar user-avatar">你</div>
-                <div v-else class="avatar ai-avatar">AI</div>
-              </div>
-              <div class="message-content">
-                <!-- 思考过程展示 -->
-                <div v-if="item.reasoning" class="reasoning-block">
-                  <div class="reasoning-header" @click="item.showReasoning = !item.showReasoning">
-                    <span class="reasoning-icon">💭</span>
-                    <span class="reasoning-title">{{ item.isThinking ? '正在思考...' : '思考完成' }}</span>
-                    <span class="reasoning-toggle">{{ item.showReasoning ? '▼' : '▶' }}</span>
-                  </div>
-                  <div v-if="item.showReasoning" class="reasoning-content">
-                    <MarkdownRenderer :content="item.reasoning" :showCodeOnly="true"></MarkdownRenderer>
-                  </div>
-                </div>
-                <!-- 正式内容 -->
-                <div class="message-bubble" :class="item.role=='user' ? 'user-bubble' : 'ai-bubble'">
-                  <MarkdownRenderer :content="item.content" :showCodeOnly="true"></MarkdownRenderer>
-                  <span v-if="item.isStreaming && !item.isThinking" class="streaming-cursor">|</span>
-                </div>
-              </div>
-            </div>
-          </template>
-          <!-- 流式消息占位 -->
-          <div id="streaming-container" class="streaming-container"></div>
+          <div v-if="!groupedSessions.length" class="side-empty">
+            <el-icon><ChatDotRound /></el-icon>
+            <span>{{ sessionKeyword ? '没有匹配的会话' : '暂无历史会话' }}</span>
+          </div>
         </div>
+        <div class="side-foot">
+          <button class="side-new" @click="newSession">
+            <el-icon><Plus /></el-icon>
+            <span>新建对话</span>
+          </button>
+        </div>
+      </aside>
 
-        <!-- 输入区域 -->
-        <div class="input-area">
-          <div class="input-wrapper">
-            <div class="textarea-container">
-              <textarea
-                v-model="message"
-                placeholder="输入消息... (Enter发送，Shift+Enter换行)"
-                @keydown.enter.exact="handleSubmit"
-                rows="3"
-                ref="textareaRef"
-                class="message-textarea"
-              />
-            </div>
-            <div class="input-actions">
-              <div class="model-select">
-                <el-select size="small" v-model="search_model" placeholder="选择模型" class="model-dropdown">
-                  <el-option label="qwen-turbo" value="qwen-turbo">通义千问-Turbo (最快)</el-option>
-                  <el-option label="qwen-plus" value="qwen-plus">通义千问-Plus (均衡)</el-option>
-                  <el-option label="qwen-max" value="qwen-max">通义千问-Max (最强)</el-option>
-                  <el-option label="deepseek-v3.2" value="deepseek-v3.2">DeepSeek-阿里云</el-option>
-                  <el-option label="siliconflow/deepseek-v3.2" value="siliconflow/deepseek-v3.2">DeepSeek-硅基流动</el-option>
-                  <el-option label="vanchin/deepseek-v3.2-think" value="vanchin/deepseek-v3.2-think">DeepSeek-快手万擎</el-option>
-                  <el-option label="kimi-k2-thinking" value="kimi-k2-thinking">Kimi-阿里云</el-option>
-                  <el-option label="kimi/kimi-k2.5" value="kimi/kimi-k2.5">Kimi-月之暗面</el-option>
-                  <el-option label="MiniMax-M2.5" value="MiniMax-M2.5">MiniMax-阿里云</el-option>
-                  <el-option label="MiniMax/MiniMax-M2.7" value="MiniMax/MiniMax-M2.7">MiniMax-稀宇科技</el-option>
-                </el-select>
-                <el-tooltip content="Agent模式：AI自动调用系统接口查询数据，帮您解决业务问题" placement="top">
-                  <el-switch
-                    v-model="agentMode"
-                    class="agent-switch"
-                    inline-prompt
-                    active-text="Agent"
-                    inactive-text="普通"
-                  />
-                </el-tooltip>
-                <el-tooltip v-if="!agentMode" content="流式读取：实时显示AI回复，响应更快" placement="top">
-                  <el-switch
-                    v-model="streamEnabled"
-                    class="stream-switch"
-                    inline-prompt
-                    active-text="流"
-                    inactive-text="普通"
-                  />
-                </el-tooltip>
+      <div class="ai-col">
+        <!-- 聊天区 -->
+        <main
+          ref="scrollRef"
+          class="messages-wrapper ai-main"
+          :class="{ 'product-messages-wrapper': isProduct }"
+          @scroll="onScroll"
+        >
+          <div class="ai-scroll">
+            <!-- 欢迎页 -->
+            <section v-if="showWelcome && !isProduct" class="welcome">
+              <div class="welcome-mark"><span>AI</span></div>
+              <h1 class="welcome-title">你好，我是 AEC 运营助手</h1>
+              <p class="welcome-sub">用一句话查库存、看销量、诊断广告、核算利润，也能解释当前页面的用法与字段含义。</p>
+              <div v-if="pageTitle" class="ctx-line">
+                <el-icon><Link /></el-icon>
+                <span>已关联当前页面 <b>{{ pageTitle }}</b></span>
               </div>
-              <el-button
-                type="primary"
-                :loading="isLoading"
-                @click="handleSubmit"
-                :disabled="!message.trim()"
-                class="send-btn"
+
+              <div class="cards">
+                <button v-for="c in capabilities" :key="c.title" class="card" @click="usePrompt(c.prompt)">
+                  <span class="card-ico"><el-icon><component :is="c.icon" /></el-icon></span>
+                  <span class="card-body">
+                    <span class="card-title">{{ c.title }}</span>
+                    <span class="card-desc">{{ c.desc }}</span>
+                    <span class="card-q">{{ c.prompt }}</span>
+                  </span>
+                </button>
+              </div>
+
+              <div class="chips-label">试试这样问</div>
+              <div class="chips">
+                <button v-for="q in suggestions" :key="q" class="chip" @click="usePrompt(q)">{{ q }}</button>
+              </div>
+
+              <template v-if="searchKeys.length">
+                <div class="chips-label">常用问题</div>
+                <div class="chips">
+                  <button
+                    v-for="k in searchKeys.slice(0, 8)"
+                    :key="k.id || k.content"
+                    class="chip ghost"
+                    @click="usePrompt(k.content)"
+                  >{{ k.content }}</button>
+                </div>
+              </template>
+            </section>
+
+            <div v-if="showWelcome && isProduct" class="product-empty">
+              <span class="typing"><span></span><span></span><span></span></span>
+              <span>正在准备商品数据…</span>
+            </div>
+
+            <!-- 历史消息 -->
+            <article v-for="item in messages" :key="item.id" class="msg" :class="item.role">
+              <div v-if="item.role === 'assistant'" class="msg-avatar ai"><span>AI</span></div>
+              <div class="msg-main">
+                <div class="msg-head">
+                  <span v-if="item.role !== 'user'" class="msg-who">AEC 助手</span>
+                  <span class="msg-time">{{ timeText(item.created_time) }}</span>
+                  <span v-if="item.elapsedMs" class="msg-time">· {{ durationText(item.elapsedMs) }}</span>
+                  <span v-if="item.stopped" class="msg-tag">已停止</span>
+                  <span v-if="item.error" class="msg-tag error">失败</span>
+                </div>
+
+                <div v-if="item.role === 'user'" class="user-bubble">{{ item.content }}</div>
+
+                <template v-else>
+                  <div v-if="item.reasoning" class="reason">
+                    <button class="reason-head" @click="item.showReasoning = !item.showReasoning">
+                      <el-icon><MagicStick /></el-icon>
+                      <span>思考过程</span>
+                      <span class="reason-meta">{{ item.reasoning.length }} 字</span>
+                      <el-icon class="chev" :class="{ rot: item.showReasoning }"><ArrowDown /></el-icon>
+                    </button>
+                    <div v-if="item.showReasoning" class="reason-body">
+                      <MarkdownRenderer :content="item.reasoning" />
+                    </div>
+                  </div>
+
+                  <AgentProcess
+                    v-if="item.steps && item.steps.length"
+                    :steps="item.steps"
+                    :status="item.procStatus"
+                    :tool-count="item.toolCount"
+                    :elapsed="item.elapsedMs"
+                    :open="item.panelOpen"
+                    @toggle="item.panelOpen = !item.panelOpen"
+                  />
+
+                  <div class="answer" :class="{ error: item.error }">
+                    <MarkdownRenderer :content="item.content" />
+                  </div>
+
+                  <div class="msg-actions">
+                    <button @click="copyText(item.content, '回答')">
+                      <el-icon><CopyDocument /></el-icon><span>复制全文</span>
+                    </button>
+                  </div>
+                </template>
+              </div>
+              <div v-if="item.role === 'user'" class="msg-avatar me"><span>我</span></div>
+            </article>
+
+            <!-- 实时消息 -->
+            <article v-if="live.active" class="msg assistant live">
+              <div class="msg-avatar ai"><span>AI</span></div>
+              <div class="msg-main">
+                <div class="msg-head">
+                  <span class="msg-who">AEC 助手</span>
+                  <span class="msg-time">{{ live.phase || '正在处理' }}</span>
+                  <span v-if="live.elapsed" class="msg-time">· {{ durationText(live.elapsed) }}</span>
+                </div>
+
+                <div v-if="live.reasoning" class="reason">
+                  <button class="reason-head" @click="live.showReasoning = !live.showReasoning">
+                    <el-icon><MagicStick /></el-icon>
+                    <span>思考过程</span>
+                    <span class="reason-meta">{{ live.reasoning.length }} 字</span>
+                    <el-icon class="chev" :class="{ rot: live.showReasoning }"><ArrowDown /></el-icon>
+                  </button>
+                  <div v-if="live.showReasoning" class="reason-body">
+                    <MarkdownRenderer :content="live.reasoning" />
+                  </div>
+                </div>
+
+                <AgentProcess
+                  v-if="live.steps.length"
+                  :steps="live.steps"
+                  :status="live.error ? 'error' : 'running'"
+                  :tool-count="live.toolCount"
+                  :elapsed="live.elapsed"
+                  :open="live.panelOpen"
+                  @toggle="live.panelOpen = !live.panelOpen"
+                />
+
+                <div v-if="live.content" class="answer">
+                  <MarkdownRenderer :content="live.content" />
+                  <span class="caret"></span>
+                </div>
+                <div v-else-if="!live.steps.length" class="typing">
+                  <span></span><span></span><span></span>
+                </div>
+                <div v-if="live.error" class="live-error">{{ live.error }}</div>
+              </div>
+            </article>
+          </div>
+        </main>
+
+        <button v-if="showScrollBtn" class="to-bottom" title="回到最新" @click="scrollToBottom(true)">
+          <el-icon><ArrowDown /></el-icon>
+        </button>
+
+        <!-- 输入区 -->
+      <footer class="composer-zone" :class="{ 'product-input-area': isProduct }">
+        <div class="composer" :class="{ focused: composerFocus, busy: isLoading }">
+          <textarea
+            ref="textareaRef"
+            v-model="message"
+            class="composer-input"
+            rows="1"
+            :placeholder="placeholder"
+            :disabled="isProduct && isLoading"
+            @focus="composerFocus = true"
+            @blur="composerFocus = false"
+            @keydown.enter.exact="onEnter"
+          ></textarea>
+
+          <div class="composer-bar">
+            <div class="bar-left">
+              <div v-if="!isProduct" class="seg">
+                <button :class="{ on: agentMode }" @click="setAgent(true)">
+                  <el-icon><MagicStick /></el-icon><span>Agent</span>
+                </button>
+                <button :class="{ on: !agentMode }" @click="setAgent(false)">
+                  <span>问答</span>
+                </button>
+              </div>
+              <el-select v-model="search_model" size="small" class="model-select" popper-class="ai-model-pop">
+                <el-option label="GPT-6.1 Terra" value="gpt-6.1-terra" />
+              </el-select>
+              <label v-if="!agentMode && !isProduct" class="stream-toggle" title="流式读取：边生成边显示">
+                <el-switch v-model="streamEnabled" size="small" />
+                <span>流式</span>
+              </label>
+            </div>
+
+            <div class="bar-right">
+              <span class="kbd-hint">Enter 发送 · Shift + Enter 换行</span>
+              <button
+                v-if="isProduct"
+                class="ghost-btn"
+                :disabled="!messages.length || isLoading"
+                title="清空历史消息"
+                @click="handleClearHistory"
               >
-                <el-icon v-if="!isLoading"><Promotion /></el-icon>
-                <span>{{ isLoading ? '发送中...' : '发送' }}</span>
-              </el-button>
+                <el-icon><Delete /></el-icon><span>清空</span>
+              </button>
+              <button v-if="isLoading" class="send-btn stop" @click="handleStop">
+                <el-icon><VideoPause /></el-icon><span>停止</span>
+              </button>
+              <button v-else class="send-btn" :disabled="!message.trim()" @click="handleSubmit">
+                <el-icon><Promotion /></el-icon><span>发送</span>
+              </button>
             </div>
           </div>
         </div>
-      </el-col>
+        <div class="composer-note">AI 生成内容仅供参考，涉及金额、库存与权限请以系统实际数据为准。</div>
+      </footer>
 
-      <!-- 右侧快捷短语 -->
-      <el-col v-if="!drawerMode" :span="4" class="sidebar-right">
-        <div class="sidebar-header">
-          <div class="sidebar-title">快捷短语</div>
-        </div>
-        <el-scrollbar height="calc(100vh - 160px)">
-          <div class="quick-phrases">
-            <div v-if="searchKeys.length === 0" class="empty-state">
-              <div class="empty-icon">💡</div>
-              <div class="empty-text">暂无短语</div>
-            </div>
-            <div
-              v-for="item in searchKeys"
-              :key="item.id"
-              class="phrase-item"
-              @click="handleContent(item.content)"
-            >
-              <div class="phrase-text">{{ item.content }}</div>
-            </div>
-          </div>
-        </el-scrollbar>
-      </el-col>
-    </el-row>
-	     <el-col v-if="innerType=='product'" :span="24" style="display: flex; flex-direction: column; height: 100%; overflow: hidden;">
-	        <div ref="messagesWrapperRef" class="messages-wrapper product-messages-wrapper">
-	          <template v-for="(item, index) in messages" :key="item.id || item.message_id || index">
-	            <div class="message-wrapper" :class="item.role=='user' ? 'user-message' : 'assistant-message'">
-	              <div class="message-avatar">
-	                <div v-if="item.role=='user'" class="avatar user-avatar">你</div>
-	                <div v-else class="avatar ai-avatar">AI</div>
-	              </div>
-	              <div class="message-content">
-	                <!-- 思考过程展示 -->
-	                <div v-if="item.reasoning" class="reasoning-block">
-	                  <div class="reasoning-header" @click="item.showReasoning = !item.showReasoning">
-	                    <span class="reasoning-icon">💭</span>
-	                    <span class="reasoning-title">{{ item.isThinking ? '正在思考...' : '思考完成' }}</span>
-	                    <span class="reasoning-toggle">{{ item.showReasoning ? '▼' : '▶' }}</span>
-	                  </div>
-	                  <div v-if="item.showReasoning" class="reasoning-content">
-	                    <MarkdownRenderer :content="item.reasoning" :showCodeOnly="true"></MarkdownRenderer>
-	                  </div>
-	                </div>
-	                <!-- 正式内容 -->
-	                <div class="message-bubble" :class="item.role=='user' ? 'user-bubble' : 'ai-bubble'">
-	                  <MarkdownRenderer :content="item.content" :showCodeOnly="true"></MarkdownRenderer>
-	                  <span v-if="item.isStreaming && !item.isThinking" class="streaming-cursor">|</span>
-	                </div>
-	              </div>
-	            </div>
-	          </template>
-	          <!-- 流式消息占位 -->
-	          <div id="streaming-container" class="streaming-container"></div>
-	          <!-- AI 思考加载动画 -->
-	          <div v-if="isLoading && !hasStreamContent" class="ai-thinking-indicator">
-	            <div class="message-wrapper assistant-message">
-	              <div class="message-avatar">
-	                <div class="avatar ai-avatar">AI</div>
-	              </div>
-	              <div class="message-content">
-	                <div class="message-bubble ai-bubble thinking-bubble">
-	                <div class="thinking-dots">
-	                  <span class="dot"></span>
-	                  <span class="dot"></span>
-	                  <span class="dot"></span>
-	                </div>
-	                <span class="thinking-text">AI正在思考中...</span>
-	              </div>
-	              </div>
-	            </div>
-	          </div>
-	        </div>
-	        
-	        <!-- 输入区域 -->
-	        <div class="input-area product-input-area">
-	          <div class="input-wrapper">
-	            <div class="textarea-container">
-	              <textarea
-	                class="message-textarea"
-	                v-model="message"
-	                :placeholder="isLoading ? 'AI正在思考中...' : '输入你的问题...'"
-	                @keydown.enter.exact.prevent="handleSubmit"
-	                rows="2"
-	                ref="textareaRef"
-	                :disabled="isLoading"
-	              />
-	            </div>
-	            <div class="input-actions">
-                <el-space>
-	              <el-select size="small" style="width:140px" v-model="search_model" placeholder="请选择模型">
-	                <el-option label="通义千问-Turbo" value="qwen-turbo">通义千问-Turbo</el-option>
-	                <el-option label="通义千问-Plus" value="qwen-plus">通义千问-Plus</el-option>
-	                <el-option label="通义千问-Max" value="qwen-max">通义千问-Max</el-option>
-	                <el-option label="deepseek-v3.2" value="deepseek-v3.2">DeepSeek-阿里云</el-option>
-	                <el-option label="siliconflow/deepseek-v3.2" value="siliconflow/deepseek-v3.2">DeepSeek-硅基流动</el-option>
-	              </el-select>
-	              <el-button 
-	                type="danger" 
-	                class="clear-btn"
-                  link
-	                @click="handleClearHistory" 
-	                :disabled="messages.length === 0"
-	                title="清空历史消息"
-	              >
-	                <el-icon><Delete /></el-icon>
-	              </el-button>
-                </el-space>
-	              <el-button 
-	                type="primary" 
-	                class="send-btn" 
-	                @click="handleSubmit" 
-	                :disabled="!message.trim() || isLoading"
-	                :loading="isLoading"
-	              >
-	                <el-icon><Promotion /></el-icon>
-	                <span>发送</span>
-	              </el-button>
-	            </div>
-	          </div>
-	        </div>
-	     </el-col>
+      <div v-if="sideOpen && (drawerMode || narrow)" class="side-mask" @click="sideOpen = false"></div>
+      </div>
+    </div>
   </div>
 </template>
-
 <script setup>
-import { ref,reactive, onMounted, toRefs,nextTick, watch } from 'vue';
+import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import {
+  Plus, Promotion, Delete, Search, Clock, ChatDotRound, DataAnalysis, TrendCharts,
+  QuestionFilled, CopyDocument, VideoPause, ArrowDown, MagicStick, Close, Coin, Link
+} from '@element-plus/icons-vue';
 import deepseekApi from '@/api/sys/tool/deepseekApi.js';
-import { getDictItemByCodeAndName, listDictsByCode } from '@/api/sys/admin/dict.js';
+import { listDictsByCode } from '@/api/sys/admin/dict.js';
 import { getHelpDocByPath } from '@/api/sys/admin/helpDoc.js';
-import MarkdownRenderer from "./components/MarkdownRenderer.vue"
-import {Top,Plus,Promotion,Delete} from '@element-plus/icons-vue';
-const emit = defineEmits(['change']);
+import MarkdownRenderer from './components/MarkdownRenderer.vue';
+import AgentProcess from './components/AgentProcess.vue';
+
+const emit = defineEmits(['change', 'close']);
 const props = defineProps({
-  innerType: {
-    type: String,
-    default: 'deepseek'
-  },
-  drawerMode: {
-    type: Boolean,
-    default: false
-  }
+  innerType: { type: String, default: 'deepseek' },
+  drawerMode: { type: Boolean, default: false }
 });
 
 const route = useRoute();
-const { innerType, drawerMode } = props;
+const isProduct = computed(() => props.innerType === 'product');
 
-const textareaRef = ref(null)
-const messagesWrapperRef=ref();
+/* ---------------- 基础状态 ---------------- */
+const message = ref('');
+const messages = ref([]);
+const sessionid = ref(null);
+const search_model = ref(localStorage.getItem('aec.ai.model') || 'gpt-6.1-terra');
+const isLoading = ref(false);
+const sessions = ref([]);
+const searchKeys = ref([]);
+const streamEnabled = ref(true);
+const agentMode = ref(localStorage.getItem('aec.ai.agent') !== '0');
+const sideOpen = ref(false);
+const sessionKeyword = ref('');
+const sidebarLoading = ref(false);
+const composerFocus = ref(false);
+const textareaRef = ref(null);
+const scrollRef = ref(null);
+const stickToBottom = ref(true);
+const showScrollBtn = ref(false);
+const narrow = ref(false);
+let narrowMq = null;
+const onNarrowChange = (e) => { narrow.value = e.matches; };
 
-// 帮助文档库缓存（整个系统的所有帮助文档）
+// 实时回答（流式渲染，结束后落为一条消息）
+const live = reactive({
+  active: false,
+  content: '',
+  reasoning: '',
+  steps: [],
+  toolCount: 0,
+  startedAt: 0,
+  elapsed: 0,
+  phase: '',
+  error: '',
+  hasContent: false,
+  panelOpen: true,
+  showReasoning: false
+});
+
+let abortController = null;
+let ticker = null;
 let helpDocLibrary = null;
+let runSeq = 0;
 
-    const  state=reactive({
-		message:"",
-		messages:[],
-		sessionid:null,
-		search_model:"deepseek-v3.2",
-		search_network:"deepseek-chat",
-		isLoading:false,
-		sessions:[],
-		searchKeys:[],
-		response:null,
-		streamEnabled: true, // 是否启用流式读取
-		hasStreamContent: false, // 是否有流式内容
-		agentMode: true, // 是否启用Agent模式（自动调用系统接口）
-		toolCalls: [], // 当前正在执行的工具调用
-	})
-	const{
-		message,
-		messages,
-		sessionid,
-		searchKeys,
-		sessions,
-		search_model,
-		search_network,
-		isLoading,
-		response,
-		streamEnabled,
-		hasStreamContent,
-		agentMode,
-		toolCalls,
-	}=toRefs(state);
-  function submit(data,callback){
-    data.model=state.search_model;
-    data.frequencyPenalty=0;
-    data.maxTokens=4096;
-    data.presencePenalty=0;
-    data.responseFormat={"type":"json_object"};
-    data.stop=null;
-    data.stream=false;
-    data.streamOptions=null;
-    data.temperature=1;
-    data.topP=1;
-    data.sessionId=state.sessionid;
-    data.tools=null;
-    data.toolChoice="none";
-    data.logprobs=false;
-    data.topLogprobs=null;
-    state.isLoading=true;
-    deepseekApi.search(data).then(res=>{
-      if(res.data){
-        state.response=res.data;
-        state.isLoading=false;
-        // 从服务端响应中提取AI回复，追加到现有消息列表（不覆盖历史）
-        if (state.response.messages && state.response.messages.length > 0) {
-          const aiReply = state.response.messages[state.response.messages.length - 1];
-          const aiMessage = {
-            ...aiReply,
-            reasoning: aiReply.reasoning_content || aiReply.reasoning || '',
-            showReasoning: false,
-            isStreaming: false,
-            isThinking: false
-          };
-          state.messages = [...state.messages, aiMessage];
-        }
-        if (state.response.id) {
-          state.sessionid = state.response.id;
-        }
-        emit("change");
-        if(callback){
-          callback(res.data);
-        }
-        nextTick(()=>{
-          scrollToBottom();
-        })
-      }
+const pageTitle = computed(() => route?.meta?.title || '');
+const showWelcome = computed(() => !messages.value.length && !live.active);
+const placeholder = computed(() => {
+  if (isProduct.value) return '输入你的问题，AI 将结合商品数据给出分析…';
+  return agentMode.value
+    ? '问问库存、销量、广告、利润，或当前页面怎么操作…'
+    : '输入问题，AI 将基于当前页面帮助文档回答…';
+});
 
-    })
+/* ---------------- 工具函数 ---------------- */
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+function nowClock() {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+}
+// 后端时间为 `yyyy-MM-dd HH:mm:ss`，Safari 对空格分隔解析不稳，统一转 ISO
+function toDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'number') return new Date(value);
+  let str = String(value);
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(str)) str = str.replace(' ', 'T');
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? null : d;
+}
+function timeText(value) {
+  const d = toDate(value);
+  if (!d) return '';
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (sameDay) return hm;
+  const md = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}-${md}`;
+}
+function shortTime(value) {
+  const d = toDate(value);
+  if (!d) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) {
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
-
-  // 流式提交方法
-  function submitStream(data, callback) {
-    data.model = state.search_model;
-    data.frequencyPenalty = 0;
-    data.maxTokens = 4096;
-    data.presencePenalty = 0;
-    data.responseFormat = {"type": "json_object"};
-    data.stop = null;
-    data.stream = true;
-    data.streamOptions = null;
-    data.temperature = 1;
-    data.topP = 1;
-    data.sessionId = state.sessionid;
-    data.tools = null;
-    data.toolChoice = "none";
-    data.logprobs = false;
-    data.topLogprobs = null;
-    state.isLoading = true;
-    state.hasStreamContent = false; // 重置流式内容状态
-
-    // 存储完整内容用于保存
-    let fullReasoning = '';
-    let fullContent = '';
-    let hasReceivedData = false;
-    
-    // 获取流式消息容器
-    const container = document.getElementById('streaming-container');
-    if (!container) {
-      console.error('找不到流式消息容器');
-      return;
-    }
-    
-    // 清空容器并创建流式消息元素
-    container.innerHTML = `
-      <div class="message-wrapper assistant-message" id="streaming-message">
-        <div class="message-avatar">
-          <div class="avatar ai-avatar">AI</div>
-        </div>
-        <div class="message-content">
-          <div class="reasoning-block" id="streaming-reasoning" style="display:none;">
-            <div class="reasoning-header">
-              <span class="reasoning-icon">💭</span>
-              <span class="reasoning-title">正在思考...</span>
-            </div>
-            <div class="reasoning-content" id="streaming-reasoning-content"></div>
-          </div>
-          <div class="message-bubble ai-bubble">
-            <div id="streaming-content"></div>
-            <span class="streaming-cursor">|</span>
-          </div>
-        </div>
-      </div>
-    `;
-
-    deepseekApi.searchStream(
-      data,
-      // onMessage - 接收流式数据
-      (parsed) => {
-        // 第一次接收到数据时，触发 change 事件以关闭 loading
-        if (!hasReceivedData) {
-          hasReceivedData = true;
-          state.hasStreamContent = true; // 标记有流式内容
-          emit("change");
-        }
-        
-        // 处理思考内容 - 直接操作 DOM
-        if (parsed.reasoning) {
-          fullReasoning += parsed.reasoning;
-          const reasoningBlock = document.getElementById('streaming-reasoning');
-          const reasoningContent = document.getElementById('streaming-reasoning-content');
-          
-          if (reasoningBlock && reasoningContent) {
-            reasoningBlock.style.display = 'block';
-            reasoningContent.innerHTML = fullReasoning.replace(/\n/g, '<br>');
-          }
-        }
-        
-        // 处理正式内容
-        if (parsed.content && parsed.content !== '[DONE]') {
-          fullContent += parsed.content;
-          const contentDiv = document.getElementById('streaming-content');
-          
-          if (contentDiv) {
-            contentDiv.innerHTML = fullContent.replace(/\n/g, '<br>');
-          }
-        }
-        
-        if (parsed.id) {
-          state.sessionid = parsed.id;
-        }
-        
-        // 滚动到底部
-        scrollToBottom();
-      },
-      // onError - 错误处理
-      (error) => {
-        console.error('Stream error:', error);
-        state.isLoading = false;
-        // 移除流式消息元素
-        const streamingMsg = document.getElementById('streaming-message');
-        if (streamingMsg) {
-          streamingMsg.remove();
-        }
-        // 出错时回退到普通请求
-        deepseekApi.search(data).then(res => {
-          if (res.data) {
-            state.response = res.data;
-            // 追加AI回复而非覆盖历史
-            if (state.response.messages && state.response.messages.length > 0) {
-              const aiReply = state.response.messages[state.response.messages.length - 1];
-              state.messages = [...state.messages, {
-                ...aiReply,
-                reasoning: aiReply.reasoning_content || aiReply.reasoning || '',
-                showReasoning: false,
-                isStreaming: false,
-                isThinking: false
-              }];
-            }
-            if (state.response.id) {
-              state.sessionid = state.response.id;
-            }
-            emit("change");
-            nextTick(() => {
-              scrollToBottom();
-            });
-          }
-        });
-      },
-      // onComplete - 完成，接收sessionId
-      (sessionId) => {
-        state.isLoading = false;
-        
-        // 移除流式消息元素
-        const streamingMsg = document.getElementById('streaming-message');
-        if (streamingMsg) {
-          streamingMsg.remove();
-        }
-        
-        // 更新sessionId（如果是新会话）
-        if (sessionId && !state.sessionid) {
-          state.sessionid = sessionId;
-        }
-        
-        // 将流式内容添加到消息列表
-        const aiMessage = {
-          id: Date.now(),
-          message_id: Date.now(),
-          role: 'assistant',
-          content: fullContent,
-          reasoning: fullReasoning,
-          format_type: 'plain',
-          message_type: 'text',
-          created_time: new Date(),
-          showReasoning: false,
-          isStreaming: false,
-          isThinking: false
-        };
-        state.messages = [...state.messages, aiMessage];
-        
-        emit("change");
-        // 重新加载会话列表
-        deepseekApi.getSession().then(res => {
-          state.sessions = res.data;
-        });
-        if (callback) {
-          callback(aiMessage);
-        }
-        nextTick(() => {
-          scrollToBottom();
-        });
-      }
-    );
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function durationText(ms) {
+  if (!ms || ms < 0) return '';
+  if (ms < 1000) return `${ms}ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
+  const m = Math.floor(ms / 60000);
+  const s = Math.round((ms % 60000) / 1000);
+  return `${m}m${s ? ' ' + s + 's' : ''}`;
+}
+function prettyJson(raw) {
+  if (raw == null || raw === '') return '';
+  try {
+    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return JSON.stringify(obj, null, 2);
+  } catch (e) {
+    return String(raw);
   }
-
-  // Agent模式流式提交方法（支持工具调用）
-  function submitAgentStream(data, callback) {
-    data.model = state.search_model;
-    data.frequencyPenalty = 0;
-    data.maxTokens = 4096;
-    data.presencePenalty = 0;
-    data.responseFormat = {"type": "json_object"};
-    data.stop = null;
-    data.stream = true;
-    data.streamOptions = null;
-    data.temperature = 1;
-    data.topP = 1;
-    data.sessionId = state.sessionid;
-    data.agentMode = true;
-    state.isLoading = true;
-    state.hasStreamContent = false;
-    state.toolCalls = []; // 清空工具调用列表
-
-    let fullContent = '';
-    let fullReasoning = '';
-    let hasReceivedData = false;
-    let agentSteps = []; // 执行步骤列表
-    let currentIteration = 0; // 当前迭代轮次
-    let panelCollapsed = false; // 面板是否折叠
-
-    // 获取流式消息容器
-    const container = document.getElementById('streaming-container');
-    if (!container) {
-      console.error('找不到流式消息容器');
-      return;
-    }
-
-    // 清空容器并创建流式消息元素（含执行过程面板）
-    container.innerHTML = `
-      <div class="message-wrapper assistant-message" id="streaming-message">
-        <div class="message-avatar">
-          <div class="avatar ai-avatar">AI</div>
-        </div>
-        <div class="message-content">
-          <!-- 执行过程面板 -->
-          <div id="agent-process-panel" class="agent-process-panel">
-            <div class="process-panel-header" id="process-panel-header">
-              <span class="process-panel-icon">⚡</span>
-              <span class="process-panel-title" id="process-panel-title">正在连接AI服务...</span>
-              <span class="process-panel-toggle" id="process-panel-toggle">▼</span>
-            </div>
-            <div class="process-panel-body" id="process-panel-body">
-              <div class="process-timeline" id="process-timeline">
-                <div class="process-step step-active" id="step-init">
-                  <div class="step-dot"></div>
-                  <div class="step-content">
-                    <span class="step-text">正在连接AI服务...</span>
-                    <span class="step-time"></span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <!-- 最终回答区域 -->
-          <div class="message-bubble ai-bubble" id="final-answer-bubble" style="display:none;">
-            <div id="streaming-content"></div>
-            <span class="streaming-cursor">|</span>
-          </div>
-        </div>
-      </div>
-    `;
-
-    // 面板折叠/展开
-    const panelHeader = document.getElementById('process-panel-header');
-    if (panelHeader) {
-      panelHeader.onclick = () => {
-        panelCollapsed = !panelCollapsed;
-        const body = document.getElementById('process-panel-body');
-        const toggle = document.getElementById('process-panel-toggle');
-        if (body) body.style.display = panelCollapsed ? 'none' : 'block';
-        if (toggle) toggle.textContent = panelCollapsed ? '▶' : '▼';
-      };
-    }
-
-    // 添加步骤到时间线
-    function addStep(text, type) {
-      const timeline = document.getElementById('process-timeline');
-      if (!timeline) return;
-      const now = new Date();
-      const timeStr = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0') + ':' + now.getSeconds().toString().padStart(2,'0');
-      const stepId = 'step-' + Date.now();
-      const dotClass = type === 'error' ? 'step-dot-error' : type === 'success' ? 'step-dot-success' : type === 'tool' ? 'step-dot-tool' : 'step-dot-active';
-      const html = `
-        <div class="process-step step-${type || 'info'}" id="${stepId}">
-          <div class="step-dot ${dotClass}"></div>
-          <div class="step-content">
-            <span class="step-text">${text}</span>
-            <span class="step-time">${timeStr}</span>
-          </div>
-        </div>
-      `;
-      timeline.insertAdjacentHTML('beforeend', html);
-      // 滚动面板到底部
-      const body = document.getElementById('process-panel-body');
-      if (body) body.scrollTop = body.scrollHeight;
-      scrollToBottom();
-    }
-
-    // 更新面板标题
-    function updatePanelTitle(title) {
-      const el = document.getElementById('process-panel-title');
-      if (el) el.textContent = title;
-    }
-
-    // 启动动态省略号动画
-    let dotCount = 0;
-    let thinkingTextBase = 'AI正在连接';
-    const dotInterval = setInterval(() => {
-      dotCount = (dotCount + 1) % 4;
-      const dots = '.'.repeat(dotCount);
-      const titleEl = document.getElementById('process-panel-title');
-      if (titleEl) {
-        titleEl.textContent = thinkingTextBase + dots;
-      } else {
-        clearInterval(dotInterval);
-      }
-    }, 400);
-
-    deepseekApi.searchAgentStream(
-      data,
-      // onMessage - 接收流式数据
-      (parsed) => {
-        if (!hasReceivedData) {
-          hasReceivedData = true;
-          state.hasStreamContent = true;
-          emit("change");
-        }
-
-        // 处理状态事件
-        if (parsed.type === 'status') {
-          const msg = parsed.message || '';
-          thinkingTextBase = msg.replace(/\.{0,3}$/, '');
-          const titleEl = document.getElementById('process-panel-title');
-          if (titleEl) titleEl.textContent = thinkingTextBase + '.';
-          dotCount = 1;
-
-          // 根据状态添加步骤
-          if (msg.includes('准备')) {
-            addStep('正在准备系统提示词和工具定义...', 'info');
-          } else if (msg.includes('选择工具')) {
-            addStep('正在分析用户问题，选择合适的工具...', 'info');
-          } else if (msg.includes('思考')) {
-            addStep('AI正在思考中...', 'info');
-          } else if (msg.includes('调用AI')) {
-            addStep('正在调用AI模型...', 'info');
-          }
-          scrollToBottom();
-          return;
-        }
-
-        // 处理AI调用详情事件（后端发送的详细执行信息）
-        if (parsed.type === 'ai_calling') {
-          addStep(parsed.message, 'info');
-          updatePanelTitle(parsed.message);
-          scrollToBottom();
-          return;
-        }
-
-        if (parsed.type === 'ai_response') {
-          addStep(parsed.message, parsed.message.includes('工具调用') ? 'tool' : 'success');
-          scrollToBottom();
-          return;
-        }
-
-        // 处理错误事件
-        if (parsed.type === 'error') {
-          clearInterval(dotInterval);
-          const errMsg = parsed.message || 'AI调用失败';
-          const errDetail = parsed.detail || '';
-          addStep(`${errMsg}${errDetail ? ': ' + errDetail : ''}`, 'error');
-          updatePanelTitle('执行出错');
-          state.isLoading = false;
-          return;
-        }
-
-        // 处理工具调用事件
-        if (parsed.type === 'tool_call') {
-          currentIteration++;
-          const toolCall = {
-            id: parsed.tool_call_id,
-            functionName: parsed.function_name,
-            description: parsed.function_description,
-            endpoint: parsed.endpoint,
-            method: parsed.method,
-            service: parsed.service,
-            module: parsed.module,
-            arguments: parsed.arguments,
-            status: 'calling',
-            result: null
-          };
-          state.toolCalls.push(toolCall);
-          updatePanelTitle(`正在执行工具调用 #${currentIteration}`);
-
-          // 添加工具调用步骤
-          const methodBadge = parsed.method ? `[${parsed.method}]` : '';
-          const endpointInfo = parsed.endpoint ? ` ${parsed.endpoint}` : '';
-          addStep(`调用工具: ${parsed.function_description || parsed.function_name}${methodBadge}${endpointInfo}`, 'tool');
-
-          // 显示请求参数
-          if (parsed.arguments) {
-            try {
-              const argsStr = JSON.stringify(JSON.parse(parsed.arguments), null, 2);
-              addStep(`请求参数: ${argsStr}`, 'params');
-            } catch(e) {
-              addStep(`请求参数: ${parsed.arguments}`, 'params');
-            }
-          }
-
-          renderToolCalls();
-          scrollToBottom();
-          return;
-        }
-
-        // 处理工具结果事件
-        if (parsed.type === 'tool_result') {
-          const toolCall = state.toolCalls.find(t => t.id === parsed.tool_call_id);
-          if (toolCall) {
-            toolCall.status = 'completed';
-            toolCall.result = parsed.result;
-            renderToolCalls();
-
-            // 添加结果步骤
-            const resultPreview = formatToolResult(parsed.result);
-            const shortResult = resultPreview.length > 200 ? resultPreview.substring(0, 200) + '...' : resultPreview;
-            addStep(`返回结果: ${shortResult}`, 'success');
-          }
-          scrollToBottom();
-          return;
-        }
-
-        // 处理推理/思考过程（显示在面板中，折叠形式）
-        if (parsed.reasoning) {
-          fullReasoning += parsed.reasoning;
-          // 只在第一次收到思考内容时添加一个可折叠的步骤
-          const existingThinking = document.getElementById('step-thinking-block');
-          if (!existingThinking) {
-            const timeline = document.getElementById('process-timeline');
-            if (timeline) {
-              const now = new Date();
-              const timeStr = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0') + ':' + now.getSeconds().toString().padStart(2,'0');
-              const html = `
-                <div class="process-step step-thinking" id="step-thinking-block">
-                  <div class="step-dot step-dot-active"></div>
-                  <div class="step-content">
-                    <div class="thinking-block-header" onclick="this.parentElement.querySelector('.thinking-block-body').style.display = this.parentElement.querySelector('.thinking-block-body').style.display === 'none' ? 'block' : 'none'; this.querySelector('.thinking-toggle').textContent = this.parentElement.querySelector('.thinking-block-body').style.display === 'none' ? '▶' : '▼';">
-                      <span class="step-text" style="cursor:pointer;">AI思考过程 (点击展开)</span>
-                      <span class="thinking-toggle" style="font-size:11px;color:#909399;margin-left:4px;">▶</span>
-                      <span class="step-time">${timeStr}</span>
-                    </div>
-                    <div class="thinking-block-body" style="display:none;">
-                      <pre class="thinking-detail" id="thinking-detail-text"></pre>
-                    </div>
-                  </div>
-                </div>
-              `;
-              timeline.insertAdjacentHTML('beforeend', html);
-            }
-          }
-          // 追加思考内容
-          const detailEl = document.getElementById('thinking-detail-text');
-          if (detailEl) {
-            detailEl.textContent += parsed.reasoning;
-            detailEl.scrollTop = detailEl.scrollHeight;
-          }
-          scrollToBottom();
-          return;
-        }
-
-        // 处理正式内容
-        if (parsed.content && parsed.content !== '[DONE]') {
-          fullContent += parsed.content;
-
-          // 第一次收到内容时，隐藏过程面板并显示回答区域
-          if (fullContent.length === parsed.content.length) {
-            const bubble = document.getElementById('final-answer-bubble');
-            if (bubble) bubble.style.display = 'block';
-            // 自动折叠过程面板
-            const body = document.getElementById('process-panel-body');
-            const toggle = document.getElementById('process-panel-toggle');
-            if (body) body.style.display = 'none';
-            if (toggle) toggle.textContent = '▶';
-            updatePanelTitle(`执行完成 (${currentIteration}次工具调用)`);
-            addStep('正在生成最终答案...', 'success');
-          }
-
-          const contentDiv = document.getElementById('streaming-content');
-          if (contentDiv) {
-            contentDiv.innerHTML = fullContent.replace(/\n/g, '<br>');
-          }
-          scrollToBottom();
-        }
-
-        if (parsed.id) {
-          state.sessionid = parsed.id;
-        }
-      },
-      // onError - 错误处理
-      (error) => {
-        console.error('Agent Stream error:', error);
-        clearInterval(dotInterval);
-        state.isLoading = false;
-        state.toolCalls = [];
-        const streamingMsg = document.getElementById('streaming-message');
-        if (streamingMsg) {
-          streamingMsg.remove();
-        }
-        const errorMessage = {
-          id: Date.now(),
-          message_id: Date.now(),
-          role: 'assistant',
-          content: '抱歉，AI Agent处理请求时发生错误，请重试。',
-          format_type: 'plain',
-          message_type: 'text',
-          created_time: new Date(),
-          showReasoning: false,
-          isStreaming: false,
-          isThinking: false
-        };
-        state.messages = [...state.messages, errorMessage];
-        nextTick(() => { scrollToBottom(); });
-      },
-      // onComplete - 完成
-      (sessionId) => {
-        clearInterval(dotInterval);
-        state.isLoading = false;
-
-        const streamingMsg = document.getElementById('streaming-message');
-        if (streamingMsg) {
-          streamingMsg.remove();
-        }
-
-        if (sessionId && !state.sessionid) {
-          state.sessionid = sessionId;
-        }
-
-        // 将流式内容添加到消息列表（含执行过程）
-        const aiMessage = {
-          id: Date.now(),
-          message_id: Date.now(),
-          role: 'assistant',
-          content: fullContent,
-          reasoning: fullReasoning || '',
-          format_type: 'plain',
-          message_type: 'text',
-          created_time: new Date(),
-          showReasoning: false,
-          isStreaming: false,
-          isThinking: false,
-          // 保存执行过程数据
-          agentSteps: agentSteps.length > 0 ? agentSteps : null,
-          toolCalls: state.toolCalls.length > 0 ? [...state.toolCalls] : null
-        };
-        state.messages = [...state.messages, aiMessage];
-        state.toolCalls = [];
-
-        emit("change");
-        deepseekApi.getSession().then(res => {
-          state.sessions = res.data;
-        });
-        if (callback) {
-          callback(aiMessage);
-        }
-        nextTick(() => { scrollToBottom(); });
-      }
-    );
+}
+// 工具返回结果：同时给出「摘要」与可展开的明细
+function summarizeToolResult(raw) {
+  if (raw == null || raw === '') return { ok: true, summary: '无返回内容', text: '' };
+  let parsed = null;
+  try {
+    parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch (e) {
+    parsed = null;
   }
-
-  // 渲染工具调用列表（折叠卡片）
-  function renderToolCalls() {
-    // 工具调用已在addStep中实时渲染到时间线，这里不需要额外处理
-  }
-
-  // HTML转义
-  function escapeHtml(str) {
-    if (!str) return '';
-    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
-  // 格式化工具结果 - 展示实际数据
-  function formatToolResult(result) {
-    try {
-      const parsed = JSON.parse(result);
-      if (parsed.success) {
-        // 展示实际返回数据，而非只显示"查询成功"
-        if (parsed.data) {
-          const data = parsed.data;
-          // 如果是分页数据，展示records
-          if (data.records && Array.isArray(data.records)) {
-            const count = data.total || data.records.length;
-            const preview = data.records.slice(0, 3);
-            let previewJson = JSON.stringify(preview, null, 2);
-            if (data.records.length > 3) {
-              previewJson = previewJson.replace(/\]$/, ',\n  ...(还有' + (data.records.length - 3) + '条)');
-            }
-            return '共' + count + '条记录\n' + previewJson;
-          }
-          // 如果data是数组
-          if (Array.isArray(data)) {
-            const preview = data.slice(0, 3);
-            let previewJson = JSON.stringify(preview, null, 2);
-            if (data.length > 3) {
-              previewJson = previewJson.replace(/\]$/, ',\n  ...(还有' + (data.length - 3) + '条)');
-            }
-            return '共' + data.length + '条\n' + previewJson;
-          }
-          // 其他情况展示完整data
-          const dataStr = JSON.stringify(data, null, 2);
-          if (dataStr.length > 1000) {
-            return dataStr.substring(0, 1000) + '\n...(已截断)';
-          }
-          return dataStr;
-        }
-        return parsed.message || '查询成功（无数据）';
-      } else {
-        return parsed.error || parsed.message || '查询失败';
-      }
-    } catch (e) {
-      if (result.length > 500) {
-        return result.substring(0, 500) + '\n...(已截断)';
-      }
-      return result;
+  if (parsed && typeof parsed === 'object') {
+    const ok = parsed.success !== false && !parsed.error;
+    const data = parsed.data !== undefined ? parsed.data : parsed;
+    let summary = ok ? '查询成功' : (parsed.error || parsed.message || '执行失败');
+    if (data && Array.isArray(data.records)) {
+      summary = `共 ${data.total != null ? data.total : data.records.length} 条记录`;
+    } else if (Array.isArray(data)) {
+      summary = `共 ${data.length} 条记录`;
+    } else if (parsed.message) {
+      summary = parsed.message;
     }
+    let text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    if (text && text.length > 4000) text = text.slice(0, 4000) + '\n…（已截断）';
+    return { ok, summary: String(summary).slice(0, 60), text: text || '' };
   }
-
-	function handleSubmit(){
-		var data={};
-		if(state.message) {
-			// 构建用户消息对象
-			const userMessage = {
-				message_id: Date.now(),
-				role: 'user',
-				content: state.message,
-				format_type: 'plain',
-				message_type: 'text',
-				created_time: new Date()
-			};
-
-			// 追加用户消息到现有历史（保留之前的对话）
-			state.messages = [...state.messages, userMessage];
-
-			// 清空输入框
-			state.message = "";
-
-			// 清空流式消息容器
-			const container = document.getElementById('streaming-container');
-			if (container) {
-				container.innerHTML = '';
-			}
-
-			// 滚动到底部
-			nextTick(() => {
-				scrollToBottom();
-			});
-
-			// 发送完整的历史消息给后端（保持上下文连贯）
-			data.messages = state.messages.map(msg => ({
-				"role": msg.role,
-				"content": msg.content
-			}));
-
-			// 获取当前页面路径和页面标题
-			const currentPath = window.location.hash ? window.location.hash.substring(1) : window.location.pathname;
-			data.currentPage = currentPath;
-			
-			// 获取当前路由的页面标题（用于查询帮助文档）
-			const pageTitle = route.meta?.title || '';
-			data.pageTitle = pageTitle;
-
-			// 加载帮助文档库和当前页面的帮助文档内容
-			Promise.all([
-				loadHelpDocLibrary(),
-				loadCurrentPageHelpDoc(currentPath)
-			]).then(([helpDocs, currentHelpDoc]) => {
-				if (helpDocs) {
-					// 传递整个帮助文档库（转换为JSON字符串）
-					data.helpDocLibrary = JSON.stringify(helpDocs);
-					// 同时传递当前页面的帮助文档URL
-					const currentHelp = helpDocs.find(d => d.name === pageTitle);
-					if (currentHelp && currentHelp.value) {
-						data.helpDocUrl = currentHelp.value;
-					}
-				}
-				
-				// 传递当前页面的帮助文档内容
-				if (currentHelpDoc) {
-					data.currentHelpDoc = JSON.stringify(currentHelpDoc);
-				}
-				
-				// 根据模式选择提交方式
-				if (agentMode.value) {
-					// Agent模式：自动调用系统接口
-					submitAgentStream(data);
-				} else if (streamEnabled.value) {
-					// 普通流式模式
-					submitStream(data);
-				} else {
-					// 同步模式
-					submit(data);
-				}
-			});
-		}
-	}
-	
-	// 加载整个帮助文档库（带缓存）
-	async function loadHelpDocLibrary() {
-		// 如果已缓存，直接返回
-		if (helpDocLibrary !== null) {
-			return helpDocLibrary;
-		}
-		try {
-			const res = await listDictsByCode('helppage');
-			if (res.data && Array.isArray(res.data)) {
-				// 只保留name和value字段，减少数据量
-				helpDocLibrary = res.data
-					.filter(d => d.name && d.value)
-					.map(d => ({
-						name: d.name,
-						url: d.value
-					}));
-				return helpDocLibrary;
-			}
-		} catch (e) {
-			console.warn('获取帮助文档库失败:', e);
-		}
-		return null;
-	}
-	
-	// 加载当前页面的帮助文档内容
-	async function loadCurrentPageHelpDoc(path) {
-		try {
-			const res = await getHelpDocByPath(path);
-			if (res.data) {
-				return {
-					docKey: res.data.docKey,
-					title: res.data.title,
-					content: res.data.content,
-					category: res.data.category
-				};
-			}
-		} catch (e) {
-			console.warn('获取当前页面帮助文档失败:', e);
-		}
-		return null;
-	}
- function handleSession(session){
-	 // 加载历史消息时，添加 reasoning 相关字段
-	 state.messages = session.messages.map(msg => ({
-		 ...msg,
-		 reasoning: msg.reasoning_content || msg.reasoning || '',
-		 showReasoning: false,
-		 isStreaming: false,
-		 isThinking: false
-	 }));
-	 state.sessionid=session.id;
-	 nextTick(()=>{
-		 scrollToBottom();
-	 })
-	 
- }
- function handleContent(content){
-	 state.message=state.message+" "+content;
- }
- function handleAddSession(){
-	 state.messages=messages.value = [
-										{
-										  message_id: 1,
-										  role: 'assistant',
-										  content: '你好！我是AI助手，我可以帮助你解答问题。请问有什么可以帮您的？',
-										  format_type: 'plain',
-										  message_type: 'text',
-										  created_time: new Date()
-										}
-									  ];
-	 state.sessionid=null;
- }
- 
- // 清空历史消息
- function handleClearHistory(){
-   // 删除当前会话（如果有的话）
-   const currentSessionId = state.sessionid;
-   if (currentSessionId) {
-     deepseekApi.deleteSession(currentSessionId).catch(err => {
-       console.error('删除会话失败:', err);
-     });
-   }
-   
-   state.messages = [];
-   state.sessionid = null;
-   // 清空流式消息容器
-   const container = document.getElementById('streaming-container');
-   if (container) {
-     container.innerHTML = '';
-   }
- }
- 
- // 删除单个会话
- function handleDeleteSession(session){
-   deepseekApi.deleteSession(session.id).then(() => {
-     // 从列表中移除
-     state.sessions = state.sessions.filter(s => s.id !== session.id);
-     // 如果删除的是当前会话，清空消息
-     if (state.sessionid === session.id) {
-       state.messages = [];
-       state.sessionid = null;
-       const container = document.getElementById('streaming-container');
-       if (container) {
-         container.innerHTML = '';
-       }
-     }
-   }).catch(err => {
-     console.error('删除会话失败:', err);
-   });
- }
- 
-function scrollToBottom(){
-	if (messagesWrapperRef.value) {
-		messagesWrapperRef.value.scrollTop = messagesWrapperRef.value.scrollHeight;
-	}
+  const text = String(raw);
+  return {
+    ok: true,
+    summary: text.length > 60 ? text.slice(0, 60) + '…' : text,
+    text: text.length > 4000 ? text.slice(0, 4000) + '\n…（已截断）' : text
+  };
 }
 
-// 自动调整文本框高度
-watch(state.messages, () => {
-  nextTick(() => {
-    if (textareaRef.value) {
-      textareaRef.value.style.height = 'auto'
-      textareaRef.value.style.height = Math.min(textareaRef.value.scrollHeight, 120) + 'px'
+/* ---------------- 欢迎页内容 ---------------- */
+const capabilities = computed(() => {
+  const page = pageTitle.value;
+  return [
+    {
+      icon: DataAnalysis,
+      title: '经营数据',
+      desc: '库存 · 销量 · 订单',
+      prompt: '帮我盘点当前库存预警的 SKU，并按补货优先级排序'
+    },
+    {
+      icon: TrendCharts,
+      title: '广告诊断',
+      desc: '花费 · ACOS · 投放',
+      prompt: '本月广告 ACOS 最高的 5 个 SKU 是哪些？给出优化建议'
+    },
+    {
+      icon: Coin,
+      title: '利润核算',
+      desc: 'SKU 利润 · 结算差异',
+      prompt: '哪些 SKU 最近 30 天利润率为负？列出主要原因'
+    },
+    {
+      icon: QuestionFilled,
+      title: '系统操作',
+      desc: '页面用法 · 字段答疑',
+      prompt: page ? `「${page}」这个页面怎么操作？关键字段分别代表什么？` : '这个系统的商品和库存应该怎么维护？'
     }
-  })
-})
+  ];
+});
 
+const suggestions = computed(() => {
+  const base = [
+    '今天有哪些 SKU 库存低于安全水位？',
+    '近 7 天销量趋势怎么样？',
+    '哪些广告活动在花钱但没有转化？',
+    '帮我总结本周需要重点关注的经营异常'
+  ];
+  if (pageTitle.value) base.unshift(`「${pageTitle.value}」页面怎么用？`);
+  return base.slice(0, 5);
+});
 
-// 初始化示例消息
-onMounted(async () => {
-  // 获取当前页面路径
+/* ---------------- 会话列表 ---------------- */
+function normalizeSession(s) {
+  const msgs = Array.isArray(s.messages) ? s.messages : [];
+  return {
+    ...s,
+    title: s.title || '新会话',
+    messages: msgs,
+    count: msgs.length,
+    _time: s.opttime || s.createtime,
+    timeText: shortTime(s.opttime || s.createtime)
+  };
+}
+
+function loadSessions() {
+  sidebarLoading.value = true;
+  return deepseekApi.getSession()
+    .then(res => {
+      sessions.value = (res.data || []).map(normalizeSession);
+    })
+    .catch(() => {})
+    .finally(() => { sidebarLoading.value = false; });
+}
+
+const groupedSessions = computed(() => {
+  const kw = sessionKeyword.value.trim().toLowerCase();
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const buckets = [
+    { key: 'today', label: '今天', items: [] },
+    { key: 'yesterday', label: '昨天', items: [] },
+    { key: 'week', label: '近 7 天', items: [] },
+    { key: 'older', label: '更早', items: [] }
+  ];
+  const sorted = [...sessions.value].sort((a, b) => (toDate(b._time)?.getTime() || 0) - (toDate(a._time)?.getTime() || 0));
+  for (const s of sorted) {
+    if (kw && !String(s.title).toLowerCase().includes(kw)) continue;
+    const t = toDate(s._time)?.getTime() || 0;
+    const idx = t >= startOfToday ? 0
+      : t >= startOfToday - 86400000 ? 1
+        : t >= startOfToday - 7 * 86400000 ? 2 : 3;
+    buckets[idx].items.push(s);
+  }
+  return buckets.filter(b => b.items.length);
+});
+
+function toMessage(m) {
+  const role = m.role === 'system' ? 'user' : (m.role || 'assistant');
+  return {
+    id: m.message_id || m.id || uid(),
+    role,
+    content: m.content || '',
+    reasoning: m.reasoning_content || m.reasoningContent || m.reasoning || '',
+    created_time: m.createtime || m.created_time || m.createTime || new Date(),
+    showReasoning: false,
+    steps: null,
+    panelOpen: false
+  };
+}
+
+function openSession(s) {
+  runSeq += 1;
+  if (abortController) {
+    abortController.abort();
+    abortController = null;
+  }
+  stopTicker();
+  isLoading.value = false;
+  resetLive();
+  sessionid.value = s.id;
+  messages.value = (s.messages || []).map(toMessage).filter(m => m.content);
+  sideOpen.value = false;
+  nextTick(() => scrollToBottom(true));
+}
+
+function newSession() {
+  runSeq += 1;
+  if (abortController) {
+    abortController.abort();
+    abortController = null;
+  }
+  stopTicker();
+  resetLive();
+  isLoading.value = false;
+  messages.value = [];
+  sessionid.value = null;
+  sideOpen.value = false;
+  nextTick(() => {
+    autosize();
+    textareaRef.value?.focus();
+  });
+}
+
+function removeSession(s) {
+  ElMessageBox.confirm('删除后该会话的历史消息将无法恢复，确定删除？', '删除会话', {
+    type: 'warning',
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    confirmButtonClass: 'el-button--danger'
+  }).then(() => {
+    deepseekApi.deleteSession(s.id).then(() => {
+      sessions.value = sessions.value.filter(item => item.id !== s.id);
+      if (sessionid.value === s.id) newSession();
+      ElMessage.success('会话已删除');
+    }).catch(() => ElMessage.error('删除失败，请稍后重试'));
+  }).catch(() => {});
+}
+
+/* ---------------- 发送与流式处理 ---------------- */
+function usePrompt(text) {
+  if (!text) return;
+  sendMessage(text);
+}
+
+function onEnter(e) {
+  if (!e) return;
+  // 中文输入法确认候选词时不发送，也不阻止默认行为
+  if (e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  handleSubmit();
+}
+
+function handleSubmit() {
+  if (isLoading.value) return;
+  const text = message.value.trim();
+  if (!text) return;
+  sendMessage(text);
+}
+
+function sendMessage(text, opts = {}) {
+  if (isLoading.value) return;
+  if (opts.pushUser !== false) {
+    messages.value.push({ id: uid(), role: 'user', content: text, created_time: new Date() });
+  }
+  message.value = '';
+  stickToBottom.value = true;
+  isLoading.value = true;
+  const seq = ++runSeq;
+  nextTick(() => {
+    autosize();
+    scrollToBottom(true);
+  });
+
+  const payload = { messages: [] };
+  if (!sessionid.value) {
+    const history = messages.value.filter(m => m.role === 'user' || (m.role === 'assistant' && m.content && !m.error));
+    payload.messages = history.map(m => ({ role: m.role, content: m.content }));
+  } else {
+    // 会话已存在：后端会从库里加载历史，只发送本轮新消息，避免上下文重复
+    payload.messages = [{ role: 'user', content: text }];
+  }
+
+  applyDefaults(payload);
+  buildContext(payload).then(() => {
+    if (seq !== runSeq) return;
+    if (agentMode.value && !isProduct.value) {
+      runAgent(payload);
+    } else if (streamEnabled.value) {
+      runStream(payload);
+    } else {
+      runSync(payload);
+    }
+  });
+}
+
+// 与后端 DTO 对齐的公共参数（原实现散落在各 submit 中）
+function applyDefaults(payload) {
+  Object.assign(payload, {
+    model: search_model.value,
+    frequencyPenalty: 0,
+    maxTokens: 4096,
+    presencePenalty: 0,
+    responseFormat: { type: 'json_object' },
+    stop: null,
+    stream: true,
+    streamOptions: null,
+    temperature: 1,
+    topP: 1,
+    tools: null,
+    toolChoice: 'none',
+    logprobs: false,
+    topLogprobs: null,
+    sessionId: payload.sessionId || sessionid.value || null
+  });
+  return payload;
+}
+
+async function buildContext(payload) {
   const currentPath = window.location.hash ? window.location.hash.substring(1) : window.location.pathname;
-  const pageTitle = route.meta?.title || '';
-  console.log('[AI助手] 当前页面路径:', currentPath, '页面标题:', pageTitle);
-  
-  // 尝试获取当前页面的帮助文档
-  let helpDocContent = null;
+  const title = pageTitle.value;
+  payload.currentPage = currentPath;
+  payload.pageTitle = title;
   try {
-    const res = await getHelpDocByPath(currentPath);
-    console.log('[AI助手] 帮助文档API响应:', res);
-    if (res.data && res.data.content) {
-      helpDocContent = res.data.content;
-      console.log('[AI助手] 获取到帮助文档内容');
+    const [helpDocs, currentHelpDoc] = await Promise.all([
+      loadHelpDocLibrary(),
+      loadCurrentPageHelpDoc(currentPath)
+    ]);
+    if (helpDocs) {
+      payload.helpDocLibrary = JSON.stringify(helpDocs);
+      const currentHelp = helpDocs.find(d => d.name === title);
+      if (currentHelp && currentHelp.value) payload.helpDocUrl = currentHelp.value;
+    }
+    if (currentHelpDoc) payload.currentHelpDoc = JSON.stringify(currentHelpDoc);
+  } catch (e) {
+    console.warn('[AI助手] 页面帮助文档加载失败', e);
+  }
+  return payload;
+}
+
+function resetLive() {
+  live.active = false;
+  live.content = '';
+  live.reasoning = '';
+  live.steps = [];
+  live.toolCount = 0;
+  live.startedAt = 0;
+  live.elapsed = 0;
+  live.phase = '';
+  live.error = '';
+  live.hasContent = false;
+  live.panelOpen = true;
+  live.showReasoning = false;
+}
+
+function startTicker() {
+  stopTicker();
+  ticker = setInterval(() => {
+    if (live.active && live.startedAt) live.elapsed = Date.now() - live.startedAt;
+  }, 500);
+}
+function stopTicker() {
+  if (ticker) {
+    clearInterval(ticker);
+    ticker = null;
+  }
+}
+
+function pushStep(step) {
+  const last = live.steps[live.steps.length - 1];
+  if (last && step.dedupeKey && last.dedupeKey === step.dedupeKey) {
+    if (step.ts) last.ts = step.ts;
+    if (step.detail) last.detail = step.detail;
+    return last;
+  }
+  const item = { id: uid(), status: 'done', ts: nowClock(), ...step };
+  live.steps.push(item);
+  if (live.steps.length > 60) live.steps.shift();
+  return item;
+}
+
+function cleanAiResponse(message) {
+  const raw = String(message || '').replace(/^第\d+轮:\s*/, '').trim();
+  if (!raw) return '';
+  if (/无内容/.test(raw)) return /包含工具调用/.test(raw) ? '已发起工具调用' : '';
+  const len = /内容\s*(\d+)\s*字/.exec(raw);
+  if (len) return `输出 ${len[1]} 字`;
+  return raw.length > 48 ? raw.slice(0, 48) + '…' : raw;
+}
+
+function handleAgentEvent(p) {
+  if (!p || typeof p !== 'object') return;
+  if (p.id) sessionid.value = p.id;
+
+  // 状态事件：只更新阶段文案 + 关键里程碑，避免把同一句话重复堆进时间线
+  if (p.type === 'status') {
+    const msg = String(p.message || '').replace(/[.。]+$/, '').trim();
+    if (msg) live.phase = msg;
+    if (p.status === 'selecting_tools') {
+      pushStep({ kind: 'status', title: '分析问题，选择可用工具', dedupeKey: 'selecting_tools' });
+    } else if (p.status === 'thinking') {
+      pushStep({ kind: 'status', title: msg || '模型思考中', dedupeKey: 'thinking:' + msg });
+    }
+    return;
+  }
+
+  if (p.type === 'ai_calling') {
+    const raw = String(p.message || '');
+    const round = /第(\d+)轮/.exec(raw);
+    pushStep({
+      kind: 'model',
+      title: round ? `第 ${round[1]} 轮 · 调用模型` : '调用模型',
+      detail: search_model.value,
+      status: 'running',
+      dedupeKey: round ? 'model:' + round[1] : 'model:' + Date.now()
+    });
+    live.phase = '模型推理中';
+    return;
+  }
+
+  if (p.type === 'ai_response') {
+    const last = [...live.steps].reverse().find(s => s.kind === 'model' && s.status === 'running');
+    if (last) {
+      last.status = 'done';
+      last.detail = cleanAiResponse(p.message) || last.detail;
+    }
+    return;
+  }
+
+  if (p.type === 'tool_call') {
+    live.toolCount += 1;
+    const name = p.function_description || p.function_name || '工具';
+    pushStep({
+      kind: 'tool',
+      title: `调用 · ${name}`,
+      detail: p.endpoint || p.function_name,
+      meta: { method: p.method, endpoint: p.endpoint, service: p.service, module: p.module, name: p.function_name },
+      args: prettyJson(p.arguments),
+      status: 'running',
+      dedupeKey: 'tool:' + uid()
+    });
+    live.phase = `正在执行：${name}`;
+    return;
+  }
+
+  if (p.type === 'tool_result') {
+    let step = [...live.steps].reverse().find(s => s.kind === 'tool' && s.status === 'running');
+    if (!step) {
+      step = pushStep({
+        kind: 'tool',
+        title: `调用 · ${p.function_name || '工具'}`,
+        detail: p.endpoint || p.function_name,
+        meta: { endpoint: p.endpoint, name: p.function_name },
+        status: 'running',
+        dedupeKey: 'tool:' + uid()
+      });
+    }
+    const r = summarizeToolResult(p.result);
+    step.status = r.ok ? 'done' : 'error';
+    step.result = r.text;
+    step.resultSummary = r.summary;
+    return;
+  }
+
+  if (p.type === 'error') {
+    const detail = p.detail ? `：${p.detail}` : '';
+    live.error = `${p.message || 'AI 调用失败'}${detail}`;
+    pushStep({ kind: 'error', title: live.error, status: 'error', dedupeKey: 'error:' + uid() });
+    live.phase = '执行出错';
+    return;
+  }
+
+  if (p.reasoning) {
+    live.reasoning += p.reasoning;
+    return;
+  }
+
+  if (p.content && p.content !== '[DONE]') {
+    if (!live.hasContent) {
+      live.hasContent = true;
+      live.panelOpen = false;
+      live.phase = '正在生成回答';
+      pushStep({ kind: 'done', title: '开始生成回答', status: 'done', dedupeKey: 'answer' });
+    }
+    live.content += p.content;
+  }
+}
+
+function runAgent(payload) {
+  payload.agentMode = true;
+  resetLive();
+  live.active = true;
+  live.startedAt = Date.now();
+  live.phase = '正在连接 AI 服务';
+  isLoading.value = true;
+  startTicker();
+
+  const controller = new AbortController();
+  abortController = controller;
+  const seq = ++runSeq;
+  let first = false;
+  let finished = false;
+  let flushTimer = null;
+
+  const finish = (opts) => {
+    if (finished || seq !== runSeq) return;
+    finished = true;
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    finalizeLive(opts);
+  };
+
+  deepseekApi.searchAgentStream(payload, {
+    signal: controller.signal,
+    onMessage: (p) => {
+      if (!first) {
+        first = true;
+        emit('change');
+      }
+      handleAgentEvent(p);
+      if (live.active && stickToBottom.value && !flushTimer) {
+        flushTimer = setTimeout(() => {
+          flushTimer = null;
+          scrollToBottom();
+        }, 90);
+      }
+    },
+    onError: (err) => finish({ error: err?.message || '网络异常，请稍后重试' }),
+    onComplete: (sid) => {
+      if (sid) sessionid.value = sid;
+      finish({});
+    },
+    onAbort: () => finish({ stopped: true })
+  });
+}
+
+function runStream(payload, cb) {
+  resetLive();
+  live.active = true;
+  live.startedAt = Date.now();
+  live.phase = '正在生成回答';
+  live.panelOpen = false;
+  isLoading.value = true;
+  startTicker();
+
+  const controller = new AbortController();
+  abortController = controller;
+  const seq = ++runSeq;
+  let first = false;
+  let finished = false;
+  let flushTimer = null;
+
+  const finish = (opts) => {
+    if (finished || seq !== runSeq) return;
+    finished = true;
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    finalizeLive(opts, cb);
+  };
+
+  deepseekApi.searchStream(payload, {
+    signal: controller.signal,
+    onMessage: (p) => {
+      if (!first) {
+        first = true;
+        emit('change');
+      }
+      if (p.id) sessionid.value = p.id;
+      if (p.reasoning) live.reasoning += p.reasoning;
+      if (p.content && p.content !== '[DONE]') live.content += p.content;
+      if (!flushTimer && stickToBottom.value) {
+        flushTimer = setTimeout(() => {
+          flushTimer = null;
+          scrollToBottom();
+        }, 90);
+      }
+    },
+    onError: (err) => finish({ error: err?.message || '网络异常，请稍后重试' }),
+    onComplete: (sid) => {
+      if (sid) sessionid.value = sid;
+      finish({});
+    },
+    onAbort: () => finish({ stopped: true })
+  });
+}
+
+function runSync(payload) {
+  payload.stream = false;
+  isLoading.value = true;
+  deepseekApi.search(payload).then(res => {
+    const data = res.data;
+    if (data?.messages?.length) {
+      const last = data.messages[data.messages.length - 1];
+      messages.value.push(toMessage({ ...last, created_time: new Date() }));
+    }
+    if (data?.id) sessionid.value = data.id;
+    emit('change');
+  }).catch(err => {
+    messages.value.push({
+      id: uid(),
+      role: 'assistant',
+      content: `请求失败：${err?.message || '未知错误'}`,
+      created_time: new Date(),
+      error: true,
+      procStatus: 'error',
+      panelOpen: false
+    });
+  }).finally(() => {
+    isLoading.value = false;
+    scrollToBottom(true);
+  });
+}
+
+function finalizeLive({ stopped = false, error = '' } = {}, cb) {
+  stopTicker();
+  isLoading.value = false;
+  abortController = null;
+
+  const hasPayload = live.content || live.reasoning || live.steps.length;
+  if (!hasPayload && !error && !stopped) {
+    resetLive();
+    return;
+  }
+
+  const content = live.content
+    || (error ? `请求失败：${error}` : stopped ? '已停止生成。' : '（模型未返回内容，请重试）');
+  const status = error ? 'error' : stopped ? 'stopped' : 'done';
+  const msg = {
+    id: uid(),
+    role: 'assistant',
+    content,
+    reasoning: live.reasoning,
+    created_time: new Date(),
+    showReasoning: false,
+    steps: live.steps.map(s => ({
+      ...s,
+      status: s.status === 'running' ? (error ? 'error' : 'done') : s.status,
+      openArgs: false,
+      openResult: false
+    })),
+    toolCount: live.toolCount,
+    elapsedMs: live.startedAt ? Date.now() - live.startedAt : 0,
+    stopped,
+    error,
+    procStatus: status,
+    panelOpen: false
+  };
+  messages.value.push(msg);
+  resetLive();
+  emit('change');
+  scrollToBottom(true);
+  if (cb) cb(msg);
+  if (!isProduct.value) loadSessions();
+}
+
+function handleStop() {
+  if (abortController) {
+    abortController.abort();
+    abortController = null;
+  } else if (isLoading.value) {
+    runSeq += 1;
+    isLoading.value = false;
+    stopTicker();
+    resetLive();
+  }
+}
+
+/* ---------------- 产品分析弹窗兼容 ---------------- */
+function show(dataRow, ftype, callback) {
+  if (!dataRow) return;
+  if (ftype === 'addMsg') {
+    const text = typeof dataRow === 'string' ? dataRow : dataRow.content;
+    if (!text) return;
+    messages.value.push({ id: uid(), role: 'user', content: text, created_time: new Date() });
+    const payload = applyDefaults({
+      messages: sessionid.value
+        ? [{ role: 'user', content: text }]
+        : [{ role: 'system', content: String(dataRow.title || '商品数据分析') }, { role: 'user', content: text }]
+    });
+    nextTick(() => scrollToBottom(true));
+    runStream(payload, callback);
+    return;
+  }
+  if (ftype === 'initMsg') {
+    const targetTitle = dataRow.title || '商品分析';
+    loadSessions().then(() => {
+      const existing = sessions.value.find(s => s.title === targetTitle && (s.messages?.length || 0) < 60);
+      if (existing) {
+        sessionid.value = existing.id;
+        const userMessage = { id: uid(), role: 'user', content: dataRow.content, created_time: new Date() };
+        messages.value = [...(existing.messages || []).map(toMessage).filter(m => m.content), userMessage];
+        const payload = applyDefaults({
+          messages: [{ role: 'user', content: dataRow.content }],
+          sessionId: existing.id
+        });
+        nextTick(() => scrollToBottom(true));
+        runStream(payload, callback);
+      } else {
+        sessionid.value = null;
+        messages.value = [{ id: uid(), role: 'user', content: dataRow.content, created_time: new Date() }];
+        const payload = applyDefaults({
+          messages: [
+            { role: 'system', content: targetTitle },
+            { role: 'system', content: dataRow.content }
+          ]
+        });
+        nextTick(() => scrollToBottom(true));
+        runStream(payload, callback);
+      }
+    });
+  }
+}
+
+function handleClearHistory() {
+  const current = sessionid.value;
+  if (current) {
+    deepseekApi.deleteSession(current).catch(err => console.error('删除会话失败:', err));
+  }
+  runSeq += 1;
+  if (abortController) {
+    abortController.abort();
+    abortController = null;
+  }
+  stopTicker();
+  isLoading.value = false;
+  messages.value = [];
+  sessionid.value = null;
+  resetLive();
+  if (!isProduct.value) loadSessions();
+}
+
+/* ---------------- 帮助文档 ---------------- */
+async function loadHelpDocLibrary() {
+  if (helpDocLibrary !== null) return helpDocLibrary;
+  try {
+    const res = await listDictsByCode('helppage');
+    if (res.data && Array.isArray(res.data)) {
+      helpDocLibrary = res.data
+        .filter(d => d.name && d.value)
+        .map(d => ({ name: d.name, value: d.value }));
+      return helpDocLibrary;
     }
   } catch (e) {
-    console.warn('[AI助手] 获取帮助文档失败:', e);
+    console.warn('[AI助手] 获取帮助文档库失败:', e);
   }
-  
-  // 根据是否是抽屉模式设置欢迎消息
-  let welcomeContent = '你好！我是AI助手，我可以帮助你查询业务数据和解答问题。请问有什么可以帮您的？';
-  
-  if (drawerMode) {
-    if (helpDocContent) {
-      // 有帮助文档时，显示详细内容
-      welcomeContent = `**当前页面：${pageTitle || currentPath}**\n\n${helpDocContent}`;
-    } else {
-      // 没有帮助文档时，根据路径生成简要介绍
-      const pathParts = currentPath.split('/').filter(p => p);
-      const moduleMap = {
-        'amazon': 'Amazon平台',
-        'erp': 'ERP系统',
-        'finance': '财务模块',
-        'sys': '系统设置',
-        'purchase': '采购管理',
-        'inventory': '库存管理',
-        'ship': '发货管理',
-        'warehouse': '仓库管理',
-        'order': '订单管理',
-        'profit': '利润分析',
-        'report': '报表',
-        'sale': '销售',
-        'advertising': '广告管理'
+  return null;
+}
+
+async function loadCurrentPageHelpDoc(path) {
+  try {
+    const res = await getHelpDocByPath(path);
+    if (res.data) {
+      return {
+        docKey: res.data.docKey,
+        title: res.data.title,
+        content: res.data.content,
+        category: res.data.category
       };
-      
-      // 尝试从路径中提取模块信息
-      let moduleDesc = '';
-      for (const part of pathParts) {
-        if (moduleMap[part]) {
-          moduleDesc += moduleMap[part] + ' > ';
-        }
-      }
-      if (moduleDesc.endsWith(' > ')) {
-        moduleDesc = moduleDesc.slice(0, -3);
-      }
-      
-      welcomeContent = `**当前页面：${pageTitle || moduleDesc || currentPath}**\n\n` +
-        `欢迎使用AI智能助手！我可以帮助您：\n\n` +
-        `- 查询业务数据（库存、订单、采购等）\n` +
-        `- 解答系统操作问题\n` +
-        `- 分析销售趋势和数据\n\n` +
-        `请问有什么可以帮您的？`;
     }
+  } catch (e) {
+    console.warn('[AI助手] 获取当前页面帮助文档失败:', e);
   }
-  
-  state.messages = [
-    {
-      message_id: 1,
-      role: 'assistant',
-      content: welcomeContent,
-      format_type: 'markdown',
-      message_type: 'text',
-      created_time: new Date()
+  return null;
+}
+
+/* ---------------- 交互与滚动 ---------------- */
+function setAgent(value) {
+  agentMode.value = value;
+}
+
+function autosize() {
+  const el = textareaRef.value;
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 168) + 'px';
+}
+
+function onScroll() {
+  const el = scrollRef.value;
+  if (!el) return;
+  stickToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  showScrollBtn.value = !stickToBottom.value && el.scrollHeight > el.clientHeight + 120;
+}
+
+function scrollToBottom(force = false) {
+  nextTick(() => {
+    const el = scrollRef.value;
+    if (!el) return;
+    if (force || stickToBottom.value) el.scrollTop = el.scrollHeight;
+  });
+}
+
+async function copyText(text, label = '内容') {
+  if (!text) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
     }
-  ]
-  deepseekApi.getSession().then(res=>{
-	  state.sessions=res.data;
-  });
-  deepseekApi.getKey().then(res=>{
-  	  state.searchKeys=res.data;
-  });
+    ElMessage.success(`${label}已复制`);
+  } catch (e) {
+    ElMessage.error('复制失败，请手动选择文本');
+  }
+}
 
+watch(message, () => nextTick(autosize));
+watch(agentMode, (v) => localStorage.setItem('aec.ai.agent', v ? '1' : '0'));
+watch(search_model, (v) => localStorage.setItem('aec.ai.model', v));
 
-  
-})
- function show(dataRow,ftype,callback){
-   // 默认使用流式模式
-   state.streamEnabled = true;
-   
-   if(ftype=="addMsg"){
-     var data={};
-		var messages=[];
-     state.message=dataRow;
-		if(state.message) {
-			messages.push({"role":"system","content":state.message});
-       data.messages=messages;
-       // 使用流式提交
-       submitStream(data,callback);
-     }
-   }else if(ftype=="initMsg"){
-     // 获取会话列表，查找匹配的会话
-     deepseekApi.getSession().then(res=>{
-       state.sessions=res.data;
-       
-       // 查找标题匹配且消息数不超过30轮的会话
-       const targetTitle = dataRow.title;
-       const existingSession = state.sessions.find(session => {
-         if (session.title !== targetTitle) return false;
-         // 检查消息数量（每轮包含用户消息和AI回复）
-         const messageCount = session.messages ? session.messages.length : 0;
-         return messageCount < 60; // 30轮 = 60条消息
-       });
-       
-       if (existingSession) {
-         // 使用现有会话
-         state.sessionid = existingSession.id;
-         
-         // 将当前信息作为新的用户消息
-         const userMessage = {
-           message_id: Date.now(),
-           role: 'user',
-           content: dataRow.content,
-           format_type: 'plain',
-           message_type: 'text',
-           created_time: new Date()
-         };
-         
-         // 一次性更新消息列表，减少重渲染
-         state.messages = [
-           ...existingSession.messages.map(msg => ({
-             ...msg,
-             role: msg.role === 'system' ? 'user' : msg.role,
-             reasoning: msg.reasoning_content || msg.reasoning || '',
-             showReasoning: false,
-             isStreaming: false,
-             isThinking: false
-           })),
-           userMessage
-         ];
-         
-         nextTick(() => {
-           scrollToBottom();
-         });
-         
-         // 发送给AI继续对话
-         var data={};
-         var messages=[];
-         // 添加历史消息到请求中（使用原始角色）
-         existingSession.messages.forEach(msg => {
-           messages.push({"role": msg.role, "content": msg.content});
-         });
-         // 添加当前用户消息
-         messages.push({"role":"user","content": dataRow.content});
-         data.messages=messages;
-         data.sessionId = existingSession.id;
-         
-         // 使用流式提交
-         submitStream(data,callback);
-       } else {
-         // 新建会话
-         state.sessionid=null;
-         // 显示系统消息
-         const systemMessage = {
-           message_id: Date.now(),
-           role: 'user',
-           content: dataRow.content,
-           format_type: 'plain',
-           message_type: 'text',
-           created_time: new Date()
-         };
-         state.messages = [systemMessage];
-         
-         nextTick(() => {
-           scrollToBottom();
-         });
-         
-         var data={};
-         var messages=[];
-         messages.push({"role":"system","content":dataRow.title});
-         messages.push({"role":"system","content":dataRow.content});
-         data.messages=messages;
-         // 使用流式提交
-         submitStream(data,callback);
-       }
-     });
-   }
- }
-defineExpose({
-  show,
-})
+onMounted(() => {
+  narrowMq = window.matchMedia('(max-width: 960px)');
+  narrow.value = narrowMq.matches;
+  narrowMq.addEventListener('change', onNarrowChange);
+  autosize();
+  loadSessions();
+  deepseekApi.getKey()
+    .then(res => { searchKeys.value = res.data || []; })
+    .catch(() => {});
+});
 
+onBeforeUnmount(() => {
+  if (abortController) abortController.abort();
+  stopTicker();
+  if (narrowMq) narrowMq.removeEventListener('change', onNarrowChange);
+});
+
+defineExpose({ show, reset: newSession, stop: handleStop });
 </script>
 
 <style scoped>
-.deepseek-app {
-  height: calc(100vh - 40px);
-  background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
-  overflow: hidden;
-}
-
-.deepseek-app.drawer-mode {
-  height: 100%;
-  background: none;
-}
-
-.deepseek-app.drawer-mode :deep(.deepseek-row) {
-  height: 100%;
-}
-
-.deepseek-app.drawer-mode :deep(.chat-main) {
-  height: 100%;
+.deepseek-app.ai-assistant {
+  --ai-brand: #ff7315;
+  --ai-brand-2: #ff9a3d;
+  --ai-brand-soft: #fff3e9;
+  --ai-brand-line: #ffe0c7;
+  --ai-text: #1f2329;
+  --ai-text-2: #5f6672;
+  --ai-text-3: #8b929e;
+  --ai-line: #e8eaee;
+  --ai-bg: #f6f7f9;
+  --ai-surface: #ffffff;
+  --ai-code-bg: #f6f7f9;
   display: flex;
-  background:none;
   flex-direction: column;
-}
-
-.deepseek-app.drawer-mode :deep(.messages-wrapper) {
-  flex: 1;
-  height: auto;
-  overflow-y: auto;
-  padding: 16px 24px;
+  height: calc(100vh - 48px);
   min-height: 0;
-  border-radius: 16px;
-  margin: 12px 24px;
+  background: var(--ai-bg);
+  color: var(--ai-text);
+  position: relative;
+  overflow: hidden;
+  font-size: 14px;
 }
-
-.deepseek-app.drawer-mode :deep(.input-area) {
-  flex-shrink: 0;
-  padding: 12px 24px;
-}
-
-.deepseek-row {
+.ai-assistant.drawer-mode,
+.ai-assistant.product-mode {
   height: 100%;
 }
-
-/* 左侧边栏 */
-.sidebar-left {
-  background: #ffffff;
-  border-right: 1px solid #e8eaec;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 2px 0 12px rgba(0, 0, 0, 0.04);
+.ai-assistant,
+.ai-assistant *,
+.ai-assistant *::before,
+.ai-assistant *::after {
+  box-sizing: border-box;
 }
 
-.sidebar-header {
-  padding: 16px;
-  border-bottom: 1px solid #f0f2f5;
-  background: #fafbfc;
-}
-
-.new-session-btn {
-  width: 100%;
-  height: 44px;
-  border-radius: 8px;
-  font-weight: 500;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border: none;
-  transition: all 0.3s ease;
-}
-
-.new-session-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-}
-
-.session-scrollbar {
-  flex: 1;
-}
-
-.session-list {
-  padding: 8px;
-}
-
-.session-item {
-  display: flex;
-  align-items: center;
-  padding: 12px 16px;
-  margin: 4px 0;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  background: #f8f9fb;
-}
-
-.session-item:hover {
-  background: #eef0f3;
-  transform: translateX(4px);
-}
-
-.session-item.active {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
-}
-
-.session-item-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.session-title {
-  font-size: 14px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.session-item.active .session-title {
-  color: #ffffff;
-  font-weight: 600;
-}
-
-.session-item-actions {
-  margin-left: 8px;
-  opacity: 0;
-  transition: opacity 0.2s ease;
-}
-
-.session-item:hover .session-item-actions {
-  opacity: 1;
-}
-
-.session-item.active .session-item-actions .el-button {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: rgba(255, 255, 255, 0.3);
-  color: #fff;
-}
-
-.session-item.active .session-item-actions .el-button:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
-/* 中间聊天区域 */
-.chat-main {
-  display: flex;
-  flex-direction: column;
-  background: #f5f7fa;
-}
-
-.messages-scrollbar {
-  flex: 1;
-}
-
-.message-wrapper {
-  display: flex;
-  gap: 12px;
-  animation: fadeIn 0.3s ease;
-}
-
-.user-message {
-  flex-direction: row-reverse;
-}
-
-.message-avatar {
-  flex-shrink: 0;
-}
-
-.avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.user-avatar {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-}
-
-.ai-avatar {
-  background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
-}
-
-.message-content {
-  max-width: 70%;
-}
-
-.message-bubble {
-  padding: 16px 20px;
-  border-radius: 12px;
-  line-height: 1.6;
-  font-size: 14px;
-  word-wrap: break-word;
-}
-
-.user-bubble {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: #ffffff;
-  border-bottom-right-radius: 4px;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
-}
-
-.ai-bubble {
-  background: #ffffff;
-  color: #303133;
-  border-bottom-left-radius: 4px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-}
-
-/* 输入区域 */
-.input-area {
-  padding: 16px 24px;
-  background: #ffffff;
-  border-top: 1px solid #e8eaec;
-  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.04);
-}
-
-.input-wrapper {
-  background: #f8f9fb;
-  border-radius: 12px;
-  overflow: hidden;
-  border: 2px solid #e8eaec;
-  transition: border-color 0.2s;
-}
-
-.input-wrapper:focus-within {
-  border-color: #667eea;
-  box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.1);
-}
-
-.textarea-container {
-  padding: 12px 16px 0;
-}
-
-.message-textarea {
-  width: 100%;
-  border: none;
-  background: transparent;
-  resize: none;
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 1.6;
-  min-height: 60px;
-  max-height: 120px;
-  outline: none;
-  color: #303133;
-}
-
-.message-textarea::placeholder {
-  color: #909399;
-}
-
-.input-actions {
+/* ---------- 顶部 ---------- */
+.ai-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--ai-surface);
+  border-bottom: 1px solid var(--ai-line);
 }
-
-.model-select {
-  flex: 1;
-}
-
-.model-dropdown {
-  width: 200px;
-}
-
-.model-dropdown :deep(.el-input__wrapper) {
-  border-radius: 6px;
-  background: #ffffff;
-}
-
-.send-btn {
-  height: 40px;
-  padding: 0 24px;
-  border-radius: 8px;
-  font-weight: 500;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border: none;
-  transition: all 0.3s ease;
+.head-left,
+.head-right {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
-
-.send-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
-
-.send-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 11px;
+  background: linear-gradient(140deg, #ff9a3d, #ff5f1f);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  box-shadow: 0 6px 14px rgba(255, 115, 21, 0.28);
 }
+.brand-text { min-width: 0; }
+.brand-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  line-height: 1.3;
+}
+.brand-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ai-text-3);
+  margin-top: 1px;
+  white-space: nowrap;
+}
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14);
+}
+.live-dot.off { background: #b8bec9; box-shadow: 0 0 0 3px rgba(139, 146, 158, 0.12); }
+.page-chip {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--ai-text-2);
+  background: var(--ai-bg);
+  border: 1px solid var(--ai-line);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.icon-btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 9px;
+  color: var(--ai-text-2);
+  cursor: pointer;
+  transition: all 0.16s;
+  font-size: 16px;
+}
+.icon-btn:hover {
+  background: var(--ai-bg);
+  border-color: var(--ai-line);
+  color: var(--ai-brand);
+}
+.icon-btn.sm { width: 24px; height: 24px; font-size: 14px; }
 
-/* 右侧边栏 */
-.sidebar-right {
-  background: #ffffff;
-  border-left: 1px solid #e8eaec;
+/* ---------- 主体 ---------- */
+.ai-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+.ai-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  box-shadow: -2px 0 12px rgba(0, 0, 0, 0.04);
+  position: relative;
 }
 
-.sidebar-title {
-  font-size: 16px;
+/* 会话侧栏 */
+.ai-side {
+  width: 248px;
+  flex: 0 0 248px;
+  background: var(--ai-surface);
+  border-right: 1px solid var(--ai-line);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 6px;
+}
+.side-title {
+  font-size: 12px;
   font-weight: 600;
-  color: #303133;
+  color: var(--ai-text-2);
+  letter-spacing: 0.3px;
 }
-
-.quick-phrases {
-  padding: 12px;
-}
-
-.phrase-item {
-  padding: 12px 16px;
-  margin: 6px 0;
-  background: #f8f9fb;
+.side-search { padding: 0 12px 8px; }
+.side-search :deep(.el-input__wrapper) {
+  box-shadow: none;
+  background: var(--ai-bg);
+  border: 1px solid transparent;
   border-radius: 8px;
+}
+.side-search :deep(.el-input__wrapper.is-focus) {
+  border-color: var(--ai-brand-line);
+  background: var(--ai-surface);
+}
+.side-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 8px 8px;
+}
+.side-group-title {
+  font-size: 11px;
+  color: var(--ai-text-3);
+  padding: 10px 6px 4px;
+  letter-spacing: 0.3px;
+}
+.side-item {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  color: var(--ai-text);
+  transition: background 0.15s;
+  margin-bottom: 2px;
+}
+.side-item:hover { background: var(--ai-bg); }
+.side-item.active { background: var(--ai-brand-soft); }
+.side-item.active .side-item-title { color: #b45309; }
+.side-item-title {
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 18px;
+}
+.side-item-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ai-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.side-del {
+  position: absolute;
+  right: 6px;
+  top: 7px;
+  width: 22px;
+  height: 22px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--ai-text-3);
+}
+.side-item:hover .side-del { display: inline-flex; }
+.side-del:hover { color: #dc2626; background: #fee2e2; }
+.side-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 40px 0;
+  color: var(--ai-text-3);
+  font-size: 12px;
+}
+.side-empty .el-icon { font-size: 22px; opacity: 0.6; }
+.side-foot {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--ai-line);
+}
+.side-new {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-radius: 9px;
+  border: 1px dashed var(--ai-brand-line);
+  background: var(--ai-brand-soft);
+  color: #c2410c;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.16s;
+}
+.side-new:hover { background: #ffe9d6; border-style: solid; }
+.side-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 18, 25, 0.3);
+  z-index: 15;
+  animation: fade 0.18s ease;
+}
+.drawer-mode .ai-side {
+  position: absolute;
+  z-index: 20;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  transform: translateX(-102%);
+  transition: transform 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
+  box-shadow: 12px 0 30px rgba(15, 18, 25, 0.12);
+}
+.drawer-mode .ai-side.is-open { transform: none; }
+
+/* 聊天滚动区 */
+.ai-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  position: relative;
+  background:
+    radial-gradient(760px 320px at 12% -8%, rgba(255, 138, 61, 0.09), transparent 62%),
+    var(--ai-bg);
+}
+.ai-scroll {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 22px 28px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
-.phrase-item:hover {
-  background: #eef0f3;
-  transform: translateX(-4px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+/* ---------- 欢迎页 ---------- */
+.welcome {
+  padding: 18px 0 6px;
+  animation: rise 0.3s ease both;
 }
-
-.phrase-text {
-  font-size: 13px;
-  color: #606266;
+.welcome-mark {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: linear-gradient(140deg, #ff9a3d, #ff5f1f);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 10px 22px rgba(255, 115, 21, 0.28);
+}
+.welcome-title {
+  margin: 16px 0 6px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  line-height: 1.35;
+}
+.welcome-sub {
+  margin: 0;
+  max-width: 620px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--ai-text-2);
+}
+.ctx-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ai-brand-soft);
+  border: 1px solid var(--ai-brand-line);
+  color: #b45309;
+  font-size: 11.5px;
+}
+.ctx-line b { font-weight: 600; }
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 22px;
+}
+.card {
+  display: flex;
+  gap: 12px;
+  text-align: left;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--ai-surface);
+  border: 1px solid var(--ai-line);
+  cursor: pointer;
+  transition: transform 0.18s, box-shadow 0.18s, border-color 0.18s;
+  font: inherit;
+  color: inherit;
+}
+.card:hover {
+  border-color: var(--ai-brand-line);
+  box-shadow: 0 8px 22px rgba(255, 115, 21, 0.12);
+  transform: translateY(-1px);
+}
+.card-ico {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 10px;
+  background: var(--ai-brand-soft);
+  color: var(--ai-brand);
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+}
+.card-body { display: flex; flex-direction: column; min-width: 0; }
+.card-title { font-size: 13.5px; font-weight: 600; }
+.card-desc { font-size: 11.5px; color: var(--ai-text-3); margin-top: 1px; }
+.card-q {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ai-text-2);
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.chips-label {
+  margin: 20px 0 8px;
+  font-size: 11.5px;
+  color: var(--ai-text-3);
+  letter-spacing: 0.3px;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ai-line);
+  background: var(--ai-surface);
+  font-size: 12.5px;
+  color: var(--ai-text-2);
+  cursor: pointer;
+  transition: all 0.16s;
+  font-family: inherit;
+}
+.chip:hover {
+  color: #c2410c;
+  border-color: var(--ai-brand-line);
+  background: var(--ai-brand-soft);
+}
+.chip.ghost { background: transparent; }
 
-/* 空状态 */
-.empty-state {
+/* ---------- 消息 ---------- */
+.msg {
+  display: flex;
+  gap: 10px;
+  animation: rise 0.24s ease both;
+}
+.msg.user { flex-direction: row; justify-content: flex-end; }
+.msg-avatar {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.msg-avatar.ai {
+  background: linear-gradient(140deg, #ff9a3d, #ff5f1f);
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(255, 115, 21, 0.24);
+}
+.msg-avatar.me {
+  background: var(--ai-surface);
+  border: 1px solid var(--ai-line);
+  color: var(--ai-text-2);
+}
+.msg-main {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 20px;
-  text-align: center;
 }
-
-.empty-icon {
-  font-size: 48px;
-  margin-bottom: 16px;
+.msg.user .msg-main {
+  flex: 0 1 auto;
+  max-width: calc(100% - 46px);
+  align-items: flex-end;
 }
-
-.empty-text {
-  font-size: 16px;
-  font-weight: 600;
-  color: #303133;
-  margin-bottom: 8px;
-}
-
-.empty-subtitle {
-  font-size: 13px;
-  color: #909399;
-}
-
-/* 动画 */
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.message-wrapper:nth-child(1) { animation-delay: 0.05s; }
-.message-wrapper:nth-child(2) { animation-delay: 0.1s; }
-.message-wrapper:nth-child(3) { animation-delay: 0.15s; }
-.message-wrapper:nth-child(4) { animation-delay: 0.2s; }
-.message-wrapper:nth-child(5) { animation-delay: 0.25s; }
-
-/* 流式光标效果 */
-.streaming-cursor {
-  display: inline-block;
-  color: #667eea;
-  font-weight: bold;
-  animation: cursorBlink 0.8s infinite;
-  margin-left: 2px;
-}
-
-@keyframes cursorBlink {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0;
-  }
-}
-
-/* 思考过程样式 */
-.reasoning-block {
-  margin-bottom: 12px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #f8f9fb;
-  border: 1px solid #e8eaec;
-}
-
-.reasoning-header {
+.msg-head {
   display: flex;
   align-items: center;
-  padding: 10px 14px;
-  cursor: pointer;
-  user-select: none;
-  transition: background-color 0.2s;
-}
-
-.reasoning-header:hover {
-  background: #eef0f3;
-}
-
-.reasoning-icon {
-  margin-right: 8px;
-  font-size: 16px;
-}
-
-.reasoning-title {
-  flex: 1;
-  font-size: 13px;
-  color: #606266;
-  font-weight: 500;
-}
-
-.reasoning-toggle {
-  font-size: 12px;
-  color: #909399;
-  transition: transform 0.2s;
-}
-
-.reasoning-content {
-  padding: 12px 14px;
-  border-top: 1px solid #e8eaec;
-  color: #909399;
-  font-size: 13px;
-  line-height: 1.6;
-  max-height: 300px;
-  overflow-y: auto;
-}
-
-.reasoning-content :deep(p) {
-  margin-bottom: 8px;
-}
-
-.reasoning-content :deep(p:last-child) {
-  margin-bottom: 0;
-}
-
-/* 思考中动画 */
-@keyframes thinkingPulse {
-  0%, 100% {
-    opacity: 0.6;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.reasoning-header:has(.reasoning-title:contains('正在思考')) .reasoning-icon {
-  animation: thinkingPulse 1.5s infinite;
-}
-
-/* 消息区域样式 */
-.messages-wrapper {
-  height: calc(100vh - 220px);
-  overflow-y: auto;
-  padding: 24px;
-}
-
-.product-messages-wrapper {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px;
-  background: #f5f7fa;
-  border-radius: 8px 8px 0 0;
-  border: 1px solid #e4e7ed;
-  border-bottom: none;
-}
-
-.product-input-area {
-  padding: 12px 16px;
-  background: #fff;
-  border-radius: 0 0 8px 8px;
-  border: 1px solid #e4e7ed;
-  border-top: 1px solid #f0f2f5;
-}
-
-.product-input-area .input-wrapper {
-  border-radius: 8px;
-}
-
-.product-input-area .send-btn {
-  height: 36px;
-  padding: 0 20px;
-  border-radius: 6px;
-}
-
-.message-wrapper {
-  margin-bottom: 20px;
-}
-
-.streaming-container {
-  min-height: 50px;
-  padding: 16px;
-  background: #f5f7fa;
-  border-radius: 8px;
-  margin-top: 16px;
-}
-.streaming-container:empty {
-  display: none;
-}
-.stream-switch {
-  margin-left: 12px;
-}
-
-.stream-switch :deep(.el-switch__core) {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-}
-
-.stream-switch :deep(.el-switch.is-checked .el-switch__core) {
-  background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
-}
-
-/* AI 思考加载动画 */
-.ai-thinking-indicator {
-  margin-bottom: 20px;
-}
-
-.thinking-bubble {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
-}
-
-.thinking-dots {
-  display: flex;
-  gap: 6px;
-}
-
-.thinking-dots .dot {
-  width: 10px;
-  height: 10px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 50%;
-  animation: dotPulse 1.4s infinite ease-in-out both;
-}
-
-.thinking-dots .dot:nth-child(1) {
-  animation-delay: -0.32s;
-}
-
-.thinking-dots .dot:nth-child(2) {
-  animation-delay: -0.16s;
-}
-
-.thinking-dots .dot:nth-child(3) {
-  animation-delay: 0s;
-}
-
-@keyframes dotPulse {
-  0%, 80%, 100% {
-    transform: scale(0.6);
-    opacity: 0.5;
-  }
-  40% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-.thinking-text-animated {
-  color: #667eea;
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: 0.5px;
-}
-
-/* 响应式调整 */
-@media (max-width: 1200px) {
-  .sidebar-left,
-  .sidebar-right {
-    display: none;
-  }
-
-  .chat-main {
-    width: 100%;
-  }
-}
-
-/* Agent模式样式 */
-.agent-switch {
-  margin-left: 12px;
-}
-
-.agent-switch :deep(.el-switch__core) {
-  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-}
-
-.agent-switch :deep(.el-switch.is-checked .el-switch__core) {
-  background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
-}
-
-.agent-switch :deep(.el-switch__label) {
+  gap: 8px;
   font-size: 11px;
+  color: var(--ai-text-3);
+  margin-bottom: 5px;
+  font-variant-numeric: tabular-nums;
 }
-
-/* 执行过程面板 */
-.agent-process-panel {
-  margin-bottom: 12px;
-  border-radius: 10px;
-  overflow: hidden;
-  background: #ffffff;
-  border: 1px solid #e4e7ed;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  animation: fadeIn 0.3s ease;
+.msg.user .msg-head { justify-content: flex-end; }
+.msg-who { font-weight: 600; color: var(--ai-text-2); }
+.msg-tag {
+  font-size: 10px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #a16207;
 }
-
-.process-panel-header {
-  display: flex;
-  align-items: center;
+.msg-tag.error { background: #fee2e2; color: #b91c1c; }
+.user-bubble {
+  max-width: 100%;
   padding: 10px 14px;
-  cursor: pointer;
-  user-select: none;
-  background: linear-gradient(135deg, #f5f7fa 0%, #eef0f3 100%);
-  border-bottom: 1px solid #e4e7ed;
-  transition: background 0.2s;
-}
-
-.process-panel-header:hover {
-  background: linear-gradient(135deg, #eef0f3 0%, #e4e8ec 100%);
-}
-
-.process-panel-icon {
-  margin-right: 8px;
+  border-radius: 16px 16px 4px 16px;
+  background: linear-gradient(135deg, #ff9a3d, #ff6a1f);
+  color: #fff;
   font-size: 14px;
-}
-
-.process-panel-title {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 600;
-  color: #303133;
-}
-
-.process-panel-toggle {
-  font-size: 12px;
-  color: #909399;
-  transition: transform 0.2s;
-}
-
-.process-panel-body {
-  max-height: 300px;
-  overflow-y: auto;
-  padding: 8px 0;
-}
-
-/* 时间线样式 */
-.process-timeline {
-  padding: 0 14px;
-}
-
-.process-step {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 4px 0;
-  position: relative;
-}
-
-.process-step:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 18px;
-  bottom: -4px;
-  width: 1px;
-  background: #e4e7ed;
-}
-
-.step-dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  margin-top: 3px;
-  background: #c0c4cc;
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 0 1px #c0c4cc;
-}
-
-.step-dot-active {
-  background: #409eff;
-  box-shadow: 0 0 0 1px #409eff;
-  animation: dotPulse 1.4s infinite ease-in-out both;
-}
-
-.step-dot-tool {
-  background: #e6a23c;
-  box-shadow: 0 0 0 1px #e6a23c;
-}
-
-.step-dot-success {
-  background: #67c23a;
-  box-shadow: 0 0 0 1px #67c23a;
-}
-
-.step-dot-error {
-  background: #f56c6c;
-  box-shadow: 0 0 0 1px #f56c6c;
-}
-
-.step-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.step-text {
-  font-size: 12px;
-  color: #606266;
-  line-height: 1.5;
-  word-break: break-all;
+  line-height: 1.65;
   white-space: pre-wrap;
+  word-break: break-word;
+  box-shadow: 0 6px 16px rgba(255, 115, 21, 0.22);
 }
-
-.step-time {
-  font-size: 11px;
-  color: #c0c4cc;
-  margin-left: 8px;
-  white-space: nowrap;
+.answer {
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.78;
+  color: var(--ai-text);
+  word-break: break-word;
 }
-
-.step-error .step-text {
-  color: #f56c6c;
-  font-weight: 500;
-}
-
-.step-tool .step-text {
-  color: #e6a23c;
-  font-weight: 500;
-}
-
-.step-success .step-text {
-  color: #67c23a;
-}
-
-.step-thinking .step-text {
-  color: #909399;
-  font-style: italic;
-}
-
-.step-params .step-text {
-  color: #909399;
-  font-size: 11px;
-  font-family: monospace;
-  background: #f5f7fa;
-  padding: 4px 8px;
-  border-radius: 4px;
-  display: block;
-  max-height: 150px;
-  overflow-y: auto;
-}
-
-/* 思考过程折叠块 */
-.thinking-block-header {
+.answer.error { color: #b91c1c; }
+.msg-actions {
   display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.msg:hover .msg-actions { opacity: 1; }
+.msg-actions button {
+  display: inline-flex;
   align-items: center;
   gap: 4px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.thinking-block-header:hover .step-text {
-  color: #409eff;
-}
-
-.thinking-detail {
-  background: #f8f9fb;
-  border: 1px solid #e4e7ed;
+  padding: 3px 7px;
+  border: 0;
   border-radius: 6px;
-  padding: 8px 10px;
+  background: none;
+  color: var(--ai-text-3);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.msg-actions button:hover { color: var(--ai-brand); background: var(--ai-brand-soft); }
+
+/* 思考过程 */
+.reason {
+  width: 100%;
+  margin-bottom: 8px;
+  border: 1px dashed var(--ai-line);
+  border-radius: 10px;
+  background: var(--ai-surface);
+}
+.reason-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--ai-text-2);
+  font-family: inherit;
+}
+.reason-head .el-icon:first-child { color: var(--ai-brand); }
+.reason-meta { color: var(--ai-text-3); font-size: 11px; }
+.reason-head .chev { margin-left: auto; transition: transform 0.18s; font-size: 12px; }
+.reason-head .chev.rot { transform: rotate(180deg); }
+.reason-body {
+  padding: 8px 12px 10px;
+  border-top: 1px dashed var(--ai-line);
+  font-size: 12.5px;
+  color: var(--ai-text-2);
+  max-height: 260px;
+  overflow: auto;
+}
+
+/* 流式光标 / 等待 */
+.caret {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: 2px;
+  background: var(--ai-brand);
+  animation: blink 1s steps(2, start) infinite;
+}
+.typing { display: inline-flex; gap: 4px; padding: 10px 2px; }
+.typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c8ccd4;
+  animation: bounce 1.2s ease-in-out infinite;
+}
+.typing span:nth-child(2) { animation-delay: 0.15s; }
+.typing span:nth-child(3) { animation-delay: 0.3s; }
+.live-error {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.to-bottom {
+  position: absolute;
+  right: 24px;
+  bottom: 152px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--ai-line);
+  background: var(--ai-surface);
+  color: var(--ai-text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(20, 24, 32, 0.1);
+  z-index: 6;
+}
+.to-bottom:hover { color: var(--ai-brand); border-color: var(--ai-brand-line); }
+
+/* ---------- 输入区 ---------- */
+.composer-zone {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 2;
+  background: var(--ai-bg);
+  padding: 8px 28px 12px;
+  border-top: 1px solid transparent;
+}
+.composer-zone::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -26px;
+  height: 26px;
+  background: linear-gradient(to top, var(--ai-bg), rgba(246, 247, 249, 0));
+  pointer-events: none;
+}
+.composer {
+  max-width: 860px;
+  margin: 0 auto;
+  background: var(--ai-surface);
+  border: 1px solid var(--ai-line);
+  border-radius: 16px;
+  padding: 5px 8px 7px;
+  box-shadow: 0 6px 20px rgba(20, 24, 32, 0.05);
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.composer.focused {
+  border-color: #ffb27a;
+  box-shadow: 0 8px 26px rgba(255, 115, 21, 0.14);
+}
+.composer.busy { border-color: var(--ai-brand-line); }
+.composer-input {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  max-height: 168px;
+  padding: 8px 8px 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ai-text);
+}
+.composer-input::placeholder { color: var(--ai-text-3); }
+.composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 2px 0 4px;
+}
+.bar-left,
+.bar-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--ai-bg);
+}
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ai-text-2);
+  font-size: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s;
+}
+.seg button.on {
+  background: var(--ai-surface);
+  color: var(--ai-brand);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.model-select { width: 138px; }
+.model-select :deep(.el-select__wrapper) {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  box-shadow: none;
+  background: transparent;
+  border: 1px solid var(--ai-line);
+  font-size: 12px;
+}
+.model-select :deep(.el-select__wrapper.is-focused) { border-color: var(--ai-brand-line); }
+.stream-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ai-text-3);
+  cursor: pointer;
+}
+.kbd-hint {
   font-size: 11px;
-  line-height: 1.6;
-  color: #606266;
-  margin: 4px 0 0 0;
-  max-height: 200px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-  font-family: monospace;
+  color: var(--ai-text-3);
+  white-space: nowrap;
+}
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 1px solid var(--ai-line);
+  border-radius: 9px;
+  background: var(--ai-surface);
+  color: var(--ai-text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ghost-btn:hover:not(:disabled) { color: #dc2626; border-color: #fecaca; }
+.ghost-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.send-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ff9a3d, #ff6a1f);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: 0 6px 14px rgba(255, 115, 21, 0.24);
+  transition: all 0.16s;
+}
+.send-btn:hover:not(:disabled) { filter: brightness(1.04); transform: translateY(-1px); }
+.send-btn:disabled {
+  background: #e9eaee;
+  color: #a8adb8;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+.send-btn.stop {
+  background: #fff1e8;
+  color: #d9480f;
+  box-shadow: inset 0 0 0 1px #ffd8bd;
+}
+.composer-note {
+  max-width: 860px;
+  margin: 6px auto 0;
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--ai-text-3);
+}
+
+/* ---------- Markdown 排版 ---------- */
+.answer :deep(.markdown-renderer) { line-height: 1.78; }
+.answer :deep(.rendered-content) {
+  font-size: 14px;
+  color: var(--ai-text);
+  line-height: 1.78;
+}
+.answer :deep(.rendered-content > *:first-child) { margin-top: 0; }
+.answer :deep(.rendered-content > *:last-child) { margin-bottom: 0; }
+.answer :deep(.rendered-content p) { margin: 0.55em 0; }
+.answer :deep(.rendered-content h1) {
+  font-size: 1.32em;
+  font-weight: 650;
+  border: 0;
+  padding: 0;
+  margin: 0.9em 0 0.45em;
+}
+.answer :deep(.rendered-content h2) { font-size: 1.16em; margin: 0.85em 0 0.4em; font-weight: 650; }
+.answer :deep(.rendered-content h3) { font-size: 1.04em; margin: 0.75em 0 0.35em; font-weight: 650; }
+.answer :deep(.rendered-content ul),
+.answer :deep(.rendered-content ol) { padding-left: 1.35em; margin: 0.5em 0; }
+.answer :deep(.rendered-content li) { margin: 0.2em 0; }
+.answer :deep(.rendered-content li::marker) { color: var(--ai-text-3); }
+.answer :deep(.rendered-content table) {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.7em 0;
+  font-size: 12.5px;
+}
+.answer :deep(.rendered-content th),
+.answer :deep(.rendered-content td) {
+  border: 1px solid var(--ai-line);
+  padding: 6px 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+.answer :deep(.rendered-content th) {
+  background: var(--ai-code-bg);
+  font-weight: 600;
+  color: var(--ai-text);
+}
+.answer :deep(.rendered-content tr:nth-child(even) td) { background: rgba(246, 247, 249, 0.6); }
+.answer :deep(.rendered-content blockquote) {
+  margin: 0.6em 0;
+  padding: 0.2em 0 0.2em 12px;
+  border-left: 3px solid var(--ai-brand-line);
+  color: var(--ai-text-2);
+}
+.answer :deep(.rendered-content a) { color: var(--ai-brand); text-decoration: none; }
+.answer :deep(.rendered-content a:hover) { text-decoration: underline; }
+.answer :deep(.rendered-content hr) {
+  border: 0;
+  border-top: 1px solid var(--ai-line);
+  margin: 1em 0;
+}
+.answer :deep(.rendered-content strong) { font-weight: 650; }
+
+/* 产品分析弹窗占位 */
+.product-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 0;
+  color: var(--ai-text-3);
+  font-size: 12.5px;
+}
+.product-empty .typing { padding: 0; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 640px) {
+  .model-select { display: none; }
+  .bar-left { flex: 1; min-width: 0; }
+  .bar-right { flex: 0 0 auto; }
+  .composer-bar { gap: 6px; }
+  .seg button { padding: 4px 8px; }
+  .send-btn { padding: 7px 12px; }
+  .composer-note { font-size: 10px; }
+}
+
+@media (max-width: 960px) {
+  .ai-side {
+    position: absolute;
+    z-index: 20;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    transform: translateX(-102%);
+    transition: transform 0.24s ease;
+    box-shadow: 12px 0 30px rgba(15, 18, 25, 0.12);
+  }
+  .ai-side.is-open { transform: none; }
+  .ai-scroll { padding: 18px 18px 10px; }
+  .composer-zone { padding: 8px 14px 10px; }
+  .cards { grid-template-columns: 1fr; }
+  .kbd-hint { display: none; }
+  .page-chip { display: none; }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes blink { to { visibility: hidden; } }
+@keyframes bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.6; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .msg, .welcome, .side-mask { animation: none; }
+  .caret, .typing span { animation: none; }
 }
 </style>
 
-<!-- 暗黑模式样式 - 非scoped确保生效 -->
 <style>
-/* 暗黑模式 - 纯黑主题 */
-html.dark .deepseek-app {
-  background: #0d0d0d !important;
+/* 抽屉与暗色主题：跨 teleport，必须全局 */
+.ai-drawer .el-drawer__body {
+  padding: 0 !important;
+  height: 100%;
+  overflow: hidden;
 }
+.ai-drawer.el-drawer {
+  border-radius: 16px 0 0 16px;
+  overflow: hidden;
+}
+.ai-model-pop .el-select-dropdown__item { font-size: 12.5px; }
 
-html.dark .deepseek-app .sidebar-left,
-html.dark .deepseek-app .sidebar-right {
-  background: #111111 !important;
-  border-color: #1a1a1a !important;
+html.dark .deepseek-app.ai-assistant {
+  --ai-text: #e7e9ee;
+  --ai-text-2: #a9b0bd;
+  --ai-text-3: #7d8595;
+  --ai-line: #262c37;
+  --ai-bg: #0f1115;
+  --ai-surface: #161920;
+  --ai-brand-soft: #2a1b10;
+  --ai-brand-line: #4a2c16;
+  --ai-code-bg: #11141a;
 }
-
-html.dark .deepseek-app .sidebar-header {
-  background: #0d0d0d !important;
-  border-color: #1a1a1a !important;
+html.dark .ai-assistant .composer,
+html.dark .ai-assistant .proc,
+html.dark .ai-assistant .card,
+html.dark .ai-assistant .reason,
+html.dark .ai-assistant .chip,
+html.dark .ai-assistant .ai-side,
+html.dark .ai-assistant .ai-head {
+  background: var(--ai-surface);
 }
-
-html.dark .deepseek-app .session-item {
-  background: #161616 !important;
+html.dark .ai-assistant .user-bubble {
+  box-shadow: 0 6px 16px rgba(255, 115, 21, 0.16);
 }
-
-html.dark .deepseek-app .session-item:hover {
-  background: #1f1f1f !important;
+html.dark .ai-assistant .send-btn:disabled {
+  background: #262c37;
+  color: #6b7280;
 }
-
-html.dark .deepseek-app .session-title {
-  color: #e0e0e0 !important;
+html.dark .ai-assistant .live-error {
+  background: #2a1516;
+  border-color: #5b1f1f;
+  color: #fca5a5;
 }
-
-html.dark .deepseek-app .session-item.active .session-title {
-  color: #ffffff !important;
-}
-
-html.dark .deepseek-app .sidebar-title {
-  color: #e0e0e0 !important;
-}
-
-html.dark .deepseek-app .phrase-item {
-  background: #161616 !important;
-}
-
-html.dark .deepseek-app .phrase-item:hover {
-  background: #1f1f1f !important;
-}
-
-html.dark .deepseek-app .phrase-text {
-  color: #c0c0c0 !important;
-}
-
-html.dark .deepseek-app .chat-main {
-  background: #0d0d0d !important;
-}
-
-html.dark .deepseek-app .messages-wrapper {
-  background: transparent !important;
-}
-
-html.dark .deepseek-app .ai-bubble {
-  background: #161616 !important;
-  color: #e0e0e0 !important;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3) !important;
-}
-
-html.dark .deepseek-app .input-area {
-  background: #111111 !important;
-  border-color: #1a1a1a !important;
-}
-
-html.dark .deepseek-app .input-wrapper {
-  background: #161616 !important;
-  border-color: #1a1a1a !important;
-}
-
-html.dark .deepseek-app .input-wrapper:focus-within {
-  border-color: #667eea !important;
-  box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.2) !important;
-}
-
-html.dark .deepseek-app .message-textarea {
-  color: #e0e0e0 !important;
-}
-
-html.dark .deepseek-app .message-textarea::placeholder {
-  color: #666666 !important;
-}
-
-html.dark .deepseek-app .model-dropdown .el-input__wrapper {
-  background: #111111 !important;
-}
-
-html.dark .deepseek-app .reasoning-block {
-  background: #111111 !important;
-  border-color: #1a1a1a !important;
-}
-
-html.dark .deepseek-app .reasoning-header:hover {
-  background: #1f1f1f !important;
-}
-
-html.dark .deepseek-app .reasoning-title {
-  color: #c0c0c0 !important;
-}
-
-html.dark .deepseek-app .reasoning-content {
-  border-color: #1a1a1a !important;
-  color: #a0a0a0 !important;
-}
-
-html.dark .deepseek-app .empty-icon {
-  opacity: 0.6 !important;
-}
-
-html.dark .deepseek-app .empty-text {
-  color: #e0e0e0 !important;
-}
-
-html.dark .deepseek-app .empty-subtitle {
-  color: #666666 !important;
-}
-
-html.dark .deepseek-app .thinking-text {
-  color: #666666 !important;
-}
-
-html.dark .deepseek-app .product-messages-wrapper {
-  background: #0d0d0d !important;
-  border-color: #1a1a1a !important;
-}
-
-html.dark .deepseek-app .product-input-area {
-  background: #111111 !important;
-  border-color: #1a1a1a !important;
-}
-
-html.dark .deepseek-app .streaming-container {
-  background: #161616 !important;
-}
-
-/* AI头像在暗黑模式下的颜色 */
-html.dark .deepseek-app .ai-avatar {
-  background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%) !important;
-}
-
-/* 思考动画圆点在暗黑模式下 */
-html.dark .deepseek-app .thinking-dots .dot {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
-}
-
-/* 流式开关在暗黑模式下 */
-html.dark .deepseek-app .stream-switch .el-switch__core {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%) !important;
-}
-
-html.dark .deepseek-app .stream-switch.el-switch.is-checked .el-switch__core {
-  background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%) !important;
-}
-
-/* Agent开关在暗黑模式下 */
-html.dark .deepseek-app .agent-switch .el-switch__core {
-  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%) !important;
-}
-
-html.dark .deepseek-app .agent-switch.el-switch.is-checked .el-switch__core {
-  background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%) !important;
-}
-
-/* 执行过程面板在暗黑模式下 */
-html.dark .deepseek-app .agent-process-panel {
-  background: #161616 !important;
-  border-color: #2d2d44 !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3) !important;
-}
-
-html.dark .deepseek-app .process-panel-header {
-  background: linear-gradient(135deg, #1a1a1a 0%, #1f1f1f 100%) !important;
-  border-color: #2d2d44 !important;
-}
-
-html.dark .deepseek-app .process-panel-header:hover {
-  background: linear-gradient(135deg, #1f1f1f 0%, #2d2d2d 100%) !important;
-}
-
-html.dark .deepseek-app .process-panel-title {
-  color: #e0e0e0 !important;
-}
-
-html.dark .deepseek-app .step-text {
-  color: #c0c0c0 !important;
-}
-
-html.dark .deepseek-app .step-time {
-  color: #555 !important;
-}
-
-html.dark .deepseek-app .process-step:not(:last-child)::after {
-  background: #2d2d44 !important;
-}
-
-html.dark .deepseek-app .step-dot {
-  border-color: #161616 !important;
-}
-
-html.dark .deepseek-app .step-params .step-text {
-  background: #1a1a1a !important;
-  color: #808080 !important;
-}
-
-html.dark .deepseek-app .step-error .step-text {
-  color: #f56c6c !important;
-}
-
-html.dark .deepseek-app .step-tool .step-text {
-  color: #e6a23c !important;
-}
-
-html.dark .deepseek-app .step-success .step-text {
-  color: #67c23a !important;
-}
-
-html.dark .deepseek-app .thinking-block-header:hover .step-text {
-  color: #409eff !important;
-}
-
-html.dark .deepseek-app .thinking-detail {
-  background: #1a1a1a !important;
-  border-color: #2d2d44 !important;
-  color: #a0a0a0 !important;
-}
-
-html.dark .deepseek-app .reasoning-text {
-  color: #808080 !important;
-  background: #1a1a1a !important;
-}
+html.dark .ai-assistant .msg-tag { background: #3a2c10; color: #fbbf24; }
+html.dark .ai-assistant .msg-tag.error { background: #3a1516; color: #fca5a5; }
+html.dark .ai-assistant .to-bottom { background: var(--ai-surface); }
+html.dark .ai-assistant .side-item.active { background: #2a1b10; }
+html.dark .ai-assistant .side-item.active .side-item-title { color: #ffb27a; }
+html.dark .ai-assistant .side-del:hover { background: #3a1516; }
+html.dark .ai-assistant .rendered-content tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
+html.dark .ai-assistant .rendered-content th { background: #1c212a; }
+html.dark .ai-assistant .rendered-content :not(pre) > code { background: #1c212a; border-color: #2a3240; color: #e7e9ee; }
 </style>

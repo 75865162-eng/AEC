@@ -159,6 +159,8 @@ for entry in "${SERVICES[@]}"; do
     EXEC_CMD="$JAVA_HOME_BIN $COMMON_JVM_OPTS $JVM_OPTS -Dspring.profiles.active=prod -Dseata.enabled=false -Daec.instance=$name -jar $CURRENT/$jar"
   fi
   # EnvironmentFile 缺失时用 "-${file}" 让 systemd 忽略（启动会因子系统缺凭据失败，但不会因文件缺失直接报错无法解析 unit）
+  assistant_env=""
+  if [ "$name" = admin ]; then assistant_env='EnvironmentFile=-/etc/aec/assistant.env'; fi
   cat > "$unit" <<EOF
 [Unit]
 Description=AEC $name service (prod, JDK17)
@@ -176,6 +178,7 @@ Environment=NACOS_SERVER_ADDR=127.0.0.1:8848
 Environment=NACOS_NAMESPACE=prod
 EnvironmentFile=-$NACOS_ENV
 EnvironmentFile=-$AI_ENV
+$assistant_env
 # seata.enabled=false：源码 @GlobalTransactional 全部注释（业务未用分布式事务），
 # 生产无 Seata Server；Seata 2.1.0 默认 fail-fast，TM 连不上 server 会导致所有
 # 引入 seata starter 的服务启动即失败（实测复现）。显式关闭该自动配置。

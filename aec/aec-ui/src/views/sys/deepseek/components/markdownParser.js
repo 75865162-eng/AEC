@@ -1,4 +1,5 @@
 import { marked } from 'marked';
+import DOMPurify from 'dompurify';
 import { markedHighlight } from "marked-highlight"; 
 import hljs from 'highlight.js';
  // 导入默认的亮色主题作为基础
@@ -35,7 +36,7 @@ marked.setOptions({
 
 // 安全地渲染 Markdown（不分离代码块）
 export function renderMarkdown(content) {
-  return marked.parse(content);
+  return DOMPurify.sanitize(marked.parse(content), { USE_PROFILES: { html: true } });
 }
 
 // 添加复制功能

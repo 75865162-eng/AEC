@@ -77,8 +77,16 @@
 		</div>
 	</div>
 	<!-- AI对话抽屉 -->
-	<el-drawer v-model="aiDrawerVisible" class="ai-drawer" title="AI智能助手" size="60%" :destroy-on-close="true">
-		<DeepSeek innerType="deepseek" :drawer-mode="true" />
+	<el-drawer
+		v-model="aiDrawerVisible"
+		class="ai-drawer"
+		:with-header="false"
+		:size="aiDrawerSize"
+		direction="rtl"
+		:close-on-click-modal="false"
+		:destroy-on-close="true"
+	>
+		<DeepSeek innerType="deepseek" :drawer-mode="true" @close="aiDrawerVisible = false" />
 	</el-drawer>
 	<!-- 绑定账号 -->
 	 <el-dialog v-model="bindVisible" title="绑定其它账号" :destroy-on-close='true' width="560px" >
@@ -126,6 +134,7 @@ const route = useRoute()
 // 响应式数据
 const bindVisible = ref(false)
 const aiDrawerVisible = ref(false)
+const aiDrawerSize = ref('68%')
 const image = ref("")
 const name = ref("")
 const avatarName = ref("")
@@ -180,6 +189,8 @@ async function changeTenant(tenantId){
 }
 
 const openAIDrawer = () => {
+	// 窄屏（手机/小窗）用全屏抽屉，避免聊天区被压缩
+	aiDrawerSize.value = window.innerWidth < 768 ? '100%' : '68%'
 	aiDrawerVisible.value = true
 }
 

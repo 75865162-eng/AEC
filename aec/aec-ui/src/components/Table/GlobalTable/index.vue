@@ -25,6 +25,7 @@
 		@cell-click="cellClick"
 		@row-click="rowClick"
 	    @sort-change="tableSort" 
+		@header-dragend="headerDragEnd"
 		@expand-change="expandChange"
 		@selection-change='selectChange'  
 		@current-change="currentChange"
@@ -62,6 +63,7 @@
 			:default-expand-all="defaultExpandAll"
 			@row-click="rowClick"
 	        @sort-change="tableSort" 
+			@header-dragend="headerDragEnd"
 			@expand-change="expandChange"
 	  		@selection-change='selectChange'  
 			@current-change="currentChange"
@@ -128,7 +130,7 @@
   	                       });
 	const { tableData,inDialog,inTable,nopage,defaultSort,size,queryParams,lazy,load,treeProps,showHeader,fieldType,scrollbarAlwaysOn,pagesizes,
 	        stripe,border,height,showSummary,summaryMethod,spanMethod,rowKey,rowClassName,cellClassName,highlightCurrentRow,defaultExpandAll} = toRefs(props);
-	const emit = defineEmits(['loadTable',"selectionChange","row-click","expandChange","currentChange"]);
+	const emit = defineEmits(['loadTable',"selectionChange","row-click","expandChange","currentChange","header-dragend"]);
 	let globalTableRef=ref();
 	const state = reactive({
 		              whiteList:[],
@@ -171,7 +173,10 @@
 			  state.mQueryParams.currentpage=1;
 			  state.currentPage=1;
 			  refreshTable();
-		}
+			}
+	   function headerDragEnd(newWidth, oldWidth, column, event){
+			   emit('header-dragend',newWidth,oldWidth,column,event) ;
+	   }
   		function handleCurrentChange(page){
 			state.currentPage=page;
 			state.mQueryParams.currentpage=page;

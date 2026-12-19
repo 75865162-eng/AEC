@@ -404,6 +404,8 @@ import {
 	             ElMessage.success('修改成功');
 	             cancel();
 	             handleQuery();
+	             // 菜单显示/隐藏会影响左侧菜单与动态路由，刷新页面重新拉取最新路由列表
+	             setTimeout(() => window.location.reload(), 500);
 	           });
 	         } else {
 	           addMenu(state.formData).then(() => {

@@ -42,14 +42,21 @@
 		</div>
 	</el-form-item>
 	<el-row>
-		<el-col :span="12">
+		<el-col :span="8">
 			<el-form-item prop="baseforms.name" :rules="{ required: true,  message: '名称不能为空',  }" label="产品名称" >
 				  <el-input v-model="dataForms.name"  placeholder="产品名称"> </el-input>
 			</el-form-item>
 		</el-col>
-		<el-col :span="12">
+		<el-col :span="8">
 			<el-form-item label="英文名">
 				  <el-input v-model="dataForms.englishName"  placeholder="产品英文名"> </el-input>
+			</el-form-item>
+		</el-col>
+		<el-col :span="8">
+			<el-form-item label="SKU" prop="baseforms.sku"
+			:rules="{ required: true,  message: 'SKU不能为空',  }">
+				<el-input v-if="!dataForms.id" v-model="dataForms.sku" placeholder="建议用字母加数字" />
+				<el-input v-else v-model="dataForms.sku" disabled placeholder="建议用字母加数字" />
 			</el-form-item>
 		</el-col>
 	</el-row>
@@ -60,12 +67,6 @@
 	
 	<el-row>
 		<el-col :span="12">
-			<el-form-item label="SKU" prop="baseforms.sku"
-			:rules="{ required: true,  message: 'SKU不能为空',  }"
-			>	
-				<el-input v-if="!dataForms.id" class="in-wi-24" v-model="dataForms.sku"   placeholder="建议用字母加数字"> </el-input>
-				<el-input v-else class="in-wi-24" v-model="dataForms.sku" disabled="true" placeholder="建议用字母加数字"> </el-input>
-			</el-form-item>
 			<el-form-item label="规格"  class="grid-row">
 				 <el-input  class="in-wi-24" v-model="dataForms.specification"  placeholder="请不要输入长宽高信息"> </el-input>
 			</el-form-item>

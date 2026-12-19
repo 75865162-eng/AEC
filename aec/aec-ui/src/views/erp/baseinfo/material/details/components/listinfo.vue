@@ -1,8 +1,8 @@
 <template>
 	<div class="right-align-list">
 	<h3 id="base"  class="tab-scroll">基础信息</h3>
-	<el-descriptions  :column="1"  size="default" >
-		<el-descriptions-item label="产品图片" v-if="type!='package'" :span="2">
+	<el-descriptions  class="base-info-descriptions"  :column="3"  size="default" >
+		<el-descriptions-item label="产品图片" v-if="type!='package'" :span="3">
 			<el-image
 			      v-if="baseInfo.image && baseInfo.image!=undefined" 
 				  style="width: 148px; height: 148px" 
@@ -14,7 +14,7 @@
 			    />
 			<el-image v-else style="width: 148px; height: 148px;"  :src="$require('empty/noimage40.png')" alt="暂无图片" ></el-image>
 		</el-descriptions-item>
-		<el-descriptions-item label="附件" v-if="attachmentList.length > 0" :span="2">
+		<el-descriptions-item label="附件" v-if="attachmentList.length > 0" :span="3">
 			<div style="display:flex;gap:10px;flex-wrap:wrap;">
 				<div v-for="(item, index) in attachmentList" :key="item.id" class="attachment-item">
 					<el-image
@@ -31,8 +31,9 @@
 				</div>
 			</div>
 		</el-descriptions-item>
-	    <el-descriptions-item label="产品名称"  :span="2">{{baseInfo.name}}</el-descriptions-item>
-	    <el-descriptions-item label="英文名"  :span="2">{{baseInfo.englishName || '-'}}</el-descriptions-item>
+	    <el-descriptions-item label="产品名称">{{baseInfo.name}}</el-descriptions-item>
+	    <el-descriptions-item label="英文名">{{baseInfo.englishName || '-'}}</el-descriptions-item>
+	    <el-descriptions-item label="SKU">{{baseInfo.sku}}</el-descriptions-item>
 	  </el-descriptions>
 
 	  <!-- 利润试算（区域1-5）：紧跟产品名称/英文名，置顶展示；数据来自商品详情工作簿，只读 -->
@@ -45,7 +46,6 @@
 	  </div>
 
 	  <el-descriptions  :column="1"  size="default" >
-	    <el-descriptions-item  label="SKU" :span="2">{{baseInfo.sku}}</el-descriptions-item>
 		<el-descriptions-item  v-if="type=='product'" label="产品类型" :span="2">
 			 <el-tag v-if="baseInfo.issfg=='0'" type="success" class="ml-2"  effect="plain">单独产品</el-tag>
 			 <el-tag v-if="baseInfo.issfg=='1'" type="warning" class="ml-2" effect="plain">组合产品</el-tag>
@@ -711,6 +711,18 @@ import ProductTagPanel from "../../components/ProductTagPanel.vue";
 	text-align: right;
 	padding-right:16px;
 	flex:none;
+}
+.right-align-list .base-info-descriptions .el-descriptions__cell{
+	display: table-cell;
+	vertical-align: middle;
+}
+.right-align-list .base-info-descriptions .el-descriptions__label{
+	display: inline-block;
+	vertical-align: middle;
+}
+.right-align-list .base-info-descriptions .el-descriptions__content{
+	display: inline-block;
+	vertical-align: middle;
 }
 .table-label {
   background-color: var(--el-bg-color);

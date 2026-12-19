@@ -1,4 +1,10 @@
-import paramiko, json, re
+import json, os, re, shlex
+from ssh_run import connect
+
+account = os.environ.get('ACCEPT_ACCOUNT')
+password = os.environ.get('ACCEPT_PASSWORD')
+if not account or not password:
+    raise SystemExit('缺少环境变量 ACCEPT_ACCOUNT / ACCEPT_PASSWORD（验收登录账号）')
 # 从 no-donor-158.txt 提取唯一 ASIN
 lines=open('/workspace/aec/outputs/no-donor-158.txt').read().splitlines()
 asins=[]
@@ -8,12 +14,13 @@ for l in lines:
         asins.append(p[2])
 print('唯一ASIN数',len(asins))
 
-c=paramiko.SSHClient();c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-c.connect('43.143.28.153',22,username='ubuntu',password='qGNX4*U[7-xv',timeout=25,allow_agent=False,look_for_keys=False)
-# 拿token
-cmd="curl -s -X POST http://127.0.0.1:8080/admin/api/v1/auth/login -H 'Content-Type: application/json' -d '{\"account\":\"1\",\"password\":\"1\"}'"
-i,o,e=c.exec_command(cmd,timeout=30)
-tok=json.loads(o.read().decode()).get('data',{}).get('session','')
+c = connect()
+# 拿 token：账号密码由环境变量 ACCEPT_ACCOUNT / ACCEPT_PASSWORD 提供
+login_body = json.dumps({'account': account, 'password': password}, ensure_ascii=False)
+cmd = ("curl -s -X POST http://127.0.0.1:8080/admin/api/v1/auth/login "
+       "-H 'Content-Type: application/json' -d " + shlex.quote(login_body))
+i, o, e = c.exec_command(cmd, timeout=30)
+tok = json.loads(o.read().decode()).get('data', {}).get('session', '')
 print('token len',len(tok))
 
 result={}  # asin -> {found, has_image, main_link, status}

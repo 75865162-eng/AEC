@@ -14,6 +14,7 @@
     "@vueup/vue-quill": "^1.2.0",
     "axios": "^1.11.0",
     "core-js": "^3.45.1",
+    "dompurify": "^3.5.1",
     "echarts": "^6.0.0",
     "element-plus": "^2.11.1",
     "exceljs": "^4.4.0",

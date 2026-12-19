@@ -1,13 +1,6 @@
 package com.aec.sys.tool.service.impl;
 
 import cn.hutool.core.util.StrUtil;
-import com.alibaba.dashscope.aigc.generation.Generation;
-import com.alibaba.dashscope.aigc.generation.GenerationParam;
-import com.alibaba.dashscope.aigc.generation.GenerationResult;
-import com.alibaba.dashscope.common.Message;
-import com.alibaba.dashscope.exception.ApiException;
-import com.alibaba.dashscope.exception.InputRequiredException;
-import com.alibaba.dashscope.exception.NoApiKeyException;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -34,7 +27,6 @@ import com.aec.sys.tool.service.IDeepseekChatSessionsService;
 import com.aec.sys.tool.service.IToolAgentLearningService;
 import com.aec.sys.tool.service.ISysDeepSeekService;
 import com.aec.util.SpringUtil;
-import io.reactivex.Flowable;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
@@ -43,7 +35,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -62,8 +57,16 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
     @Autowired
     private SysMenuMapper sysMenuMapper;
 
-    @Value("${deepseek.token}")
+    @Value("${AEC_ASSISTANT_API_KEY:}")
     private String token;
+
+    @Value("${deepseek.base-url:https://api.togoapi.com/v1}")
+    private String deepseekBaseUrl;
+
+    @Value("${deepseek.model:gpt-6.1-terra}")
+    private String defaultModel;
+
+    private final String actorAuthorization = "local-image-extension";
 
     // 线程池用于异步处理流式请求
     private final ExecutorService executorService = Executors.newCachedThreadPool();
@@ -85,33 +88,47 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
         builder.writeTimeout(30, TimeUnit.SECONDS);      // 写入超时30秒
         return builder.build();
     }
-    public Response requestDeepSeek( RequestBody body ) throws IOException {
-        Request request = new Request.Builder()
-                .url("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions")
-                .method("POST", body)
-                .addHeader("Content-Type", "application/json")
-                .addHeader("Accept", "application/json")
-                .addHeader("Authorization", "Bearer "+token)
-                .build();
-        OkHttpClient client=getClient();
-        return client.newCall(request).execute();
+
+    private String responsesUrl() {
+        String base = StrUtil.isBlank(deepseekBaseUrl) ? "https://api.togoapi.com/v1" : deepseekBaseUrl.trim();
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        if (base.endsWith("/responses")) {
+            return base;
+        }
+        return base.endsWith("/v1") ? base + "/responses" : base + "/v1/responses";
+    }
+
+    private String resolveModel(String ignored) { return defaultModel; }
+
+    private Request.Builder aiRequestBuilder() {
+        if (StrUtil.isBlank(token)) throw new IllegalStateException("请管理员先配置 AEC_ASSISTANT_API_KEY");
+        Request.Builder builder = new Request.Builder()
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .header("x-openai-actor-authorization", actorAuthorization);
+        if (StrUtil.isNotBlank(token)) builder.header("Authorization", "Bearer " + token);
+        return builder;
     }
 
    public Object completions(UserInfo userInfo ,SysChartCompletionRequestDTO dto){
        try {
-           Generation gen = new Generation();
-           List<DeepseekChatMessages> messages = iDeepseekChatMessagesService.lambdaQuery()
-                   .eq(DeepseekChatMessages::getSessionId, dto.getSessionId())
-                   .orderBy(true,true,DeepseekChatMessages::getCreatetime)
-                   .list();
+           List<DeepseekChatMessages> messages = new ArrayList<>();
+           if (StrUtil.isNotBlank(dto.getSessionId())) {
+               if (iDeepseekChatSessionsService.lambdaQuery().eq(DeepseekChatSessions::getId,dto.getSessionId())
+                       .eq(DeepseekChatSessions::getUserid,userInfo.getId()).one() == null)
+                   throw new BizException("会话不存在或无权访问");
+               messages = iDeepseekChatMessagesService.lambdaQuery().eq(DeepseekChatMessages::getSessionId,dto.getSessionId())
+                       .orderByAsc(DeepseekChatMessages::getCreatetime).list();
+           }
            List<DeepseekChatMessages> newMessages = new ArrayList<DeepseekChatMessages>();
-           List<Message> messageList=new ArrayList<Message>();
+           List<JSONObject> messageList=new ArrayList<>();
            for(DeepseekChatMessages message:messages){
-               Message e=Message.builder()
-                       .role(message.getRole())
-                       .content(message.getContent())
-                       .build();
-               messageList.add(e);
+               JSONObject msg=new JSONObject();
+               msg.put("role", message.getRole());
+               msg.put("content", message.getContent());
+               messageList.add(msg);
            }
            for(DeepSeekMessage message:dto.getMessages()){
                DeepseekChatMessages e=new DeepseekChatMessages();
@@ -120,26 +137,21 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                e.setContent(message.getContent());
                e.setRole(message.getRole());
                newMessages.add(e);
-               Message msg=Message.builder()
-                       .role(message.getRole())
-                       .content(message.getContent())
-                       .build();
+               JSONObject msg=new JSONObject();
+               msg.put("role", message.getRole());
+               msg.put("content", message.getContent());
                messageList.add(msg);
            }
-           GenerationParam param = GenerationParam.builder()
-                   .apiKey(token)
-                   .model(dto.getModel())
-                   .enableThinking(true)
-                   .incrementalOutput(false)
-                   .resultFormat("message")
-                   .messages(messageList)
-                   .build();
-           GenerationResult result = gen.call(param);
-           if (result == null || result.getOutput() == null || result.getOutput().getChoices() == null || result.getOutput().getChoices().isEmpty()) {
-               throw new RuntimeException("AI未返回任何choices");
+           String model=resolveModel(dto.getModel());
+           JSONObject response=callAIWithoutTools(messageList, model);
+           if(response.containsKey("error")){
+               throw new RuntimeException(response.getString("error"));
            }
-           String content = result.getOutput().getChoices().get(0).getMessage().getContent();
-           String role = result.getOutput().getChoices().get(0).getMessage().getRole();
+           String content = response.getString("content");
+           String role = response.getString("role");
+           if(StrUtil.isBlank(role)){
+               role="assistant";
+           }
            log.info("[completions] AI返回: role={}, content长度={}, content={}", 
                role, content != null ? content.length() : 0, 
                content != null ? content.substring(0, Math.min(200, content.length())) : "null");
@@ -148,6 +160,11 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
            e.setCreatetime(new Date());
            e.setContent(content);
            e.setRole(role);
+           if(response.get("reasoning_content") != null){
+               e.setReasoningContent(String.valueOf(response.get("reasoning_content")));
+           }else if(response.get("reasoning") != null){
+               e.setReasoningContent(String.valueOf(response.get("reasoning")));
+           }
            newMessages.add(e);
            DeepseekChatSessions session=null;
            String sessionId = dto.getSessionId();
@@ -160,7 +177,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                session.setId(sessionId);
                session.setUserid(userInfo.getId());
                session.setOpttime(new Date());
-               session.setModel(dto.getModel());
+               session.setModel(model);
                session.setCreatetime(new Date());
                session.setTitle(extractSessionTitle(dto.getMessages()));
                this.iDeepseekChatSessionsService.save(session);
@@ -175,9 +192,6 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                session.setMessages(newMessages);
            }
            return session;
-       } catch (ApiException | NoApiKeyException | InputRequiredException e) {
-           System.err.println("An exception occurred: " + e.getMessage());
-           throw new BizException("请求失败: " + e.getMessage());
        } catch (Exception e) {
            log.error("[completions] 调用AI失败", e);
            throw new BizException("请求失败: " + e.getMessage());
@@ -208,7 +222,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                     SecurityContextHolder.setContext(finalSecurityContext);
                 }
                 // 构建消息列表
-                List<Message> messageList = new ArrayList<>();
+                List<JSONObject> messageList = new ArrayList<>();
                 
                 // 获取历史消息（验证会话归属当前用户，防止跨租户访问）
                 if (StrUtil.isNotBlank(dto.getSessionId())) {
@@ -224,11 +238,10 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                             .orderBy(true, true, DeepseekChatMessages::getCreatetime)
                             .list();
                     for (DeepseekChatMessages message : historyMessages) {
-                        Message e = Message.builder()
-                                .role(message.getRole())
-                                .content(message.getContent())
-                                .build();
-                        messageList.add(e);
+                        JSONObject msg = new JSONObject();
+                        msg.put("role", message.getRole());
+                        msg.put("content", message.getContent());
+                        messageList.add(msg);
                     }
                 }
                 
@@ -242,64 +255,83 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                     e.setRole(message.getRole());
                     newMessages.add(e);
                     
-                    Message msg = Message.builder()
-                            .role(message.getRole())
-                            .content(message.getContent())
-                            .build();
+                    JSONObject msg = new JSONObject();
+                    msg.put("role", message.getRole());
+                    msg.put("content", message.getContent());
                     messageList.add(msg);
                 }
                 
                 // 构建流式请求参数
-                Generation gen = new Generation();
-                GenerationParam param = GenerationParam.builder()
-                        .apiKey(token)
-                        .model(dto.getModel())
-                        .enableThinking(false) // 关闭思考模式以提高响应速度
-                        .incrementalOutput(true) // 启用增量输出
-                        .resultFormat("message")
-                        .messages(messageList)
-                        .build();
+                String model = resolveModel(dto.getModel());
+                JSONObject requestBody = new JSONObject();
+                requestBody.put("model", model);
+                requestBody.put("input", toResponsesInput(messageList));
+                requestBody.put("stream", true);
+                requestBody.put("store", false);
+                requestBody.put("max_output_tokens", 4096);
+                RequestBody body = RequestBody.create(MediaType.parse("application/json"), requestBody.toJSONString());
+                Request request = aiRequestBuilder().url(responsesUrl()).post(body).build();
+                log.info("[completionsStream] 调用AI接口, model={}, 消息数={}", model, messageList.size());
                 
                 // 用于存储完整的AI回复和思考内容
                 StringBuilder fullContent = new StringBuilder();
                 StringBuilder fullReasoning = new StringBuilder();
                 String sessionId = dto.getSessionId();
                 
-                // 调用流式API
-                Flowable<GenerationResult> result = gen.streamCall(param);
-                result.blockingForEach(message -> {
-                    try {
-                        String content = message.getOutput().getChoices().get(0).getMessage().getContent();
-                        String reasoning = message.getOutput().getChoices().get(0).getMessage().getReasoningContent();
-                        
-                        boolean hasData = false;
-                        JSONObject data = new JSONObject();
-                        
-                        // 发送思考内容
-                        if (reasoning != null && !reasoning.isEmpty()) {
-                            fullReasoning.append(reasoning);
-                            data.put("reasoning", reasoning);
-                            hasData = true;
-                        }
-                        
-                        // 发送正式内容
-                        if (content != null && !content.isEmpty()) {
-                            fullContent.append(content);
-                            data.put("content", content);
-                            hasData = true;
-                        }
-                        
-                        // 只在有数据时发送
-                        if (hasData) {
-                            String jsonData = data.toJSONString();
-                            emitter.send(SseEmitter.event()
-                                .id(String.valueOf(System.currentTimeMillis()))
-                                .data(jsonData, org.springframework.http.MediaType.APPLICATION_JSON));
-                        }
-                    } catch (IOException e) {
-                        log.error("发送SSE数据失败", e);
+                // 调用 OpenAI 兼容的流式 Chat Completions 接口
+                try (Response response = getClient().newCall(request).execute()) {
+                    if (!response.isSuccessful() || response.body() == null) {
+                        String errorBody = response.body() != null ? response.body().string() : "";
+                        throw new RuntimeException("AI服务返回HTTP " + response.code()
+                                + (StrUtil.isNotBlank(errorBody) ? ": " + errorBody : ""));
                     }
-                });
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(response.body().byteStream(), StandardCharsets.UTF_8))) {
+                        boolean complete = false;
+                        String line;
+                        while ((line = reader.readLine()) != null) {
+                            line = line.trim();
+                            if (!line.startsWith("data:")) {
+                                continue;
+                            }
+                            String payload = line.substring(5).trim();
+                            if (payload.isEmpty()) {
+                                continue;
+                            }
+                            if ("[DONE]".equals(payload)) {
+                                break;
+                            }
+                            JSONObject chunk = JSONObject.parseObject(payload);
+                            if (chunk == null) {
+                                continue;
+                            }
+                            String type = chunk.getString("type");
+                            if ("response.completed".equals(type)) { complete = true; break; }
+                            if ("error".equals(type) || "response.failed".equals(type) || "response.incomplete".equals(type))
+                                throw new IOException("模型未完成回复: " + type);
+                            String content = ("response.output_text.delta".equals(type) || "response.refusal.delta".equals(type)) ? chunk.getString("delta") : null;
+                            String reasoning = "response.reasoning_summary_text.delta".equals(type) ? chunk.getString("delta") : null;
+                            boolean hasData = false;
+                            JSONObject data = new JSONObject();
+                            if (StrUtil.isNotBlank(reasoning)) {
+                                fullReasoning.append(reasoning);
+                                data.put("reasoning", reasoning);
+                                hasData = true;
+                            }
+                            if (content != null && !content.isEmpty()) {
+                                fullContent.append(content);
+                                data.put("content", content);
+                                hasData = true;
+                            }
+                            if (hasData) {
+                                emitter.send(SseEmitter.event()
+                                    .id(String.valueOf(System.currentTimeMillis()))
+                                    .data(data.toJSONString(), org.springframework.http.MediaType.APPLICATION_JSON));
+                            }
+                        }
+                        if (!complete) throw new IOException("模型响应流提前结束");
+                    }
+                }
                 
                 // 保存会话和消息
                 DeepseekChatSessions session = null;
@@ -312,7 +344,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                     session.setId(sessionId);
                     session.setUserid(userInfo.getId());
                     session.setOpttime(new Date());
-                    session.setModel(dto.getModel());
+                    session.setModel(model);
                     session.setCreatetime(new Date());
                     session.setTitle(extractSessionTitle(dto.getMessages()));
                     this.iDeepseekChatSessionsService.save(session);
@@ -400,6 +432,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
     @Override
     public String completionsAgentSync(UserInfo userInfo, SysChartCompletionRequestDTO dto) {
         log.info("[AgentSync] 开始处理Agent同步请求, sessionId={}, userId={}", dto.getSessionId(), userInfo.getId());
+        dto.setModel(resolveModel(dto.getModel()));
         try {
             // 获取用户可访问的菜单ID集合，用于过滤Agent工具
             Set<Integer> allowedMenuIds = getUserAllowedMenuIds(userInfo);
@@ -531,84 +564,6 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
         }
     }
 
-    public Object completionsOld(UserInfo userInfo ,SysChartCompletionRequestDTO dto){
-        try {
-            MediaType mediaType = MediaType.parse("application/json");
-            ObjectMapper objectMapper = new ObjectMapper();
-            List<DeepseekChatMessages> messages = iDeepseekChatMessagesService.lambdaQuery()
-                    .eq(DeepseekChatMessages::getSessionId, dto.getSessionId())
-                    .orderBy(true,true,DeepseekChatMessages::getCreatetime)
-                    .list();
-            List<DeepseekChatMessages> newMessages = new ArrayList<DeepseekChatMessages>();
-            List<DeepSeekMessage> contentList=new ArrayList<DeepSeekMessage>();
-            for(DeepseekChatMessages message:messages){
-                DeepSeekMessage e=new DeepSeekMessage();
-                e.setContent(message.getContent());
-                e.setRole(message.getRole());
-                contentList.add(e);
-            }
-            for(DeepSeekMessage message:dto.getMessages()){
-                DeepseekChatMessages e=new DeepseekChatMessages();
-                e.setSessionId(dto.getSessionId());
-                e.setCreatetime(new Date());
-                e.setContent(message.getContent());
-                e.setRole(message.getRole());
-                newMessages.add(e);
-                contentList.add(message);
-            }
-            dto.setMessages(contentList);
-            String jsonBody = objectMapper.writeValueAsString(dto);
-            RequestBody body = RequestBody.create(mediaType, jsonBody);
-            Response response = requestDeepSeek(body);
-            if(response==null||!response.isSuccessful()||response.body()==null){
-                throw new BizException("请求失败");
-            }
-            String result= response.body().string();
-            JSONObject resultJson = GeneralUtil.getJsonObject(result);
-            String sessionId = resultJson.getString("id");
-            JSONArray choices = resultJson.getJSONArray("choices");
-            for(int i=0;i<choices.size();i++){
-                JSONObject message = choices.getJSONObject(i);
-                JSONObject messageInfo = message.getJSONObject("message");
-                String content= messageInfo.getString("content");
-                String role= messageInfo.getString("role");
-                DeepseekChatMessages e=new DeepseekChatMessages();
-                e.setSessionId(dto.getSessionId());
-                e.setCreatetime(new Date());
-                e.setContent(content);
-                e.setRole(role);
-                newMessages.add(e);
-            }
-            DeepseekChatSessions session=null;
-            if(StrUtil.isBlankOrUndefined(dto.getSessionId())){
-                for(DeepseekChatMessages message:newMessages){
-                    message.setSessionId(sessionId);
-                }
-                session=new DeepseekChatSessions();
-                session.setId(sessionId);
-                session.setUserid(userInfo.getId());
-                session.setOpttime(new Date());
-                session.setModel(dto.getModel());
-                session.setCreatetime(new Date());
-                session.setTitle(extractSessionTitle(dto.getMessages()));
-                this.iDeepseekChatSessionsService.save(session);
-            }else{
-                resultJson.put("id", dto.getSessionId());
-                session=iDeepseekChatSessionsService.getById(dto.getSessionId());
-            }
-            iDeepseekChatMessagesService.saveBatch(newMessages);
-            if(messages!=null){
-                messages.addAll(newMessages);
-                session.setMessages(messages);
-            }else{
-                session.setMessages(newMessages);
-            }
-            return session;
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
-
     @Override
     public Object getSession(UserInfo userInfo) {
         LambdaQueryChainWrapper<DeepseekChatSessions> query = iDeepseekChatSessionsService.lambdaQuery();
@@ -641,47 +596,6 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
         return iDeepseekChatMessagesService.getKey(userInfo.getId());
     }
 
-    // 打印状态改为每次调用的局部变量（原 static StringBuilder/isFirstPrint 在单例并发下串流且无界增长）
-    private  void handleGenerationResult(GenerationResult message, boolean[] isFirstPrint) {
-        if (message == null || message.getOutput() == null || message.getOutput().getChoices() == null || message.getOutput().getChoices().isEmpty()) {
-            return;
-        }
-        String reasoning = message.getOutput().getChoices().get(0).getMessage().getReasoningContent();
-        String content = message.getOutput().getChoices().get(0).getMessage().getContent();
-        if (reasoning != null && !reasoning.isEmpty()) {
-            if (isFirstPrint[0]) {
-                System.out.println("====================思考过程====================");
-                isFirstPrint[0] = false;
-            }
-            System.out.print(reasoning);
-        }
-        if (content != null && !content.isEmpty()) {
-            if (!isFirstPrint[0]) {
-                System.out.println("\n====================完整回复====================");
-                isFirstPrint[0] = true;
-            }
-            System.out.print(content);
-        }
-    }
-    private GenerationParam buildGenerationParam(Message userMsg) {
-        return GenerationParam.builder()
-                // 若没有配置环境变量，请用阿里云百炼API Key将下行替换为：.apiKey("sk-xxx")
-                .apiKey(token)
-                .model("deepseek-v3.2")
-                .enableThinking(true)
-                .incrementalOutput(true)
-                .resultFormat("message")
-                .messages(Arrays.asList(userMsg))
-                .build();
-    }
-    public   void streamCallWithMessage(Generation gen, Message userMsg)
-            throws NoApiKeyException, ApiException, InputRequiredException {
-        GenerationParam param = buildGenerationParam(userMsg);
-        Flowable<GenerationResult> result = gen.streamCall(param);
-        final boolean[] isFirstPrint = {true};
-        result.blockingForEach(message -> handleGenerationResult(message, isFirstPrint));
-    }
-
     @Override
     public List<Object> getAgentTools() {
         return new ArrayList<>(AgentTools.getAllTools());
@@ -690,6 +604,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
     @Override
     public SseEmitter completionsAgentStream(UserInfo userInfo, SysChartCompletionRequestDTO dto) {
         log.info("[Agent] 开始处理Agent流式请求, sessionId={}, userId={}", dto.getSessionId(), userInfo.getId());
+        dto.setModel(resolveModel(dto.getModel()));
         SseEmitter emitter = new SseEmitter(600000L); // 10分钟超时
 
         // 在主线程获取用户可访问的菜单ID集合（避免异步线程中数据库上下文问题）
@@ -1552,6 +1467,9 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
         } catch (Exception e) {
             log.error("[Agent] 工具选择失败", e);
         }
+        Set<String> permitted = new HashSet<>();
+        for (JSONObject tool : toolSummaries) permitted.add(tool.getString("name"));
+        selectedTools.retainAll(permitted);
         return selectedTools;
     }
 
@@ -1559,212 +1477,96 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
      * 调用AI（不使用工具）
      * 用于第一阶段工具选择和不需要工具的直接回答
      */
-    private JSONObject callAIWithoutTools(List<JSONObject> messages, String model) {
-        JSONObject errorResult = new JSONObject();
-        try {
-            JSONObject requestBody = new JSONObject();
-            requestBody.put("model", model != null ? model : "qwen-turbo");
-            requestBody.put("messages", messages);
-            requestBody.put("temperature", 0.7);
-            requestBody.put("max_tokens", 2048);
-
-            MediaType mediaType = MediaType.parse("application/json");
-            String requestJson = requestBody.toJSONString();
-            log.info("[Agent] AI请求体大小: {} 字符, 消息数: {}, 模型: {}", requestJson.length(), messages.size(), requestBody.getString("model"));
-            RequestBody body = RequestBody.create(mediaType, requestJson);
-
-            String apiUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
-            Request request = new Request.Builder()
-                    .url(apiUrl)
-                    .method("POST", body)
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Accept", "application/json")
-                    .addHeader("Authorization", "Bearer " + token)
-                    .build();
-
-            OkHttpClient client = getClient();
-            Response response = client.newCall(request).execute();
-
-            if (response == null || response.body() == null) {
-                errorResult.put("error", "AI服务无响应");
-                return errorResult;
+    private JSONArray toResponsesInput(List<JSONObject> messages) {
+        JSONArray input = new JSONArray();
+        if (messages == null) return input;
+        for (JSONObject message : messages) {
+            JSONObject item = new JSONObject();
+            String role = message.getString("role");
+            if ("tool".equals(role)) {
+                item.put("type", "function_call_output"); item.put("call_id", message.getString("tool_call_id"));
+                item.put("output", message.getString("content")); input.add(item); continue;
             }
-
-            if (!response.isSuccessful()) {
-                String errorBody = response.body() != null ? response.body().string() : "无响应体";
-                log.error("[Agent] AI服务返回HTTP {}, 响应体: {}", response.code(), errorBody);
-                errorResult.put("error", "AI服务返回HTTP " + response.code() + ": " + errorBody);
-                return errorResult;
-            }
-
-            String result = response.body().string();
-            JSONObject resultJson = JSONObject.parseObject(result);
-
-            if (resultJson.containsKey("error")) {
-                errorResult.put("error", "AI服务返回错误");
-                return errorResult;
-            }
-
-            JSONArray choices = resultJson.getJSONArray("choices");
-            if (choices != null && !choices.isEmpty()) {
-                JSONObject choice = choices.getJSONObject(0);
-                JSONObject message = choice.getJSONObject("message");
-                if (message != null) {
-                    String content = message.getString("content");
-                    JSONArray toolCalls = message.getJSONArray("tool_calls");
-                    // 如果有原生tool_calls，将其转换为文本格式的TOOL_CALL
-                    if (toolCalls != null && !toolCalls.isEmpty()) {
-                        StringBuilder sb = new StringBuilder();
-                        if (StrUtil.isNotBlank(content)) {
-                            sb.append(content).append("\n");
-                        }
-                        for (int i = 0; i < toolCalls.size(); i++) {
-                            JSONObject tc = toolCalls.getJSONObject(i);
-                            JSONObject function = tc.getJSONObject("function");
-                            if (function != null) {
-                                String funcName = function.getString("name");
-                                String funcArgs = function.getString("arguments");
-                                sb.append("TOOL_CALL\n{\"tool\":\"").append(funcName).append("\",\"params\":").append(funcArgs).append("}\n");
-                            }
-                        }
-                        message.put("content", sb.toString());
-                        log.info("[Agent] 原生tool_calls已转换为文本格式, 数量: {}", toolCalls.size());
-                    }
-                    if (StrUtil.isBlank(message.getString("content"))) {
-                        log.warn("[Agent] AI返回了空content, 完整响应: {}", result);
-                    }
-                    return message;
+            JSONArray calls = message.getJSONArray("tool_calls");
+            if ("assistant".equals(role) && calls != null) {
+                if (StrUtil.isNotBlank(message.getString("content"))) input.add(new JSONObject(Map.of("role", role,"content",message.getString("content"))));
+                for (int i=0; i<calls.size(); i++) {
+                    JSONObject call=calls.getJSONObject(i), f=call.getJSONObject("function");
+                    input.add(new JSONObject(Map.of("type","function_call", "call_id",call.getString("id"),"name",f.getString("name"),"arguments",f.getString("arguments"))));
                 }
+                continue;
             }
-
-            log.warn("[Agent] AI返回空choices, 完整响应: {}", result);
-            errorResult.put("error", "AI服务返回空响应: " + result);
-            return errorResult;
-        } catch (Exception e) {
-            log.error("[Agent] AI调用失败", e);
-            errorResult.put("error", "AI调用失败: " + e.getMessage());
-            return errorResult;
+            item.put("role", "system".equals(role) ? "developer" : role);
+            item.put("content", message.get("content"));
+            input.add(item);
         }
+        return input;
     }
 
-    /**
-     * 调用AI（支持工具调用）
-     * 使用OkHttp调用DashScope OpenAI兼容接口
-     * 返回包含AI响应的JSONObject，失败时返回包含error字段的结果
-     */
-    private JSONObject callAIWithTools(List<JSONObject> messages, List<JSONObject> tools, String model) {
-        JSONObject errorResult = new JSONObject();
-        try {
-            JSONObject requestBody = new JSONObject();
-            requestBody.put("model", model != null ? model : "qwen-turbo");
-            requestBody.put("messages", messages);
-            requestBody.put("tools", tools);
-            requestBody.put("tool_choice", "auto");
-            requestBody.put("temperature", 0.7);
-            requestBody.put("max_tokens", 4096);
-
-            MediaType mediaType = MediaType.parse("application/json");
-            RequestBody body = RequestBody.create(mediaType, requestBody.toJSONString());
-
-            String apiUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
-            log.info("[Agent] 调用AI接口: {}, 消息数: {}, 工具数: {}", apiUrl, messages.size(), tools.size());
-            Request request = new Request.Builder()
-                    .url(apiUrl)
-                    .method("POST", body)
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Accept", "application/json")
-                    .addHeader("Authorization", "Bearer " + token)
-                    .build();
-
-            OkHttpClient client = getClient();
-            Response response = client.newCall(request).execute();
-
-            if (response == null || response.body() == null) {
-                String err = "AI服务无响应（response is null）";
-                log.error("[Agent调用失败] {}", err);
-                errorResult.put("error", err);
-                errorResult.put("detail", "API地址: " + apiUrl + "，请检查网络连接或AI服务是否可用");
-                return errorResult;
-            }
-
-            if (!response.isSuccessful()) {
-                String responseBody = response.body().string();
-                String err = "AI服务返回HTTP " + response.code();
-                log.error("[Agent调用失败] {} 响应体: {}", err, responseBody);
-
-                // 尝试解析DashScope的错误信息
-                String detail = responseBody;
-                try {
-                    JSONObject errJson = JSONObject.parseObject(responseBody);
-                    if (errJson.containsKey("error")) {
-                        JSONObject errObj = errJson.getJSONObject("error");
-                        detail = errObj.getString("message");
-                        if (errObj.containsKey("code")) {
-                            detail = "[" + errObj.getString("code") + "] " + detail;
-                        }
-                    }
-                } catch (Exception ignored) {}
-
-                errorResult.put("error", err);
-                errorResult.put("detail", detail);
-                return errorResult;
-            }
-
-            String result = response.body().string();
-            log.info("[Agent] AI接口响应长度: {}", result.length());
-            log.debug("[Agent] AI接口原始响应: {}", result);
-            JSONObject resultJson = JSONObject.parseObject(result);
-
-            // 检查API是否返回了错误
-            if (resultJson.containsKey("error")) {
-                JSONObject errObj = resultJson.getJSONObject("error");
-                String err = "AI服务返回错误";
-                String detail = errObj.getString("message");
-                if (errObj.containsKey("code")) {
-                    detail = "[" + errObj.getString("code") + "] " + detail;
-                }
-                log.error("[Agent调用失败] {} - {}", err, detail);
-                errorResult.put("error", err);
-                errorResult.put("detail", detail);
-                return errorResult;
-            }
-
-            // 解析响应
-            JSONArray choices = resultJson.getJSONArray("choices");
-            if (choices != null && !choices.isEmpty()) {
-                JSONObject choice = choices.getJSONObject(0);
-                JSONObject message = choice.getJSONObject("message");
-                if (message != null) {
-                    log.info("[Agent] AI响应成功, hasToolCalls={}", message.containsKey("tool_calls"));
-                    return message;
-                }
-            }
-
-            String err = "AI服务返回空响应";
-            log.error("[Agent调用失败] {} 原始响应: {}", err, result);
-            errorResult.put("error", err);
-            errorResult.put("detail", "choices为空或message为空，原始响应: " + result.substring(0, Math.min(result.length(), 500)));
-            return errorResult;
-
-        } catch (java.net.SocketTimeoutException e) {
-            String err = "AI服务连接超时";
-            log.error("[Agent调用失败] {} - {}", err, e.getMessage());
-            errorResult.put("error", err);
-            errorResult.put("detail", "请求AI服务超时（connect/read timeout），请稍后重试。技术详情: " + e.getMessage());
-            return errorResult;
-        } catch (java.net.ConnectException e) {
-            String err = "AI服务连接失败";
-            log.error("[Agent调用失败] {} - {}", err, e.getMessage());
-            errorResult.put("error", err);
-            errorResult.put("detail", "无法连接到AI服务，请检查网络。技术详情: " + e.getMessage());
-            return errorResult;
-        } catch (Exception e) {
-            String err = "AI调用异常: " + e.getClass().getSimpleName();
-            log.error("[Agent调用失败] {}", err, e);
-            errorResult.put("error", err);
-            errorResult.put("detail", e.getMessage() != null ? e.getMessage() : e.toString());
-            return errorResult;
+    private JSONArray toResponsesTools(List<JSONObject> chatTools) {
+        JSONArray tools = new JSONArray();
+        if (chatTools == null) return tools;
+        for (JSONObject entry : chatTools) {
+            JSONObject function = entry.getJSONObject("function");
+            if (function == null) continue;
+            JSONObject tool = new JSONObject();
+            tool.put("type", "function");
+            tool.put("name", function.getString("name"));
+            tool.put("description", function.getString("description"));
+            Object parameters = function.get("parameters");
+            tool.put("parameters", parameters != null ? parameters : new JSONObject());
+            tool.put("strict", false);
+            tools.add(tool);
         }
+        return tools;
+    }
+
+    private JSONObject callAIWithoutTools(List<JSONObject> messages, String model) {
+        return callAIWithTools(messages, Collections.emptyList(), model);
+    }
+
+    private JSONObject callAIWithTools(List<JSONObject> messages, List<JSONObject> tools, String model) {
+        JSONObject body = new JSONObject();
+        body.put("model", resolveModel(model)); body.put("input", toResponsesInput(messages));
+        body.put("store", false); body.put("max_output_tokens",4096);
+        if (!tools.isEmpty()) body.put("tools",toResponsesTools(tools));
+        Request request=aiRequestBuilder().url(responsesUrl()).post(RequestBody.create(MediaType.parse("application/json"),body.toJSONString())).build();
+        try (Response response=getClient().newCall(request).execute()) {
+            if (!response.isSuccessful() || response.body()==null) throw new IllegalStateException("AI服务返回 HTTP " + response.code());
+            JSONObject resultJson=JSONObject.parseObject(response.body().string());
+            if (!"completed".equals(resultJson.getString("status"))) throw new IllegalStateException("模型未完成回复");
+            JSONArray output = resultJson.getJSONArray("output");
+            if (output != null) {
+                JSONObject message = new JSONObject();
+                message.put("role", "assistant");
+                StringBuilder text = new StringBuilder();
+                JSONArray toolCalls = new JSONArray();
+                for (int i = 0; i < output.size(); i++) {
+                    JSONObject item = output.getJSONObject(i);
+                    if ("message".equals(item.getString("type"))) {
+                        JSONArray contentParts = item.getJSONArray("content");
+                        if (contentParts != null) for (int j = 0; j < contentParts.size(); j++) {
+                            JSONObject part = contentParts.getJSONObject(j);
+                            if ("output_text".equals(part.getString("type"))) text.append(part.getString("text"));
+                            if ("refusal".equals(part.getString("type"))) text.append(part.getString("refusal"));
+                        }
+                    } else if ("function_call".equals(item.getString("type"))) {
+                        JSONObject call = new JSONObject();
+                        call.put("id", item.getString("call_id"));
+                        JSONObject function = new JSONObject();
+                        function.put("name", item.getString("name"));
+                        function.put("arguments", item.getString("arguments"));
+                        call.put("function", function);
+                        toolCalls.add(call);
+                    }
+                }
+                message.put("content", text.toString());
+                if (!toolCalls.isEmpty()) message.put("tool_calls", toolCalls);
+                if (toolCalls.isEmpty() && text.length()==0) throw new IllegalStateException("模型返回空回复");
+                return message;
+            }
+            throw new IllegalStateException("模型未返回 output");
+        } catch (IOException e) { throw new IllegalStateException("模型网络请求失败", e); }
     }
 
     /**
@@ -2190,34 +1992,8 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                 "AI回复: " + (aiReply != null ? aiReply.substring(0, Math.min(aiReply.length(), 500)) : "");
 
         try {
-            JSONObject requestBody = new JSONObject();
-            requestBody.put("model", "qwen-turbo");
-            requestBody.put("messages", Collections.singletonList(Map.of("role", "user", "content", prompt)));
-            requestBody.put("temperature", 0.1);
-            requestBody.put("max_tokens", 500);
-
-            MediaType mediaType = MediaType.parse("application/json");
-            RequestBody body = RequestBody.create(mediaType, requestBody.toJSONString());
-
-            Request request = new Request.Builder()
-                    .url("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions")
-                    .method("POST", body)
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Authorization", "Bearer " + token)
-                    .build();
-
-            OkHttpClient client = getClient();
-            Response response = client.newCall(request).execute();
-            if (response == null || !response.isSuccessful() || response.body() == null) {
-                return null;
-            }
-
-            String result = response.body().string();
-            JSONObject resultJson = JSONObject.parseObject(result);
-            JSONArray choices = resultJson.getJSONArray("choices");
-            if (choices == null || choices.isEmpty()) return null;
-
-            String content = choices.getJSONObject(0).getJSONObject("message").getString("content");
+            JSONObject msg = new JSONObject(Map.of("role","user","content",prompt));
+            String content = callAIWithoutTools(List.of(msg), defaultModel).getString("content");
             if (content == null || content.trim().equals("null") || content.trim().isEmpty()) return null;
 
             // 提取JSON部分

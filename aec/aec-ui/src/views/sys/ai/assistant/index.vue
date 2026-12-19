@@ -29,19 +29,42 @@ const activeTab = ref('aec')
 
 <style scoped>
 .ai-assistant-page {
-  padding: 0;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 50px);
+  background: #fff;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.assistant-tabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .assistant-tabs :deep(.el-tabs__header) {
   margin: 0;
-  padding: 8px 16px 0;
-  background: #fff;
+  padding: 4px 14px 0;
+  border-bottom: 1px solid #eef0f3;
+}
+.assistant-tabs :deep(.el-tabs__nav-wrap::after) {
+  display: none;
 }
 .assistant-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
   padding: 0;
+}
+.assistant-tabs :deep(.el-tab-pane) {
+  height: 100%;
+}
+.assistant-tabs :deep(.ai-assistant) {
+  height: 100%;
 }
 .tab-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  font-size: 13px;
 }
 </style>
