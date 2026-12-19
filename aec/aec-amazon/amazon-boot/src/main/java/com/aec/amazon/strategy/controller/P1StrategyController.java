@@ -42,10 +42,11 @@ public class P1StrategyController {
     @GetMapping("/tags")
     public Result<List<ProductStrategyTag>> tags(
             @RequestParam(required = false) String sku,
-            @RequestParam(required = false) String dimension,
+            @RequestParam(required = false) String asin,
             @RequestParam(required = false) String marketplaceid,
+            @RequestParam(required = false) String dimension,
             @RequestParam(required = false, defaultValue = "500") Integer limit) {
-        return Result.success(p1StrategyService.queryTags(sku, dimension, limit, marketplaceid));
+        return Result.success(p1StrategyService.queryTags(sku, asin, marketplaceid, dimension, limit));
     }
 
     @ApiOperation("人工保存经营标签（A/B/C/F，落库并锁定防重算覆盖，写变化历史）")

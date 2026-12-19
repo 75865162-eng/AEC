@@ -129,6 +129,8 @@ jobs:
           HOST: ${{ secrets.PRODUCTION_SERVER_HOST }}
           KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
           REMOTE_DIR: ${{ secrets.PRODUCTION_SERVER_DIR }}
+          ASSISTANT_KEY: ${{ secrets.AEC_ASSISTANT_API_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           ROOT_DIR="${REMOTE_DIR:-/opt/aec}"
@@ -136,9 +138,18 @@ jobs:
           TAR="$(ls artifacts/release-*.tar.gz | head -1)"
 
           # 1) 配置 SSH（有限超时）
+          install -d -m 700 ~/.ssh
+          umask 077
           printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          timeout 10 ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          if [[ -n "$KNOWN_HOSTS" ]]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+            SSHOPT+=" -o StrictHostKeyChecking=yes"
+          elif [[ -n "$ASSISTANT_KEY" ]]; then
+            echo '传助手密钥需设置 PRODUCTION_SSH_KNOWN_HOSTS' >&2; exit 1
+          else
+            timeout 10 ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          fi
           timeout 30 ssh $SSHOPT ubuntu@"$HOST" 'echo "[ssh] 连接成功"' \
             || { echo "[ssh] 连接失败（30秒内）" >&2; exit 1; }
 
@@ -156,6 +167,23 @@ jobs:
           # 3) 服务器 dry-run 校验（不切换不重启），再 --apply 接收部署。
           timeout 600 ssh $SSHOPT ubuntu@"$HOST" \
             "cd '$ROOT_DIR' && sudo -n bash deploy/aec-p0/deploy-release.sh '$REMOTE_TAR'"
+          # 只接受单行 bearer token，避免注入额外的 systemd 环境配置。空 Secret 保留原配置。
+          if [[ -n "$ASSISTANT_KEY" ]]; then
+            [[ "$ASSISTANT_KEY" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || { echo '助手密钥格式无效' >&2; exit 1; }
+            printf 'AEC_ASSISTANT_API_KEY=%s\n' "$ASSISTANT_KEY" | timeout 30 ssh -T $SSHOPT ubuntu@"$HOST" 'sudo -n bash -ec '\''
+              umask 077
+              install -d -m 0700 -o root -g root /etc/aec
+              cd /etc/aec
+              tmp=$(mktemp assistant.env.XXXXXXXX)
+              trap "rm -f -- $tmp" EXIT
+              IFS= read -r assignment
+              echo "$assignment" > "$tmp"
+              if ! cmp -s "$tmp" assistant.env; then
+                touch assistant-restart-pending
+                mv -fT "$tmp" assistant.env
+              fi
+            '\'''
+          fi
           timeout 1800 ssh $SSHOPT ubuntu@"$HOST" \
             "cd '$ROOT_DIR' && sudo -n bash deploy/aec-p0/deploy-release.sh '$REMOTE_TAR' --apply"
 

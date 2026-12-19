@@ -185,8 +185,8 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     }
 
     @Override
-    public List<ProductStrategyTag> queryTags(String sku, String dimension, Integer limit, String marketplaceid) {
-        return baseMapper.selectTags(sku, dimension, marketplaceid, limit);
+    public List<ProductStrategyTag> queryTags(String sku, String asin, String marketplaceid, String dimension, Integer limit) {
+        return baseMapper.selectTagsByFilter(sku, asin, marketplaceid, dimension, limit);
     }
 
     // ===== 人工标签维护（标签选择闭环）=====

@@ -1334,19 +1334,26 @@
     "tools": [
       "ads_get_bid_recommendations",
       "ads_prepare_changes",
-      "ads_list_recommendations"
+      "ads_list_recommendations",
+      "meta_list_stores",
+      "erp__product_local_list",
+      "erp__strategy_tags",
+      "erp__profit_fact_list",
+      "restock_query_plan",
+      "ads_list_entities",
+      "ads_update_keywords"
     ],
     "stepsZh": [
-      "先确认广告同步是新鲜的，再读近 7 天和近 30 天。",
-      "只挑变化最大的两三个活动或搜索词，写清原因。",
-      "改出价、否定或预算时生成预览，放进审批。",
-      "用三句话结论和按优先级排的动作收尾。"
+      "先确认店铺/广告同步新鲜度，拉近7天与近30天广告表现。",
+      "按本地产品ASIN读取四项经营标签(A/B/C/F)、销售利润、库存与关键词数据。",
+      "结合库存红线、清仓/衰退/新品/利润底线输出针对性竞价调整清单与三档幅度。",
+      "调 ads_update_keywords 的 prepare 生成预览，运营确认后再 confirm 传入后台更新广告。"
     ],
     "stepsEn": [
-      "Confirm the ads sync is fresh, then read 7-day and 30-day numbers.",
-      "Pick the two or three campaigns or queries that moved most and say why.",
-      "Preview bid, negative, or budget edits and send them to approval.",
-      "Close with three sentences and a prioritized action list."
+      "Confirm store and ads sync freshness, then read last 7/30 days performance.",
+      "For each local product ASIN read four strategy tags (A/B/C/F), sales profit, inventory and keyword data.",
+      "Apply stock redlines, clearance/decline/new-product/profit rules to produce targeted bid adjustments.",
+      "Call ads_update_keywords prepare for preview; only after operator confirmation call confirm to update ads."
     ]
   },
   {

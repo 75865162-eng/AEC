@@ -45,5 +45,8 @@ class MetaStoreToolsTest {
         assertEquals(42L, m.invoke(tools, new java.math.BigDecimal("42")));
         assertTrue(m.invoke(tools, new byte[]{1, 2, 3}) instanceof String);
         assertEquals("x", m.invoke(tools, "x"));
+        // BIGINT UNSIGNED 大 ID 必须以字符串返回，转 double 会把 102184196314759643 舍入成 102184196314759648
+        assertEquals("102184196314759643", m.invoke(tools, new java.math.BigInteger("102184196314759643")));
+        assertEquals(42L, m.invoke(tools, new java.math.BigInteger("42")));
     }
 }

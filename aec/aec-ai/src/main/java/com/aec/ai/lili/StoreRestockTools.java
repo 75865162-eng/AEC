@@ -415,6 +415,21 @@ public final class StoreRestockTools {
     private static Object jsonSafe(Object v) {
         if (v == null) return null;
         if (v instanceof String || v instanceof Boolean || v instanceof Integer || v instanceof Long) return v;
+        // MySQL BIGINT UNSIGNED 经 JDBC 返回 BigInteger；转 double 会丢精度（如 groupid 102184196314759643 被四舍五入成 ...648），
+        // 超过 JS 安全整数的 ID 必须以字符串返回，否则模型复制 groupid 调后续工具时查不到数据。
+        if (v instanceof java.math.BigInteger) {
+            java.math.BigInteger bi = (java.math.BigInteger) v;
+            if (bi.abs().compareTo(java.math.BigInteger.valueOf(9007199254740991L)) <= 0) return bi.longValue();
+            return bi.toString();
+        }
+        if (v instanceof java.math.BigDecimal) {
+            java.math.BigDecimal bd = (java.math.BigDecimal) v;
+            if (bd.scale() <= 0) {
+                java.math.BigInteger bi = bd.toBigIntegerExact();
+                if (bi.abs().compareTo(java.math.BigInteger.valueOf(9007199254740991L)) <= 0) return bi.longValue();
+                return bd.toPlainString();
+            }
+        }
         if (v instanceof Number) {
             double d = ((Number) v).doubleValue();
             if (Double.isFinite(d) && d == Math.rint(d) && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) return (long) d;

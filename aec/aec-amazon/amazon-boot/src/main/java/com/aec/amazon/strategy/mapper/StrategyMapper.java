@@ -32,6 +32,13 @@ public interface StrategyMapper extends BaseMapper<ProductInventoryHealth> {
                                         @Param("marketplaceid") String marketplaceid,
                                         @Param("limit") Integer limit);
 
+    /** 按子SKU / ASIN(本地产品SKU) / 站点 过滤经营标签（A/B/C/F 四维） */
+    List<ProductStrategyTag> selectTagsByFilter(@Param("sku") String sku,
+                                                @Param("asin") String asin,
+                                                @Param("marketplaceid") String marketplaceid,
+                                                @Param("dimension") String dimension,
+                                                @Param("limit") Integer limit);
+
     // ===== 写：标签幂等（人工锁定行不覆盖，由 SQL 条件保证）=====
     int upsertTag(@Param("t") ProductStrategyTag t);
 

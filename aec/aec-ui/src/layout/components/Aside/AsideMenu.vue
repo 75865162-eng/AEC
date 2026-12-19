@@ -47,14 +47,9 @@
 			 :class="'menu-item '+felxcolumn"
 			 v-show='submenu.isShow' v-for="submenu in submenus.list" :key="submenu.id">
                  <div class="item" v-for="subgroup in submenu.menugroup" :key="subgroup.id">
-					 <div class="menu-group  flex-center" >
-						 <!-- 叶子分组(标题与唯一子项同名，如设置下的 AI模型配置/MCP服务配置)：
-						      标题也渲染为可跳转链接，避免用户点标题时“打不开”。 -->
-						 <router-link v-if="subgroup.leafPath" class="font-extraSmall menu-group-link"
-						              active-class="active"
-						              :to="{path:subgroup.leafPath, query:{title:subgroup.name, path:subgroup.leafPath}}"
-						              @click="drawer=false">{{subgroup.name}}</router-link>
-						 <span v-else class="font-extraSmall">{{subgroup.name}}</span>
+					 <!-- 单子项叶子分组只保留下方可点击入口，避免同名标题重复显示。 -->
+					 <div class="menu-group  flex-center" v-if="!subgroup.leafPath">
+						 <span class="font-extraSmall">{{subgroup.name}}</span>
 					 <el-icon
 					class="pointer icon-pos"
 					:class="subgroup.rotate"
@@ -66,15 +61,15 @@
 					 v-show="!subgroup.isShow"
 					 v-for='sub in subgroup.namegroup' :key='sub.id'>
 					 <a class="text" v-if="((sub.isout))" :href="sub.path" target="_blank">
-						 {{sub.name}}
+                         {{displaySubmenuName(submenu, sub)}}
 					 </a>	 
                      <router-link v-if="(!(sub.isout))" class="text"  active-class="active" :to="{
                           path:sub.path,
                           query:{
-                              title:sub.name,
+                               title:displaySubmenuName(submenu, sub),
                               path:sub.path,
                           }
-                      }">{{sub.name}}</router-link> 
+                       }">{{displaySubmenuName(submenu, sub)}}</router-link>
                     </div>
 					</transition-group>
                  </div>
@@ -113,11 +108,24 @@ export default defineComponent({
 		   let timer = ''
            let drawer = ref(false);
 		   let activeIndex=ref();
-		   let drawerSize=ref(176);
+		   // 所有一级菜单共用同一抽屉宽度，避免菜单项少的入口右侧留白过多/宽度不一致。
+		   const DRAWER_WIDTH = 220;
+		   let drawerSize=ref(DRAWER_WIDTH);
 		   let theme=ref("themeBlack");
 		   let felxcolumn=ref("felxcolumn");
            let menuData=reactive({list:menuDataModel});
            let submenus=reactive({list:submenulistModel});
+           // 销售一级入口专用展示名映射；保留服务端菜单名、路由及其它同名菜单不变。
+           const SALES_MENU_LABELS = {
+               '/amazon/listing/analysis': 'ASIN趋势',
+               '/amazon/sales/report': '店铺趋势',
+               '/amazon/sales/details': '销量统计',
+           };
+           function displaySubmenuName(menu, sub) {
+               return Number(menu.id) === 121 && SALES_MENU_LABELS[sub.path]
+                   ? SALES_MENU_LABELS[sub.path]
+                   : sub.name;
+           }
         	   menuApi.getMenuALL(response=>{
   	      	     menuData.list=response.menuData;
   	      	     submenus.list=response.submenus;
@@ -182,28 +190,7 @@ export default defineComponent({
        }
 		   
 	   function resizeDrawer(menu){
-		   var submenu= submenus.list[activeIndex.value];
-		   if(menu){
-			   submenus.list.forEach(item=>{
-				   if(item.id==menu.id){
-					    submenu=item;
-				   }
-			   })
-			  
-		   }
-		   var numbermenu=0;
-		         submenu.menugroup.forEach((subgroup)=>{
-					numbermenu++;
-		          subgroup.namegroup.forEach((sub)=>{
-		   											 if(sub.path){
-		   											 numbermenu++;
-		   											 }
-		   	     })})
-		    if(numbermenu>20){
-		        drawerSize.value=160*2;
-		    }else{
-		        drawerSize.value=180;
-		    }
+		   drawerSize.value = DRAWER_WIDTH;
 	   }
 	   //离开
 	  function laveMenu(){
@@ -238,7 +225,8 @@ export default defineComponent({
 	  })
        //返回一个对象
        return {
-		   getMenuactive,
+           getMenuactive,
+           displaySubmenuName,
 		   laveMenu,
 		   timer,
            changeMenu,
@@ -490,16 +478,6 @@ width:64px;
 	padding-top: 8px;
 	padding-bottom:8px;
 }
-/* 叶子菜单分组标题(如 AI模型配置/MCP服务配置)本身可点击跳转 */
-.menu-group-link{
-	text-decoration:none;
-	cursor:pointer;
-	color:inherit;
-}
-.menu-group-link:hover,.menu-group-link.active{
-	color:var(--el-color-primary);
-}
-
 /*过渡动画*/
 
 .logo{

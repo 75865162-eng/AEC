@@ -119,6 +119,8 @@ public class ProfitFactService {
             "GRADE_RESELL_FEE|分级转售费|FBAFees|Grade and Resell Fees|Base fee|支出-其他|serviceFeeAmount|1|G3",
             "COUPON_FEE|优惠券费|AmazonFees|Coupon Performance Based Fee|Base fee|支出-其他|promotionTotalAmount|1|G3",
             "AD_ACCOUNT_BILL|广告账户账单(仅对账)|ServiceFee|Cost of Advertising|TransactionTotalAmount|支出-广告||0|G3",
+            // 方案A：2026-09-02 前 Ads API 无 SKU 级广告明细，历史月用结算广告账单（店铺级 G3）计入 adTotalCost；>= 2026-09-02 由 ADS 明细计，AD_ACCOUNT_BILL 保持 in_profit=0 仅对账
+            "AD_ACCOUNT_BILL_HIST|广告账户账单(历史,店铺级)|ServiceFee|Cost of Advertising|TransactionTotalAmount|支出-广告|adTotalCost|1|G3",
             "COMPENSATION|赔偿|other-transaction|FBA Inventory Reimbursement|*|赔偿|compensationAmount|1|G0",
             "SUBSCRIPTION_FEE|店铺月租(店铺级)|other-transaction|other-transaction|Subscription Fee|支出-其他|serviceFeeAmount|1|G3",
             "TRANSFER|资金划转(不入利润)|other-transaction|other-transaction|Successful charge|其他||0|G3",
@@ -275,7 +277,8 @@ public class ProfitFactService {
         return jdbc.update("INSERT INTO fact_fee_line "
                 + "(source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, amazon_auth_id, marketplace_id, "
                 + " shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) "
-                + "SELECT 'SETTLEMENT', CAST(s.id AS CHAR), d.fee_code, s.amount, "
+                + "SELECT 'SETTLEMENT', CAST(s.id AS CHAR), "
+                + " CASE WHEN d.fee_code='AD_ACCOUNT_BILL' AND s.posted_date < '2026-09-02' THEN 'AD_ACCOUNT_BILL_HIST' ELSE d.fee_code END, s.amount, "
                 + " CASE WHEN s.transaction_type='Refund' THEN s.posted_date ELSE IFNULL(oi.ostat, s.posted_date) END, "
                 + " s.posted_date, oi.ostat, s.amazonAuthId, IFNULL(m.marketplaceId,''), a.shop_id, "
                 + " CASE WHEN d.attribution_level='G3' THEN NULL ELSE NULLIF(s.sku,'') END, "
@@ -353,7 +356,7 @@ public class ProfitFactService {
                 inserted += batch.size();
             }
             BigDecimal residual = amount.subtract(allocated).setScale(4, RoundingMode.HALF_UP);
-            if (residual.abs().compareTo(new BigDecimal("0.01")) >= 0) {
+            if (residual.signum() != 0) {
                 jdbc.update("INSERT INTO fact_fee_line (source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, "
                         + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) "
                         + "VALUES ('STORAGE_ALLOC', ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL, NULL, ?, 'G3', 'M1', 'no_sales_day_remainder', ?, ?)",
@@ -853,8 +856,11 @@ public class ProfitFactService {
             invMap.put(r.get("sku") + "|" + r.get("auth") + "|" + r.get("mid"), dec(r.get("qty")));
         }
 
-        // ---------- 3) 按维度聚合 ----------
+        // ---------- 3) 按维度聚合（父ASIN维度按商品分析同口径：店铺+站点+父ASIN 分组，并保留子SKU明细挂到父行下） ----------
         Map<String, DimAgg> aggs = new LinkedHashMap<>();
+        boolean parentMode = "parentasin".equals(d);
+        Map<String, DimAgg> childAggs = new LinkedHashMap<>();
+        Map<String, List<String>> parentChildKeys = new LinkedHashMap<>();
         for (Map.Entry<String, Map<String, BigDecimal>> e : skuFacts.entrySet()) {
             String[] kp = e.getKey().split("\\|", -1);
             String sku = kp[0], auth = kp[1], mid = kp[2];
@@ -873,34 +879,38 @@ public class ProfitFactService {
             Object ownerRaw = dm == null ? null : dm.get("owner");
             Object operatorRaw = dm == null ? null : dm.get("operator");
 
+            String shop = shopLabel(authGroup, marketName, auth, mid);
+            BigDecimal inv = invMap.get(e.getKey());
+
             String key, label;
             switch (d) {
-                case "parentasin": key = nonBlank(parentAsin) ? parentAsin : (nonBlank(asin) ? asin : sku); label = key; break;
+                case "parentasin": {
+                    // 与商品分析「父ASIN」聚合完全一致：同一店铺+站点+父ASIN 归为父行；无父ASIN时回退 ASIN/SKU
+                    String pk = nonBlank(parentAsin) ? parentAsin : (nonBlank(asin) ? asin : sku);
+                    key = auth + "|" + mid + "|" + pk;
+                    label = pk;
+                    break;
+                }
                 case "msku": key = msku; label = key; break;
                 case "sku": key = sku; label = sku; break;
-                case "shop": key = auth + "|" + mid; label = shopLabel(authGroup, marketName, auth, mid); break;
+                case "shop": key = auth + "|" + mid; label = shop; break;
                 case "salesman": key = ownerRaw == null ? "" : String.valueOf(ownerRaw); label = nonBlank(ownerName) ? ownerName : (ownerRaw == null ? "未分配" : key); break;
                 case "developer": key = operatorRaw == null ? "" : String.valueOf(operatorRaw); label = nonBlank(operatorName) ? operatorName : (operatorRaw == null ? "未分配" : key); break;
                 default: key = nonBlank(asin) ? asin : sku; label = key; break;
             }
             DimAgg ag = aggs.get(key);
             if (ag == null) { ag = new DimAgg(); ag.key = key; ag.label = label; aggs.put(key, ag); }
-            for (Map.Entry<String, BigDecimal> me : e.getValue().entrySet()) {
-                if ("orderNum".equals(me.getKey())) continue;
-                if (me.getValue() != null) ag.m.merge(me.getKey(), me.getValue(), BigDecimal::add);
+            addFactToAgg(ag, e.getValue(), sku, msku, asin, parentAsin, title, image, brand, shop, ownerName, ownerRaw, operatorName, operatorRaw, inv);
+            if (parentMode) {
+                String ck = key + "#" + e.getKey();
+                DimAgg cag = childAggs.get(ck);
+                if (cag == null) {
+                    cag = new DimAgg(); cag.key = e.getKey(); cag.label = sku;
+                    childAggs.put(ck, cag);
+                    parentChildKeys.computeIfAbsent(key, x -> new ArrayList<>()).add(ck);
+                }
+                addFactToAgg(cag, e.getValue(), sku, msku, asin, parentAsin, title, image, brand, shop, ownerName, ownerRaw, operatorName, operatorRaw, inv);
             }
-            if (nonBlank(sku)) ag.skus.add(sku);
-            if (nonBlank(msku)) ag.mskus.add(msku);
-            if (nonBlank(asin)) ag.asins.add(asin);
-            if (nonBlank(parentAsin)) ag.parents.add(parentAsin);
-            if (nonBlank(title)) ag.titles.add(title);
-            if (nonBlank(image)) ag.images.add(image);
-            if (nonBlank(brand)) ag.brands.add(brand);
-            ag.shops.add(shopLabel(authGroup, marketName, auth, mid));
-            if (nonBlank(ownerName)) ag.owners.add(ownerName); else if (ownerRaw == null) ag.owners.add("未分配");
-            if (nonBlank(operatorName)) ag.operators.add(operatorName); else if (operatorRaw == null) ag.operators.add("未分配");
-            BigDecimal inv = invMap.get(e.getKey());
-            if (inv != null) { ag.hasAvailable = true; ag.available = ag.available == null ? inv : ag.available.add(inv); }
         }
 
         // ---------- 4) 店铺维度叠加 G3（不摊到 ASIN），保证 店铺利润 = ΣASIN + G3 ----------
@@ -932,40 +942,23 @@ public class ProfitFactService {
 
         // ---------- 5) 订单量去重：按维度 COUNT(DISTINCT order_id)（桥表聚合，禁止 SUM 日单量） ----------
         Map<String, Long> orderDedup = dedupOrderCount(d, begin, end, authId, marketplaceId, groupId);
+        Map<String, Long> childOrderDedup = parentMode ? dedupOrderCountBySkuSite(begin, end, authId, marketplaceId, groupId) : null;
 
-        // ---------- 6) 生成行 + 派生指标 ----------
+        // ---------- 6) 生成行 + 派生指标（父ASIN模式：父行聚合 + children 子SKU明细，供前端点击父行展开） ----------
         boolean shopDim = "shop".equals(d);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (DimAgg ag : aggs.values()) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("dim", d);
-            row.put("dimKey", ag.key);
-            row.put("dimLabel", ag.label);
-            row.put("asin", first(ag.asins));
-            row.put("parentAsin", first(ag.parents));
-            row.put("msku", first(ag.mskus));
-            row.put("sku", first(ag.skus));
-            row.put("title", first(ag.titles));
-            row.put("imageUrl", first(ag.images));
-            row.put("brands", join(ag.brands));
-            row.put("mskuList", join(ag.mskus));
-            row.put("skuList", join(ag.skus));
-            row.put("parentAsinList", join(ag.parents));
-            row.put("shopNameList", join(ag.shops));
-            row.put("shopName", first(ag.shops));
-            row.put("userNameList", join(ag.owners));
-            row.put("mainDevNameList", join(ag.operators));
-            row.put("labels", null);
-            row.put("categoryName", null);
-            row.put("analysis", null);
-            row.put("available", ag.hasAvailable ? ag.available : null);
-            for (String k : DIM_METRIC_KEYS) {
-                BigDecimal v = ag.m.get(k);
-                if (v != null) row.put(k, v);
+            Map<String, Object> row = materializeRow(d, ag, shopDim, orderDedup.get(ag.key), "P|" + d + "|" + ag.key, false);
+            if (parentMode) {
+                List<Map<String, Object>> children = new ArrayList<>();
+                for (String ck : parentChildKeys.getOrDefault(ag.key, java.util.Collections.emptyList())) {
+                    DimAgg cag = childAggs.get(ck);
+                    if (cag == null) continue;
+                    children.add(materializeRow("sku", cag, false, childOrderDedup.get(cag.key), "C|" + cag.key, true));
+                }
+                row.put("children", children);
+                row.put("childCount", children.size());
             }
-            Long od = orderDedup.get(ag.key);
-            row.put("orderNum", od == null ? null : BigDecimal.valueOf(od));
-            computeDerived(row, shopDim);
             rows.add(row);
         }
 
@@ -975,10 +968,16 @@ public class ProfitFactService {
         for (Map<String, Object> r : rows) {
             if (q.isEmpty()) { filtered.add(r); continue; }
             StringBuilder hay = new StringBuilder();
-            for (String k : new String[]{"dimLabel", "asin", "parentAsin", "msku", "sku", "mskuList", "skuList",
-                    "parentAsinList", "shopNameList", "userNameList", "mainDevNameList", "brands", "title"}) {
-                Object v = r.get(k);
-                if (v != null) hay.append(' ').append(v.toString().toLowerCase());
+            appendHay(hay, r);
+            Object ch = r.get("children");
+            if (ch instanceof List) {
+                for (Object c : (List<?>) ch) {
+                    if (c instanceof Map) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> cm = (Map<String, Object>) c;
+                        appendHay(hay, cm);
+                    }
+                }
             }
             if (hay.indexOf(q) >= 0) filtered.add(r);
         }
@@ -996,6 +995,16 @@ public class ProfitFactService {
             return asc ? c : -c;
         };
         filtered.sort(cmp);
+        // 子SKU明细按同一排序字段排列，展开后与父行排序口径一致
+        for (Map<String, Object> r : filtered) {
+            Object ch = r.get("children");
+            if (ch instanceof List) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> kids = new ArrayList<>((List<Map<String, Object>>) ch);
+                kids.sort(cmp);
+                r.put("children", kids);
+            }
+        }
         int total = filtered.size();
         int from = Math.min((page - 1) * size, total);
         int to = Math.min(from + size, total);
@@ -1031,6 +1040,70 @@ public class ProfitFactService {
         out.put("summary", summary);
         out.put("meta", meta);
         return out;
+    }
+
+    private static void appendHay(StringBuilder hay, Map<String, Object> r) {
+        for (String k : new String[]{"dimLabel", "asin", "parentAsin", "msku", "sku", "mskuList", "skuList",
+                "parentAsinList", "shopNameList", "userNameList", "mainDevNameList", "brands", "title"}) {
+            Object v = r.get(k);
+            if (v != null) hay.append(' ').append(v.toString().toLowerCase());
+        }
+    }
+
+    /** 父ASIN模式：把单个 SKU+店铺+站点 事实行累加进聚合桶（父子共用同一套聚合口径） */
+    private void addFactToAgg(DimAgg ag, Map<String, BigDecimal> metrics, String sku, String msku, String asin,
+                              String parentAsin, String title, String image, String brand, String shop,
+                              String ownerName, Object ownerRaw, String operatorName, Object operatorRaw, BigDecimal inv) {
+        for (Map.Entry<String, BigDecimal> me : metrics.entrySet()) {
+            if ("orderNum".equals(me.getKey())) continue;
+            if (me.getValue() != null) ag.m.merge(me.getKey(), me.getValue(), BigDecimal::add);
+        }
+        if (nonBlank(sku)) ag.skus.add(sku);
+        if (nonBlank(msku)) ag.mskus.add(msku);
+        if (nonBlank(asin)) ag.asins.add(asin);
+        if (nonBlank(parentAsin)) ag.parents.add(parentAsin);
+        if (nonBlank(title)) ag.titles.add(title);
+        if (nonBlank(image)) ag.images.add(image);
+        if (nonBlank(brand)) ag.brands.add(brand);
+        if (nonBlank(shop)) ag.shops.add(shop);
+        if (nonBlank(ownerName)) ag.owners.add(ownerName); else if (ownerRaw == null) ag.owners.add("未分配");
+        if (nonBlank(operatorName)) ag.operators.add(operatorName); else if (operatorRaw == null) ag.operators.add("未分配");
+        if (inv != null) { ag.hasAvailable = true; ag.available = ag.available == null ? inv : ag.available.add(inv); }
+    }
+
+    /** 聚合桶 -> 列表行（父行与子行共用字段/派生指标口径；缺失保持 null 不补零） */
+    private Map<String, Object> materializeRow(String rowDim, DimAgg ag, boolean shopDim, Long orderNum, String rowKey, boolean child) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("dim", rowDim);
+        row.put("dimKey", ag.key);
+        row.put("dimLabel", ag.label);
+        row.put("rowKey", rowKey);
+        if (child) row.put("isChild", true);
+        row.put("asin", first(ag.asins));
+        row.put("parentAsin", first(ag.parents));
+        row.put("msku", first(ag.mskus));
+        row.put("sku", first(ag.skus));
+        row.put("title", first(ag.titles));
+        row.put("imageUrl", first(ag.images));
+        row.put("brands", join(ag.brands));
+        row.put("mskuList", join(ag.mskus));
+        row.put("skuList", join(ag.skus));
+        row.put("parentAsinList", join(ag.parents));
+        row.put("shopNameList", join(ag.shops));
+        row.put("shopName", first(ag.shops));
+        row.put("userNameList", join(ag.owners));
+        row.put("mainDevNameList", join(ag.operators));
+        row.put("labels", null);
+        row.put("categoryName", null);
+        row.put("analysis", null);
+        row.put("available", ag.hasAvailable ? ag.available : null);
+        for (String k : DIM_METRIC_KEYS) {
+            BigDecimal v = ag.m.get(k);
+            if (v != null) row.put(k, v);
+        }
+        row.put("orderNum", orderNum == null ? null : BigDecimal.valueOf(orderNum));
+        computeDerived(row, shopDim);
+        return row;
     }
 
     private void computeDerived(Map<String, Object> row, boolean shopDim) {
@@ -1073,7 +1146,7 @@ public class ProfitFactService {
     private Map<String, Long> dedupOrderCount(String d, LocalDate begin, LocalDate end, Long authId, String marketplaceId, String groupId) {
         String kExpr;
         switch (d) {
-            case "parentasin": kExpr = "COALESCE(NULLIF(pi.parentAsin,''), NULLIF(pi.asin,''), o.sku)"; break;
+            case "parentasin": kExpr = "CONCAT(o.amazon_auth_id,'|',o.marketplace_id,'|',COALESCE(NULLIF(pi.parentAsin,''), NULLIF(pi.asin,''), o.sku))"; break;
             case "msku": kExpr = "COALESCE(NULLIF(pi.msku,''), o.sku)"; break;
             case "sku": kExpr = "o.sku"; break;
             case "shop": kExpr = "CONCAT(o.amazon_auth_id,'|',o.marketplace_id)"; break;
@@ -1088,6 +1161,26 @@ public class ProfitFactService {
                 + "  FROM t_product_info p LEFT JOIN t_product_in_opt op ON op.pid=p.id "
                 + "  GROUP BY p.sku, p.marketplaceid, p.amazonAuthId) pi "
                 + "  ON pi.sku=o.sku AND pi.mid=o.marketplace_id AND pi.auth=o.amazon_auth_id "
+                + "WHERE o.stat_date BETWEEN ? AND ? AND o.is_canceled=0 AND o.is_multichannel=0 "
+                + "  AND o.sku IS NOT NULL AND o.sku <> '' AND o.sku NOT LIKE 'amzn.%'";
+        List<Object> args = new ArrayList<>();
+        args.add(begin); args.add(end);
+        if (authId != null) { sql += " AND o.amazon_auth_id=?"; args.add(authId); }
+        if (marketplaceId != null && !marketplaceId.isEmpty()) { sql += " AND o.marketplace_id=?"; args.add(marketplaceId); }
+        if (nonBlank(groupId) && !"all".equalsIgnoreCase(groupId)) { sql += " AND EXISTS (SELECT 1 FROM t_amazon_auth ga WHERE ga.id=o.amazon_auth_id AND ga.groupid=?)"; args.add(groupId); }
+        sql += " GROUP BY k";
+        Map<String, Long> out = new HashMap<>();
+        for (Map<String, Object> r : jdbc.queryForList(sql, args.toArray())) {
+            Object k = r.get("k");
+            out.put(k == null ? "" : String.valueOf(k), ((Number) r.get("c")).longValue());
+        }
+        return out;
+    }
+
+    /** 子SKU订单量：按 SKU+店铺+站点 去重 COUNT(DISTINCT order_id)，用于父ASIN展开后的子行 */
+    private Map<String, Long> dedupOrderCountBySkuSite(LocalDate begin, LocalDate end, Long authId, String marketplaceId, String groupId) {
+        String sql = "SELECT CONCAT(o.sku,'|',o.amazon_auth_id,'|',o.marketplace_id) k, COUNT(DISTINCT o.amazon_order_id) c "
+                + "FROM fact_order_item o "
                 + "WHERE o.stat_date BETWEEN ? AND ? AND o.is_canceled=0 AND o.is_multichannel=0 "
                 + "  AND o.sku IS NOT NULL AND o.sku <> '' AND o.sku NOT LIKE 'amzn.%'";
         List<Object> args = new ArrayList<>();
@@ -1324,7 +1417,7 @@ public class ProfitFactService {
             String st = diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL";
             return chk("07", "退款双口径(退款日 vs 原下单日)", st, rp, prp,
                     "退款日口径=" + rp + "；原下单日口径(可回挂部分)=" + prp + "；回挂差=" + diff
-                    + "；可回挂金额占比=" + coverage + "%（未回挂系 t_orders_report 缺 2026-10 订单行，无法定位原下单日，不影响退款日口径）");
+                    + "；可回挂金额占比=" + coverage + "%（未回挂为退款原下单日在 2025-10 及更早、不在订单报表区间，不影响退款日口径）");
         } catch (Exception ex) { return chk("07", "退款双口径(退款日 vs 原下单日)", "SKIP", null, null, ex.getMessage()); }
     }
 

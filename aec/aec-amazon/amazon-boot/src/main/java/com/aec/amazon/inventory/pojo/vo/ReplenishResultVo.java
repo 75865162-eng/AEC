@@ -111,10 +111,16 @@ public class ReplenishResultVo {
     private String calcVersion;           // 计算引擎版本
 
     // ---- 父SKU聚合（仅 groupBy=parentsku 列表返回，不落库）----
-    /** 父SKU键=亚马逊Catalog API回填的父关系(t_product_info.parentAsin，父行存在时映射为父商品本地SKU)，空则回退自身 msku */
+    /** 父ASIN：亚马逊Catalog API回填的t_product_info.parentAsin（父行与子行都带，供前端展示父ASIN与展开） */
+    private String parentAsin;
+    /** 父SKU键=父ASIN对应的父商品本地SKU（无父商品行时回退父ASIN） */
     private String parentMsku;
-    /** 聚合行包含的子SKU数量 */
+    /** 聚合行包含的子SKU数量（仅父行有值；子行/独立行为 null） */
     private Integer childCount;
     /** 聚合行包含的子行 id 列表（详情/加入计划用） */
     private List<Long> childIds;
+    /** 父行下挂的子SKU明细（点击父行展开；子行/独立行为 null） */
+    private List<ReplenishResultVo> children;
+    /** 表格行唯一键（row-key）：父行 P|shop|marketplace|parentAsin，子行/独立行 C|id */
+    private String rowKey;
 }

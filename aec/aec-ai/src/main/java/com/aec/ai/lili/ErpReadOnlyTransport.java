@@ -129,8 +129,8 @@ public final class ErpReadOnlyTransport implements McpTransport {
             new String[]{"id"}));
         // P1 经营标签/淡旺季只读工具：来自 /api/v1/strategy 现成查询端点，不写库、不改标签/权重。
         tools.add(tool("strategy_tags",
-            "读取商品经营标签（A生命周期/B库存健康/C经营策略/F经营目标，含来源人工/系统/AI、locked、历史）。sku/dimension/marketplaceid 可选，limit 可选(默认500)。marketplaceid 如 US=ATVPDKIKX0DER、CA=A2EUQ1WTGCTBG2、MX=A1AM78C64UM0Y8、BR=A2Q3Y263D00KWC，不传则跨全部站点。只读，不改动标签。",
-            new String[]{}, "sku", "dimension", "marketplaceid", "limit"));
+            "读取商品四项经营标签（A生命周期/B库存健康/C经营策略/F经营目标，含来源人工/系统/AI、locked）。本地产品(SKU即ASIN)用 asin 查询，子SKU(msku)用 sku 查询；marketplaceid、dimension 可选，limit 可选(默认500)。只读，不改动标签。",
+            new String[]{}, "sku", "asin", "marketplaceid", "dimension", "limit"));
         tools.add(tool("strategy_weights",
             "读取全站季节权重（淡旺季，10-100分）。无必填参数。只读，不改动权重。",
             new String[]{}));
@@ -143,6 +143,9 @@ public final class ErpReadOnlyTransport implements McpTransport {
         tools.add(tool("strategy_health",
             "读取库存健康五档（马上断货/不足/合适/冗余/严重积压，风险优先，NEEDS_DATA 排最后）。sku/status/riskLevel/marketplaceid 可选，limit 可选(默认200)。marketplaceid 如 US=ATVPDKIKX0DER。只读。",
             new String[]{}, "sku", "status", "riskLevel", "marketplaceid", "limit"));
+        tools.add(tool("profit_fact_list",
+            "读取销售利润列表（按 asin/sku/msku/shop 聚合销售额/费用/利润等，来自已落库利润事实层）。必填 groupid(来自 meta_list_stores，整串原样传)、begin、end(YYYY-MM-DD)；dim 默认 asin、search(ASIN/SKU 过滤)、marketplaceid、page、pageSize(<=200) 可选。只读。",
+            new String[]{"groupid", "begin", "end"}, "dim", "search", "marketplaceid", "page", "pageSize"));
         return tools;
     }
 
@@ -306,8 +309,9 @@ public final class ErpReadOnlyTransport implements McpTransport {
                 // P1 经营标签/淡旺季：GET /api/v1/strategy/*，返回 Result.data，只读不写。
                 case "strategy_tags":
                     return get(sid, "/amazon/api/v1/strategy/tags",
-                        "sku=" + enc(args.get("sku")) + "&dimension=" + enc(args.get("dimension"))
+                        "sku=" + enc(args.get("sku")) + "&asin=" + enc(args.get("asin"))
                             + "&marketplaceid=" + enc(args.get("marketplaceid"))
+                            + "&dimension=" + enc(args.get("dimension"))
                             + "&limit=" + clampInt(args.get("limit"), 500, 1, 5000));
                 case "strategy_weights":
                     return get(sid, "/amazon/api/v1/strategy/weights", "");
@@ -325,6 +329,18 @@ public final class ErpReadOnlyTransport implements McpTransport {
                             + "&riskLevel=" + enc(args.get("riskLevel"))
                             + "&marketplaceid=" + enc(args.get("marketplaceid"))
                             + "&limit=" + clampInt(args.get("limit"), 200, 1, 5000));
+                case "profit_fact_list": {
+                    ObjectNode body = mapper.createObjectNode();
+                    put(body, "dim", args.getOrDefault("dim", "asin"));
+                    put(body, "begin", args.get("begin"));
+                    put(body, "end", args.get("end"));
+                    put(body, "search", args.get("search"));
+                    put(body, "marketplaceId", args.get("marketplaceid"));
+                    put(body, "groupId", args.get("groupid"));
+                    body.put("page", clampInt(args.get("page"), 1, 1, 10000));
+                    body.put("pageSize", clampInt(args.get("pageSize"), 50, 1, 200));
+                    return post(sid, "/amazon/api/v1/profit/fact/list", body);
+                }
                 default:
                     throw new ToolNotDispatchedException("RUNTIME_TOOL_UNAVAILABLE_OR_FORBIDDEN");
             }

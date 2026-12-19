@@ -133,6 +133,17 @@ public final class StoreWriteTools {
             writeSchema("store_scope", strProp("ads profile id."),
                 "campaign_type", strProp("SP / SB / SD."),
                 "rule_json", strProp("JSONObject body passed to amzUpdateBiddingRules."))));
+        // 关键词竞价调整：由大模型/skill 产出 keyword_id+新出价，服务端补全真实关键词行后走既有 updateKeywordList 端点。
+        out.add(writeTool("ads_update_keywords",
+            "AEC REAL write endpoint (NOT a Lili-standard tool): update existing Amazon keyword bids. "
+            + "TWO-PHASE prepare→confirm; confirm requires prepare's plan_id and confirm_phrase verbatim. "
+            + "Pass store_scope + campaign_type(SP/SB, default SP) + changes_json: JSON array of "
+            + "[{\"keyword_id\":\"<real keywordId>\",\"bid\":\"0.45\"}] (max 50). Server loads each keyword row "
+            + "from AEC DB, verifies it belongs to the profile, preserves campaign/adGroup/text/matchType/state, "
+            + "and only changes bid. Prepare returns before/after preview; nothing is written until confirm.",
+            writeSchema("store_scope", strProp("ads profile id."),
+                "campaign_type", strProp("SP / SB (default SP)."),
+                "changes_json", strProp("JSON array of {keyword_id|keywordId, bid|new_bid}; max 50 items."))));
         return out;
     }
 
@@ -171,7 +182,21 @@ public final class StoreWriteTools {
                 "hint", "该 profile 不属于本店铺（groupid 不匹配），拒绝写。");
 
         // 业务参数在 prepare 时构建并冻结；confirm 阶段无法替换 payload（防"预览无害/执行破坏"替换攻击）。
-        Object frozenBody = buildBody(tool, a);
+        Object frozenBody;
+        List<Object> keywordPreview = null;
+        if ("ads_update_keywords".equals(tool)) {
+            if (!"SP".equals(campaignType) && !"SB".equals(campaignType))
+                return Ports.jsonObject("ok", false, "error", "unsupported_campaign_type",
+                    "hint", "ads_update_keywords 仅支持 SP/SB 关键词。");
+            Map<String, Object> built = buildKeywordBidChange(profileid, campaignType, a);
+            if (built.containsKey("error"))
+                return Ports.jsonObject("ok", false, "error", built.get("error"),
+                    "message", built.get("message") == null ? "" : built.get("message"));
+            frozenBody = built.get("body");
+            keywordPreview = asList(built.get("preview_items"));
+        } else {
+            frozenBody = buildBody(tool, a);
+        }
         if (frozenBody == null)
             return Ports.jsonObject("ok", false, "error", "missing_business_payload",
                 "hint", "缺少本工具业务参数（changes_json / campaign_ids / rule_json），或 JSON 格式无效，拒绝生成写计划。");
@@ -191,6 +216,7 @@ public final class StoreWriteTools {
         preview.put("shopid", owner[1]);
         preview.put("endpoint", endpointOf(tool, profileid, campaignType));
         preview.put("will_write", true);
+        if (keywordPreview != null) preview.put("keyword_changes", keywordPreview);
         return Ports.jsonObject("ok", true, "source", "aec-real-write-gate",
             "plan_id", planId, "confirm_phrase", confirmPhrase,
             "expires_in_seconds", PLAN_TTL_MS / 1000,
@@ -236,6 +262,15 @@ public final class StoreWriteTools {
 
         try {
             Object result = transport.callWrite(endpointOf(tool, plan.profileid, plan.campaignType), body);
+            // 后端业务失败（Amazon 拒绝/参数错误）时 callWrite 返回 {ok:false,error,message}，不能当成功回给调用方。
+            if (result instanceof Map && Boolean.FALSE.equals(((Map<?, ?>) result).get("ok"))) {
+                Map<?, ?> rm = (Map<?, ?>) result;
+                Object msg = rm.get("message") != null ? rm.get("message") : rm.get("error");
+                return Ports.jsonObject("ok", false, "error", "write_failed",
+                    "tool", tool, "plan_id", planId,
+                    "message", msg == null ? "BACKEND_REJECTED" : String.valueOf(msg),
+                    "result", result);
+            }
             return Ports.jsonObject("ok", true, "source", "aec-real-write-gate",
                 "executed", true, "tool", tool, "plan_id", planId,
                 "verified_groupid", plan.groupid, "result", result);
@@ -276,6 +311,7 @@ public final class StoreWriteTools {
             case "ads_update_budget_rule":return "/amazonadv/api/v1/campaign/budgetRules/amzUpdateBudgetRules/" + profileid + "/" + campaignType;
             case "ads_create_bidding_rule":return "/amazonadv/api/v1/campaign/biddingRules/amzCreateBudgetRules/" + profileid + "/" + campaignType;
             case "ads_update_bidding_rule":return "/amazonadv/api/v1/campaign/biddingRules/amzUpdateBudgetRules/" + profileid + "/" + campaignType;
+            case "ads_update_keywords":  return "/amazonadv/api/v1/advKeywordManager/updateKeywordList/" + profileid + "/" + campaignType;
             default: return null;
         }
     }
@@ -305,6 +341,104 @@ public final class StoreWriteTools {
             }
         }
         return null;
+    }
+
+    /**
+     * 构造关键词竞价更新载荷（prepare 冻结用）：
+     * 校验 keyword_id 真实属于该 profile，补全 campaignId/adGroupId/keywordText/matchType/state，
+     * 仅替换 bid；任何一条不存在即整体拒绝，不生成写计划。
+     */
+    private Map<String, Object> buildKeywordBidChange(String profileid, String campaignType, Map<String, Object> a) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (jdbc == null) { out.put("error", "datasource_unavailable"); out.put("message", "缺少只读业务库连接，无法校验关键词归属。"); return out; }
+        String raw = str(a.get("changes_json"));
+        if (raw == null || raw.isEmpty()) { out.put("error", "missing_business_payload"); out.put("message", "缺少 changes_json。"); return out; }
+        List<Object> items;
+        try { items = JsonSupport.parseArray(raw); }
+        catch (Exception e) { out.put("error", "invalid_changes_json"); out.put("message", "changes_json 须为 JSON 数组。"); return out; }
+        if (items == null || items.isEmpty()) { out.put("error", "empty_changes_json"); out.put("message", "changes_json 不能为空。"); return out; }
+        if (items.size() > 50) { out.put("error", "too_many_changes"); out.put("message", "单次最多 50 条关键词竞价调整。"); return out; }
+
+        String table = "SB".equalsIgnoreCase(campaignType)
+            ? "db_amazon_adv.t_amz_adv_keywords_hsa" : "db_amazon_adv.t_amz_adv_keywords";
+        List<Object> payloadKeywords = new ArrayList<>();
+        List<Object> previewItems = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+
+        for (Object o : items) {
+            Map<String, Object> item = JsonSupport.obj(o);
+            if (item == null) { out.put("error", "invalid_changes_json"); out.put("message", "changes_json 每条须为对象。"); return out; }
+            String kid = str(item.get("keyword_id"));
+            if (kid == null || kid.isEmpty()) kid = str(item.get("keywordId"));
+            String bidRaw = str(item.get("bid"));
+            if (bidRaw == null || bidRaw.isEmpty()) bidRaw = str(item.get("new_bid"));
+            if (kid == null || !kid.matches("\\d+")) {
+                out.put("error", "invalid_keyword_id"); out.put("message", "keyword_id 必填且必须为真实关键词 ID。"); return out;
+            }
+            if (!seen.add(kid)) { out.put("error", "duplicate_keyword_id"); out.put("message", "changes_json 中 keyword_id 重复: " + kid); return out; }
+            if (bidRaw == null || bidRaw.isEmpty()) {
+                out.put("error", "missing_bid"); out.put("message", "keyword_id=" + kid + " 缺少 bid。"); return out;
+            }
+            java.math.BigDecimal bid;
+            try {
+                bid = new java.math.BigDecimal(bidRaw).setScale(2, java.math.RoundingMode.HALF_UP);
+            } catch (Exception e) {
+                out.put("error", "invalid_bid"); out.put("message", "keyword_id=" + kid + " 的 bid 非法: " + bidRaw); return out;
+            }
+            if (bid.compareTo(java.math.BigDecimal.ZERO) <= 0 || bid.compareTo(new java.math.BigDecimal("10000")) > 0) {
+                out.put("error", "invalid_bid"); out.put("message", "keyword_id=" + kid + " 的 bid 必须大于0且不超过10000。"); return out;
+            }
+
+            List<Map<String, Object>> rows;
+            try {
+                rows = jdbc.queryForList(
+                    "SELECT keywordId AS keywordid, campaignId AS campaignid, adGroupId AS adgroupid, "
+                        + "keywordText AS keywordtext, matchType AS matchtype, bid AS oldbid, state AS state "
+                        + "FROM " + table + " WHERE profileid = ? AND keywordId = ? LIMIT 1",
+                    new java.math.BigInteger(profileid), new java.math.BigInteger(kid));
+            } catch (Exception e) {
+                out.put("error", "keyword_lookup_failed");
+                out.put("message", e.getMessage() == null ? "KEYWORD_LOOKUP_FAILED" : e.getMessage());
+                return out;
+            }
+            if (rows == null || rows.isEmpty()) {
+                out.put("error", "keyword_not_found_in_profile");
+                out.put("message", "keyword_id=" + kid + " 不属于该店铺 profile，拒绝写。");
+                return out;
+            }
+            Map<String, Object> row = rows.get(0);
+            Map<String, Object> kw = new LinkedHashMap<>();
+            kw.put("campaignid", String.valueOf(row.get("campaignid")));
+            kw.put("adgroupid", String.valueOf(row.get("adgroupid")));
+            kw.put("keywordtext", row.get("keywordtext") == null ? "" : String.valueOf(row.get("keywordtext")));
+            kw.put("matchtype", row.get("matchtype") == null ? "" : String.valueOf(row.get("matchtype")));
+            kw.put("keywordid", kid);
+            kw.put("state", row.get("state") == null ? "enabled" : String.valueOf(row.get("state")));
+            kw.put("bid", bid.toPlainString());
+            payloadKeywords.add(kw);
+
+            Map<String, Object> prev = new LinkedHashMap<>();
+            prev.put("keyword_id", kid);
+            prev.put("keyword_text", row.get("keywordtext"));
+            prev.put("match_type", row.get("matchtype"));
+            prev.put("before_bid", row.get("oldbid") == null ? null : String.valueOf(row.get("oldbid")));
+            prev.put("after_bid", bid.toPlainString());
+            prev.put("status", "validated");
+            previewItems.add(prev);
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("keywords", payloadKeywords);
+        Map<String, Object> wrap = new LinkedHashMap<>();
+        wrap.put("jsonstr", JsonSupport.stringify(payload));
+        out.put("body", wrap);
+        out.put("preview_items", previewItems);
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> asList(Object v) {
+        return v instanceof List ? (List<Object>) v : null;
     }
 
     private void pruneExpired() {
