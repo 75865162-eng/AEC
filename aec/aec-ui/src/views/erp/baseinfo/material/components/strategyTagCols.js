@@ -26,6 +26,25 @@ function labelOf(code) {
 	return LABELS[code] || code;
 }
 
+// 同一 ASIN 跨站点合并时的标签选择（本地产品主档不区分站点，只能展示一个标签）：
+// 1) 人工(MANUAL)优先，保护人工决策；
+// 2) 非 NEEDS_DATA 的真实分档优先于待补数据（避免 BR 等无销量站点的 NEEDS_DATA 覆盖 US 有效分档）；
+// 3) 同为真实分档时美国主站(ATVPDKIKX0DER)优先，其余保持先到先得。
+function shouldPickTag(cur, next) {
+	if (!cur) return true;
+	const curManual = cur.source === 'MANUAL';
+	const nextManual = next.source === 'MANUAL';
+	if (curManual !== nextManual) return nextManual;
+	if (nextManual) return true;
+	const curNeed = !cur.tagCode || cur.tagCode === 'NEEDS_DATA';
+	const nextNeed = !next.tagCode || next.tagCode === 'NEEDS_DATA';
+	if (curNeed !== nextNeed) return !nextNeed;
+	const curUs = cur.marketplaceid === 'ATVPDKIKX0DER';
+	const nextUs = next.marketplaceid === 'ATVPDKIKX0DER';
+	if (curUs !== nextUs) return nextUs;
+	return false;
+}
+
 // 构建索引：一次并行拉 4 维，按 asin 优先、sku 回退建键。
 // 注意 request 拦截器按 config.url 去重会 cancel 同 URL 的并行请求，故每维带 ignoreRepeat 放行
 // （后端忽略该未知参数，无害；与 productImages 的写法一致）。
@@ -41,10 +60,10 @@ async function buildIndex() {
 			// 以 asin 为主键（本地产品 SKU 即 ASIN）；无 asin 时回退 sku
 			const key = t.asin || t.sku;
 			if (!key) return;
-			if (!index[key]) index[key] = { __codes: {} };
-			// 同一 asin 多站点可能重复：人工(MANUAL)优先，其次首个有值
-			const prev = index[key].__codes[dim];
-			if (!prev || t.source === 'MANUAL') {
+			if (!index[key]) index[key] = { __codes: {}, __picked: {} };
+			// 同一 asin 多站点可能重复：人工(MANUAL)优先，其次真实分档优先、美国主站优先
+			if (shouldPickTag(index[key].__picked[dim], t)) {
+				index[key].__picked[dim] = t;
 				index[key].__codes[dim] = t.tagCode || null;
 				index[key]['src_' + dim] = t.source;
 			}
