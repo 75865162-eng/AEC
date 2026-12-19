@@ -1340,20 +1340,21 @@
       "erp__strategy_tags",
       "erp__profit_fact_list",
       "restock_query_plan",
+      "ads_keyword_performance",
       "ads_list_entities",
       "ads_update_keywords"
     ],
     "stepsZh": [
-      "先确认店铺/广告同步新鲜度，拉近7天与近30天广告表现。",
-      "按本地产品ASIN读取四项经营标签(A/B/C/F)、销售利润、库存与关键词数据。",
-      "结合库存红线、清仓/衰退/新品/利润底线输出针对性竞价调整清单与三档幅度。",
-      "调 ads_update_keywords 的 prepare 生成预览，运营确认后再 confirm 传入后台更新广告。"
+      "先确认店铺/广告同步新鲜度，用 ads_keyword_performance 拉全店分桶摘要（可投放链路/有报表/有花费/有曝光零点击/无报表），不得把 ads_list_entities 前200条当全量。",
+      "按 bucket 分页取候选：有花费词全量进规则评估；有曝光零点击仅取低曝光可试探池；无报表词只做结构评审不逐词提价。",
+      "按本地产品ASIN读取四项经营标签(A/B/C/F)、销售利润、库存，结合库存红线、清仓/衰退/新品/利润底线输出规则命中的竞价调整清单（分批，单批≤500行）。",
+      "调 ads_update_keywords 的 prepare 生成预览（单次≤50条），运营确认后再 confirm 传入后台更新广告。"
     ],
     "stepsEn": [
-      "Confirm store and ads sync freshness, then read last 7/30 days performance.",
-      "For each local product ASIN read four strategy tags (A/B/C/F), sales profit, inventory and keyword data.",
-      "Apply stock redlines, clearance/decline/new-product/profit rules to produce targeted bid adjustments.",
-      "Call ads_update_keywords prepare for preview; only after operator confirmation call confirm to update ads."
+      "Confirm store and ads sync freshness, then call ads_keyword_performance for the store-wide tier summary (active chain / reported / has_cost / zero_click / no_report); never treat the 200-row ads_list_entities sample as full coverage.",
+      "Page candidates by bucket: evaluate all has_cost keywords, only shortlist zero_click low-impression keywords for small raise tests, and never apply per-keyword raises to no_report keywords.",
+      "For each local product ASIN read four strategy tags (A/B/C/F), sales profit and inventory; apply stock redlines, clearance/decline/new-product/profit rules to output only rule-hit bid adjustments (batched, <=500 rows per file).",
+      "Call ads_update_keywords prepare for preview (<=50 rows per call); only after operator confirmation call confirm to update ads."
     ]
   },
   {

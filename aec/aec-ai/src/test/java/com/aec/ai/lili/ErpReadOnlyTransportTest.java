@@ -48,6 +48,26 @@ class ErpReadOnlyTransportTest {
     }
 
     @Test
+    void adsQueryUsesErpPaginationFieldNames() {
+        ErpReadOnlyTransport t = new ErpReadOnlyTransport("http://127.0.0.1:8080", "1", "1");
+        Map<String, Object> args = new java.util.LinkedHashMap<>();
+        args.put("groupid", "102184196314759643");
+        args.put("profileid", "3185923362548154");
+        args.put("fromDate", "2026-11-19");
+        args.put("endDate", "2026-12-18");
+        args.put("campaignType", "sp");
+        args.put("current", "2");
+        args.put("size", "500");
+        com.fasterxml.jackson.databind.node.ObjectNode body = t.adsQuery(args);
+        // ERP BasePageQuery 只认 currentpage/pagesize；size 上限 200
+        assertEquals(2, body.path("currentpage").asInt());
+        assertEquals(200, body.path("pagesize").asInt());
+        assertFalse(body.has("current"));
+        assertFalse(body.has("size"));
+        assertEquals("SP", body.path("campaignType").asText());
+    }
+
+    @Test
     void campaignTypeNormalizationMatchesErpCaseConvention() {
         // ERP: SP/SD/SB 大写有数据、小写返回空；all 小写有数据、大写返回空
         assertEquals("SP", ErpReadOnlyTransport.normalizeCampaignType("sp"));

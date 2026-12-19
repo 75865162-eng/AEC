@@ -35,10 +35,10 @@ List targets to lower or raise, with current and suggested bids.
 
 按下面顺序执行；每一步结束先汇报再往下（写操作必须停在预览）。
 
-1. 先确认广告同步是新鲜的，再读近 7 天和近 30 天。 建议先调 `ads_get_bid_recommendations`。
-2. 只挑变化最大的两三个活动或搜索词，写清原因。
-3. 改出价、否定或预算时生成预览，放进审批。 变更类调用 `ads_prepare_changes` / 对应 prepare 工具生成预览。
-4. 用三句话结论和按优先级排的动作收尾。
+1. 先确认广告同步新鲜，再用 `ads_keyword_performance` 拉全店分桶摘要（可投放链路/有报表/有花费/有曝光零点击/无报表各多少），不要用 `ads_list_entities` 的 200 条样本当全量。
+2. 按 bucket 分页取候选：有花费词全量进规则评估；有曝光零点击仅取低曝光可试探池；无报表词只做结构评审不逐词提价。
+3. 只挑规则命中的行动项（通常 Top 3–5 或单批 ≤500 行），写清当前出价、建议出价与依据。
+4. 改出价、否定或预算时先生成预览（`ads_prepare_changes` / `ads_update_keywords` prepare），运营确认后再 confirm。
 
 ## 本店执行增强：四项标签 + 销售利润 + 库存 + 广告 → 竞价调整 → 后台更新
 
@@ -67,12 +67,36 @@ List targets to lower or raise, with current and suggested bids.
 - 需要更细库存：`erp__product_inventory`（`groupid`、`marketplaceid`、`sku=<msku>`）或 `erp__strategy_health`（`sku=<msku>`，可加 `marketplaceid`）。
 - 注意：本地产品 SKU 是 ASIN，而库存/健康表按子SKU(msku) 存储，需先用 `restock_query_plan` 取 msku。
 
-### 5. 拉广告数据（关键词 → 广告组 → ASIN）
+### 5. 拉广告数据（先分层，再取候选；禁止拿 200 条样本当全量）
 
-- `ads_get_connection_status` / `meta_list_stores` → `store_scope`（profileid）。
-- `ads_list_entities`：`entity_type=sp_product_ads`（limit 为整数）取 `adGroupId ↔ asin` 映射；`entity_type=sp_keywords` 取 `keywordId/keywordText/adGroupId/bid/state`；`sp_campaigns`、`sp_ad_groups` 补活动/广告组信息。
-- 表现数据：`ads_get_bid_recommendations`（`store_scope`、`keyword_ids` 逗号分隔；基于最近30天真实报表推导 current_bid/suggested_bid/action，缺数据标 insufficient_data）；或 `erp__ads_keyword_list` / `erp__ads_campaign_summary`（`groupid`、`profileid`、`fromDate`、`endDate`、`campaignType=SP`，日期 YYYY-MM-DD）。
+- 同步健康：`ads_get_connection_status` / `meta_list_stores` → `store_scope`（profileid）；`ads_get_data_health` 看最近报表同步时间/失败数，先排除同步延迟造成的假警报。
+- **全店分桶（必做第一步）**：调 `ads_keyword_performance`（`store_scope`，`days=30` 默认，可调 1~180）。返回 `summary`：
+  - `keywords_total` / `keywords_by_state`（enabled/paused/archived）
+  - `active_chain_total`（关键词、广告组、活动均为 enabled 的 SP 关键词）
+  - `reported_in_window`（窗口内有报表） / `has_cost`（有花费） / `zero_click`（有曝光零点击）
+  - `no_report_in_window`（窗口内无报表行） / `never_reported_full_history`（全报表历史无记录）
+  - `report_window`（报表实际覆盖的日期范围）
+  这些数是本次处理范围的唯一依据，不得把实体工具的前 200 条当作全量。
+- **按 bucket 分页取候选**（`page_size` ≤200，`page` 翻页，`sort_by` 默认 cost）：
+  - `bucket=has_cost`：核心调价池，按 `cost` 降序取全量/分页；
+  - `bucket=zero_click` 配 `min_impressions=30`（强信号用 `min_impressions=100`）：低曝光可试探池；
+  - `bucket=no_report`：只用于规模核查与结构评审，**不进入逐词调价表**；
+  - 可加 `asin=<ASIN>` 只看该产品所在广告组的关键词。
+- 实体补充：`ads_list_entities` 硬上限 200 条、无排序、不代表全量，只用于补 `adGroupId ↔ asin` 映射（`sp_product_ads`）和活动/广告组名称（`sp_campaigns`、`sp_ad_groups`）。
+- 竞价建议：`ads_get_bid_recommendations` 单次最多 200 个 `keyword_ids`（逐词 2 条 SQL），只对筛选后的少量候选使用；无报表行的词返回 `insufficient_data`，不按无曝光处理。
+- 核对明细：`erp__ads_keyword_list`（`groupid`、`profileid`、`fromDate`、`endDate`、`campaignType=SP`，分页 `current`/`size`，size≤200）已修好分页，但 10 万级词不要逐页扫；`erp__ads_campaign_summary` 看活动/店铺层级汇总。
 - 先排除同步延迟造成的假警报，再用同一日期区间/币种对比。
+
+#### 数据分层口径与硬性上限
+
+| 分层 | 判定（近 30 天，可投放链路内） | 是否逐词调价 | 单次量级与上限 |
+|---|---|---|---|
+| 有花费 | `cost > 0`（`bucket=has_cost`） | 是，按规则全量评估 | 全量有花费词出表（US 店铺约 1,500 条），执行按 50 条/批，上传表每批 ≤300~500 行 |
+| 有曝光零点击 | `impressions > 0 且 clicks = 0`（`bucket=zero_click`） | 仅做小幅提价试探（≤10%） | 仅取 `min_impressions=30`（优先 ≥100）的候选；每店每次 ≤200~500 条，试 7 天后复核 |
+| 窗口无报表（“无曝光”） | `report_days = 0`（`bucket=no_report`） | **否**，不按“无曝光提价 10%”批量调 | 只做结构评审；若要试价，每 ASIN 挑 3~5 个高相关词，全店每周 ≤500 条 |
+| 暂停/归档 | 关键词、广告组或活动非 enabled，`paused`/`archived` | 否 | 0；不进入调价表 |
+
+> **无报表行 ≠ 无曝光**：可能是新加词尚未起量，也可能是长期长尾词从未被触发。禁止把 `no_report` 词批量套用“无曝光提价”规则。一次性“全量 10 万行大表”不合理：多数行无依据，且批量执行是逐行串行调用亚马逊 API，耗时与失败风险不可控。
 
 ### 6. 结合四项标签与利润/库存做针对性竞价规则
 
@@ -80,17 +104,21 @@ List targets to lower or raise, with current and suggested bids.
 2. **清仓/衰退只降不升**：C=`C_CLEAR`/`C_DECLINE_REVIEW`/`C_CONTROL` 或 F=`F_CLEARANCE` 或 A=`A_DECLINE` → 仅降价或维持，不提价。
 3. **新品保护**：A=`A_NEW` → 控预算测词，不追 ROAS；小幅调整且单次幅度≤10%；数据不足不调。
 4. **利润底线**：单品利润为负或低于经营主档 `minProfit`/目标利润率 → 只降不升；缺利润数据不出具提价建议。
-5. **效率规则**：ACOS 明显高于目标/盈亏平衡或有花费无归因转化 → 降价 15%~20%；点击多但 CVR 低 → 降价 10%~15%；在投但 30 天无曝光且库存健康、非清仓/衰退 → 仅可小幅提价≤10%；有转化且 ACOS 健康且库存合适/冗余 → 维持或小幅提价（≤10%）。
-6. 每条调整必须写明当前出价、建议出价、依据（四项标签 + 库存档 + 利润 + ACOS/CVR 数据）与置信度；三态区分 `可执行草稿`/`需人工审核`/`禁止操作`。只挑变化/浪费最大的 Top 3–5，避免一次改太多。
+5. **效率规则**：ACOS 明显高于目标/盈亏平衡或有花费无归因转化 → 降价 15%~20%；点击多但 CVR 低 → 降价 10%~15%；有转化且 ACOS 健康且库存合适/冗余 → 维持或小幅提价（≤10%）。
+6. **低曝光试探（谨慎）**：只对 `bucket=zero_click` 且 30 天曝光 ≥30（强信号 ≥100）、A=新品/成长期、B=健康/冗余、非清仓/衰退、利润允许的词做 ≤10% 提价试点，标注低置信度，7 天后复核曝光变化；`no_report` 词不在此列。
+7. 每条调整必须写明当前出价、建议出价、依据（四项标签 + 库存档 + 利润 + 曝光/点击/花费/ACOS/CVR 数据）与置信度；三态区分 `可执行草稿`/`需人工审核`/`禁止操作`。只输出规则命中的行动项，避免一次改太多。
 
 ### 7. 输出结构化竞价调整并传到后台更新广告
 
-先输出给运营确认的清单（每条含 keyword_id、keyword_text、ad_group_id、campaign_id、sku/asin、current_bid、suggested_bid、action、四项标签、理由、置信度）。确认后：
+先输出给运营确认的清单：**分桶摘要**（总量与各层数量）+ **规则命中行动表**（每条含 keyword_id、keyword_text、ad_group_id、campaign_id、sku/asin、current_bid、suggested_bid、action、四项标签、理由、置信度）。表格模板列：对象类型 / ProfileID / Marketplace / CampaignID / Campaign名称 / AdGroupID / AdGroup名称 / KeywordID / 关键词 / 匹配类型 / 操作 / 目标状态 / 目标竞价 / 备注（依据）。**只输出命中规则的行，不导出全量关键词**；单份上传表建议 ≤500 行，超出按规则优先级拆批。
+
+确认后：
 
 1. （可选）`ads_prepare_changes` 用 `changes_json` 做只读校验预览。
-2. 调 `ads_update_keywords`，`phase=prepare`，传 `store_scope`、`campaign_type=SP/SB`、`changes_json`（JSON 数组，如 `[{"keyword_id":"123","bid":"0.45"}]`，单次≤50条）。服务端会校验关键词属于该店铺并返回每条 `before_bid → after_bid` 预览与 `plan_id`/`confirm_phrase`，此时**不写入**。
+2. 调 `ads_update_keywords`，`phase=prepare`，传 `store_scope`、`campaign_type=SP/SB`、`changes_json`（JSON 数组，如 `[{"keyword_id":"123","bid":"0.45"}]`，**单次≤50条**）。服务端会校验关键词属于该店铺并返回每条 `before_bid → after_bid` 预览与 `plan_id`/`confirm_phrase`，此时**不写入**。超过 50 条拆成多批 prepare→confirm。
 3. 只有运营明确确认预览后，才调 `ads_update_keywords`，`phase=confirm`，原样回传 `plan_id` 与 `confirm_phrase` 才真正写入亚马逊并回写本地库；不得由模型自行 confirm。
-4. 失败如实回显原因；不伪造成功。
+4. 批量中心上传表执行同样是**逐行串行调用**亚马逊接口，单任务行数大时耗时长、易触发限流；按批执行并在两批之间复核失败原因。
+5. 失败如实回显原因；不伪造成功。
 
 ### 流程补充（分类手册）
 
@@ -153,5 +181,7 @@ List targets to lower or raise, with current and suggested bids.
 - `erp__strategy_tags` — 四项经营标签（A/B/C/F）；本地产品传 `asin`，子SKU 传 `sku`，可选 `marketplaceid`。
 - `erp__profit_fact_list` — 销售利润列表（按 asin/sku/msku/shop 聚合，需 groupid+begin+end）。
 - `restock_query_plan` — 按 ASIN 查库存/补货（返回 msku、FBA 可售/在途、cover_days、库存状态）。
-- `ads_list_entities` / `ads_get_bid_recommendations` / `ads_prepare_changes` — 广告实体、竞价建议与只读预览。
-- `ads_update_keywords` — 关键词竞价更新（真实写端点，必须 prepare→confirm，单次≤50，由服务端校验归属与补全载荷）。
+- `ads_list_entities` — 广告实体（caps at 200 rows, no ORDER BY, not full dataset）：仅补实体/ASIN 映射，不当全量。
+- `ads_keyword_performance` — 近 N 天 SP 关键词报表聚合与分桶筛选（全量可投放链路，分页 ≤200）：必做第一步，返回 summary + 按 bucket(has_cost/zero_click/no_report/all) 的候选行。
+- `ads_get_bid_recommendations` — 基于真实报表的竞价建议（单次≤200 个 keyword_ids，缺报表标 insufficient_data）。
+- `ads_prepare_changes` / `ads_update_keywords` — 只读校验预览与关键词竞价更新（写工具单次≤50 条，必须 prepare→confirm）。
