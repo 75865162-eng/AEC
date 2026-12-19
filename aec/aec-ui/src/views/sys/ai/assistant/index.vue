@@ -1,17 +1,17 @@
 <template>
   <div class="ai-assistant-page">
     <el-tabs v-model="activeTab" class="assistant-tabs">
+      <el-tab-pane name="assistant">
+        <template #label>
+          <span class="tab-label"><el-icon><MagicStick /></el-icon>AI 运营助手</span>
+        </template>
+        <DeepSeek v-if="activeTab === 'assistant'" />
+      </el-tab-pane>
       <el-tab-pane name="aec">
         <template #label>
           <span class="tab-label"><el-icon><ChatDotRound /></el-icon>AEC 智能问答</span>
         </template>
         <AiChat v-if="activeTab === 'aec'" />
-      </el-tab-pane>
-      <el-tab-pane name="classic">
-        <template #label>
-          <span class="tab-label"><el-icon><Service /></el-icon>经典问答</span>
-        </template>
-        <DeepSeek v-if="activeTab === 'classic'" />
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -19,12 +19,12 @@
 
 <script setup>
 import { ref } from 'vue'
-import { ChatDotRound, Service } from '@element-plus/icons-vue'
+import { ChatDotRound, MagicStick } from '@element-plus/icons-vue'
 import AiChat from '@/views/sys/ai/chat/index.vue'
 import DeepSeek from '@/views/sys/deepseek/index.vue'
 
-// 默认进入 AEC 智能问答；切 Tab 时惰性渲染，避免同时初始化两套会话/API。
-const activeTab = ref('aec')
+// 默认进入重做后的「AI 运营助手」；「AEC 智能问答」保留为第二个 Tab，按需惰性渲染。
+const activeTab = ref('assistant')
 </script>
 
 <style scoped>

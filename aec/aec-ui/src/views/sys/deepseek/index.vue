@@ -114,11 +114,11 @@
                 <button v-for="q in suggestions" :key="q" class="chip" @click="usePrompt(q)">{{ q }}</button>
               </div>
 
-              <template v-if="searchKeys.length">
+              <template v-if="quickPhrases.length">
                 <div class="chips-label">常用问题</div>
                 <div class="chips">
                   <button
-                    v-for="k in searchKeys.slice(0, 8)"
+                    v-for="k in quickPhrases"
                     :key="k.id || k.content"
                     class="chip ghost"
                     @click="usePrompt(k.content)"
@@ -484,6 +484,17 @@ const capabilities = computed(() => {
       prompt: page ? `「${page}」这个页面怎么操作？关键字段分别代表什么？` : '这个系统的商品和库存应该怎么维护？'
     }
   ];
+});
+
+// 后端 getKey 返回的是最近提问，过滤掉测试脏数据/过短内容，避免「234」「你是谁」混进常用问题
+const quickPhrases = computed(() => {
+  const seen = new Set();
+  return searchKeys.value.filter((k) => {
+    const text = String(k.content || '').trim();
+    if (text.length < 4 || /^\d+$/.test(text) || seen.has(text)) return false;
+    seen.add(text);
+    return true;
+  }).slice(0, 6);
 });
 
 const suggestions = computed(() => {
