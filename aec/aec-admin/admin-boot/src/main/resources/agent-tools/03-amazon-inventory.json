@@ -529,6 +529,58 @@
                                               "byday":  "日期值（如2026-07-09）",
                                               "field":  "字段编码（如v2026-07-09），用于动态列名"
                                           }
+                  },
+                  {
+                      "name":  "amz_query_inventory_health",
+                      "description":  "查询库存健康分档结果（系统按FBA可售库存、确认在途库存与近30天销量自动计算，非人工打标）。分档：马上断货/库存不足/库存合适/库存冗余/严重积压/NEEDS_DATA(无有效销量数据)。用于回答“哪些SKU即将断货/库存不足/库存冗余”等问题；支持按健康状态、SKU、站点、风险等级筛选，默认按风险从高到低排序。",
+                      "menu_id":  98,
+                      "endpoint":  "/amazon/api/v1/strategy/health",
+                      "service":  "aec-amazon",
+                      "method":  "GET",
+                      "params":  {
+                                     "status":  {
+                                                    "type":  "string",
+                                                    "description":  "库存健康分档精确筛选：马上断货、库存不足、库存合适、库存冗余、严重积压、NEEDS_DATA"
+                                                },
+                                     "sku":  {
+                                                 "type":  "string",
+                                                 "description":  "SKU编码，精确匹配"
+                                             },
+                                     "marketplaceid":  {
+                                                           "type":  "string",
+                                                           "description":  "站点ID，如ATVPDKIKX0DER(US)、A2EUQ1WTGCTBG2(CA)、A1AM78C64UM0Y8(MX)"
+                                                       },
+                                     "riskLevel":  {
+                                                       "type":  "integer",
+                                                       "description":  "风险等级：1=马上断货(最高) 2=库存不足 3=库存合适 4=库存冗余，NEEDS_DATA为空"
+                                                   },
+                                     "limit":  {
+                                                   "type":  "integer",
+                                                   "description":  "返回条数上限，默认200"
+                                               }
+                                 },
+                      "required":  [
+
+                                   ],
+                      "response_fields":  {
+                                              "sku":  "SKU编码",
+                                              "asin":  "ASIN",
+                                              "marketplaceid":  "站点ID",
+                                              "marketplacename":  "站点国家码(如US/CA/MX)",
+                                              "fbaAvailable":  "FBA可售库存数量",
+                                              "inboundConfirmed":  "已确认在途库存(已发货+已接收)",
+                                              "salesMonth":  "近30天销量",
+                                              "coverDays":  "预计可售天数",
+                                              "coverMonths":  "预计可售月数",
+                                              "healthStatus":  "库存健康分档",
+                                              "riskLevel":  "风险等级1-4",
+                                              "overstockFlag":  "是否库存冗余",
+                                              "stockoutDate":  "预计断货日期",
+                                              "arriveDate":  "预计到货日期",
+                                              "gapDays":  "断货缺口天数",
+                                              "dataEnough":  "数据是否足够计算",
+                                              "calcTime":  "最近重算时间"
+                                          }
                   }
               ]
 }

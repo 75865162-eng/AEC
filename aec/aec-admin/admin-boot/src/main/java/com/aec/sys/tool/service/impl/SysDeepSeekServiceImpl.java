@@ -463,7 +463,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                 String userQuestion = dto.getMessages() != null && !dto.getMessages().isEmpty() ?
                         dto.getMessages().get(dto.getMessages().size() - 1).getContent() : "";
                 if (containsBusinessKeyword(userQuestion)) {
-                    return "抱歉，您没有查询该数据的权限。如需开通相关功能，请联系管理员。";
+                    return "当前没有可用的数据查询工具能够回答该问题（也可能是当前账号未开通对应菜单权限）。如需开通相关查询功能，请联系管理员。";
                 }
                 JSONObject directResponse = callAIWithoutTools(messages, dto.getModel());
                 String directContent = directResponse.getString("content");
@@ -560,7 +560,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
 
         } catch (Exception e) {
             log.error("[AgentSync] Agent同步请求失败", e);
-            return "";
+            return "AI 服务调用失败：" + (StrUtil.isBlank(e.getMessage()) ? "未知错误" : e.getMessage());
         }
     }
 
@@ -710,7 +710,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                     String userQuestion = dto.getMessages() != null && !dto.getMessages().isEmpty() ?
                             dto.getMessages().get(dto.getMessages().size() - 1).getContent() : "";
                     if (containsBusinessKeyword(userQuestion)) {
-                        directContent = "抱歉，您没有查询该数据的权限。如需开通相关功能，请联系管理员。";
+                        directContent = "当前没有可用的数据查询工具能够回答该问题（也可能是当前账号未开通对应菜单权限）。如需开通相关查询功能，请联系管理员。";
                     } else {
                         JSONObject directResponse = callAIWithoutTools(messages, dto.getModel());
                         directContent = directResponse.getString("content");
@@ -1154,14 +1154,8 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
 
             } catch (Exception e) {
                 log.error("[Agent] Agent流式请求失败", e);
-                try {
-                    JSONObject errorData = new JSONObject();
-                    errorData.put("error", e.getMessage());
-                    emitter.send(SseEmitter.event()
-                            .data(errorData.toJSONString(), org.springframework.http.MediaType.APPLICATION_JSON));
-                } catch (IOException ex) {
-                    log.error("发送错误信息失败", ex);
-                }
+                sendStatusEvent(emitter, "error", "请求失败");
+                sendErrorEvent(emitter, "AI 服务调用失败", e.getMessage());
                 emitter.completeWithError(e);
             } finally {
                 // 清理Shiro上下文，防止内存泄漏
@@ -1300,7 +1294,7 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
         sb.append("- 回答要简洁明了，重点突出，必要时使用表格或列表展示数据\n");
         sb.append("- 使用中文回答\n");
         sb.append("- 工具返回数据为空时，检查参数是否正确（特别是isDelete、search等），不要编造数据\n");
-        sb.append("- **重要**：只能调用上面\"可用工具\"中列出的工具。如果用户询问的功能不在可用工具列表中，直接告知用户：\"抱歉，您没有该功能的权限，如需开通请联系管理员。\"\n");
+        sb.append("- **重要**：只能调用上面\"可用工具\"中列出的工具。如果用户询问的功能不在可用工具列表中，直接告知用户：当前可用工具未覆盖该问题（或当前账号未开通对应菜单权限），如需开通请联系管理员。\n");
         sb.append("- **禁止**：不要输出任何工具调用代码（如 amz_xxx()），如果该工具不在可用工具列表中\n");
         if (!ignoreHelpDoc) {
             sb.append("\n帮助文档工具使用规则（非常重要！必须严格遵守）：\n");
@@ -1465,7 +1459,9 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
 
             log.info("[Agent] 工具选择结果: {}", selectedTools);
         } catch (Exception e) {
-            log.error("[Agent] 工具选择失败", e);
+            // 模型/密钥等调用失败必须向上抛出，不能当作“未选择工具”进而误报为“没有权限”
+            log.error("[Agent] 工具选择失败（模型调用异常）", e);
+            throw new IllegalStateException("AI 模型调用失败：" + e.getMessage(), e);
         }
         Set<String> permitted = new HashSet<>();
         for (JSONObject tool : toolSummaries) permitted.add(tool.getString("name"));
