@@ -1,38 +1,38 @@
 {
-  "release": "9aef4b0ab183",
-  "generated_at": "20261218-163835",
-  "snapshot_dir": "/opt/aec/config-snapshots/9aef4b0ab183-20261218-163835",
-  "file_count": 21,
+  "release": "73d8c0dcd76b",
+  "generated_at": "20261219-085900",
+  "snapshot_dir": "/opt/aec/config-snapshots/73d8c0dcd76b-20261219-085900",
+  "file_count": 22,
   "files": [
     {
       "path": "aec-admin.service",
-      "size": 1691,
-      "sha256": "78056bbc4a1c500fa9ab79e6c323463479d66977febc98548e7dda34593378e1"
+      "size": 1761,
+      "sha256": "71f2e12a425ac26e8880b25a895993f8aa8ec7e99cf5d1040da911fcd43875b7"
     },
     {
       "path": "aec-ai.service",
       "size": 1716,
-      "sha256": "0e233dcac848cf36e0235be9497323c386456e8e5e2555ab17d9d95af92b5880"
+      "sha256": "dcbc1295296fa0d9a07401b4951c37a1b9331492def38fd780b50368c8737d34"
     },
     {
       "path": "aec-amazon-adv.service",
       "size": 1738,
-      "sha256": "9533e2fadaa7dfb62aec181d3c740851aa051c8358dc61cfc2a189415d646924"
+      "sha256": "fcdfeb32248dd1661eb255eca356892a5e23574de1a24f48e05fb166ebf87fd9"
     },
     {
       "path": "aec-amazon.service",
-      "size": 1711,
-      "sha256": "1cab85f5481f608dfa26ef96c8f9dea45ed901d46147667b351fcdaac686477e"
+      "size": 1781,
+      "sha256": "48293019d31e00f5d661c96bebfa1dcfebd4a91c95a4765ec8f272eb0d675752"
     },
     {
       "path": "aec-data.service",
       "size": 1684,
-      "sha256": "6d8e08bc51873fe2f4f22f521e3ea9ff85323b3519c510a9dd6f68f7e41c2b1e"
+      "sha256": "10d0b050f14c55a0aae6f48d67a245d48034dc86aa981a8362bbbdafa6e87304"
     },
     {
       "path": "aec-erp.service",
-      "size": 1677,
-      "sha256": "cfbbeae27d0c5b8427d75ce09b45f9a810647e10cf0aa46a97200a3673166893"
+      "size": 1747,
+      "sha256": "bc0530a3d9e9e789d2b4f82e108a57bd54a4473496c837c9390c5a8c326487d1"
     },
     {
       "path": "aec-firewall.service",
@@ -42,7 +42,12 @@
     {
       "path": "aec-gateway.service",
       "size": 1728,
-      "sha256": "74a289e6e4f8524f7502fbf1578d708d2e2d1456a2745e26b65574e5f042079e"
+      "sha256": "94274ce92a032a26e733fad10414bc75eef158e10f8d9c3c83b24036b999bbbd"
+    },
+    {
+      "path": "aec-gen.service",
+      "size": 1680,
+      "sha256": "b1b132276c6d2d2018b1cf5ff858d947c8c210714a514c5d0a793121eea7e320"
     },
     {
       "path": "aec-port80.service",
@@ -51,8 +56,8 @@
     },
     {
       "path": "nacos-prod.json",
-      "size": 19075,
-      "sha256": "ed452a9de4c5f666ea56eaaf228680df4067b91c04deb45cd1253cba6a981969"
+      "size": 19099,
+      "sha256": "f80f0ce50eddaa5f34211b620bc352c6850229fba591e6c0ec45724aae055493"
     },
     {
       "path": "nacos-public.json",
@@ -61,8 +66,8 @@
     },
     {
       "path": "nginx.conf",
-      "size": 6172,
-      "sha256": "12bf99d257a138bda64d721b1bdf57386ca98a19daaa4a09131809f150430602"
+      "size": 6758,
+      "sha256": "477dd14e20d18f073228e98c8c9784c4622a52adfba5adc044de1772719d2ec9"
     },
     {
       "path": "certs-live/fullchain.pem",
