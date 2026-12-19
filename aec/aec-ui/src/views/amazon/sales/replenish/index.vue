@@ -69,8 +69,10 @@
 
 		<!-- 补货建议表格：前几列复用产品分析框架 -->
 		<el-table :data="tableData" v-loading="loading" border stripe height="calc(100vh - 400px)"
+			:row-key="row => row.rowKey" :tree-props="{ children: 'children' }"
+			:row-class-name="rowClassName"
 			:default-sort="{ prop: 'finalQty', order: 'descending' }"
-			style="width: 100%" @selection-change="onSelectionChange" @sort-change="handleSortChange" ref="tableRef">
+			style="width: 100%" @row-click="onRowClick" @selection-change="onSelectionChange" @sort-change="handleSortChange" ref="tableRef">
 			<el-table-column type="selection" width="38" fixed />
 			<el-table-column prop="image" fixed label="图" width="48">
 				<template #default="scope">
@@ -80,8 +82,14 @@
 			</el-table-column>
 			<el-table-column fixed label="商品信息" width="158" show-overflow-tooltip>
 				<template #default="scope">
-					<div class="sku-code">{{ scope.row.msku }}<span v-if="scope.row.childCount" class="child-badge">{{ scope.row.childCount }}子SKU</span></div>
-					<div class="font-extraSmall">ASIN：{{ scope.row.asin }}</div>
+					<template v-if="scope.row.childCount">
+						<div class="sku-code">父SKU：{{ scope.row.msku || scope.row.parentAsin }}<span class="child-badge">{{ scope.row.childCount }}子SKU</span></div>
+						<div class="font-extraSmall">父ASIN：{{ scope.row.parentAsin || scope.row.asin }}</div>
+					</template>
+					<template v-else>
+						<div class="sku-code">{{ scope.row.msku }}</div>
+						<div class="font-extraSmall">ASIN：{{ scope.row.asin }}</div>
+					</template>
 					<div v-if="scope.row.pname" class="font-extraSmall">{{ scope.row.pname }}</div>
 				</template>
 			</el-table-column>
@@ -229,9 +237,9 @@
 			</el-table-column>
 			<el-table-column label="操作" width="112" fixed="right">
 				<template #default="scope">
-					<el-button link type="primary" @click="openDetail(scope.row)">详情</el-button>
+					<el-button link type="primary" @click.stop="openDetail(scope.row)">详情</el-button>
 					<el-button link type="primary" :disabled="!scope.row.finalQty || scope.row.planStatus === '已加入计划'"
-						@click="addPlan(rowResultIds(scope.row))">加入计划</el-button>
+						@click.stop="addPlan(rowResultIds(scope.row))">加入计划</el-button>
 				</template>
 			</el-table-column>
 		</el-table>
@@ -418,6 +426,17 @@
 	}
 	function onSelectionChange(rows) { selected.value = rows; }
 
+	// 父SKU聚合行：点击父行展开/收起子SKU明细（口径对齐商品分析父ASIN展开）
+	function onRowClick(row) {
+		if (row && Array.isArray(row.children) && row.children.length && tableRef.value) {
+			tableRef.value.toggleRowExpansion(row);
+		}
+	}
+	function rowClassName({ row }) {
+		if (row && row.childCount) return 'replenish-parent-row';
+		if (row && row.parentAsin) return 'replenish-child-row';
+		return '';
+	}
 	// 父SKU聚合行：批量操作展开为其全部子SKU结果ID
 	function rowResultIds(row) {
 		if (state.queryParams.groupBy === 'parentsku' && row && Array.isArray(row.childIds) && row.childIds.length) return row.childIds;
@@ -483,6 +502,9 @@
 	.pagination-wrap { display: flex; justify-content: flex-end; margin-top: 6px; }
 	.group-switch :deep(.el-radio-button__inner) { padding: 5px 9px; }
 	.child-badge { margin-left: 4px; padding: 0 4px; border-radius: 3px; background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-size: 11px; font-weight: 400; }
+	.el-table :deep(.replenish-parent-row) { cursor: pointer; font-weight: 600; }
+	.el-table :deep(.replenish-child-row td) { background: var(--el-fill-color-lighter); }
+	.el-table :deep(.replenish-child-row td:first-child) { border-left: 3px solid var(--el-color-primary-light-5); }
 	.el-table :deep(.el-table__cell) { padding: 4px 0; }
 	.batch-bar { margin-top: 10px; padding: 8px 12px; background: var(--el-fill-color-light); display: flex; align-items: center; gap: 12px; }
 	.plan-entry { margin-top: 6px; }

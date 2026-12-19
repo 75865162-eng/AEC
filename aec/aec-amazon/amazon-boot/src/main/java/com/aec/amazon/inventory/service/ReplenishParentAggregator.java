@@ -31,36 +31,56 @@ public class ReplenishParentAggregator {
 
     private static final String[] PRIORITY_ORDER = {"紧急", "高", "中", "低", "无需补货"};
 
-    /** 按 shop + 站点 + 父SKU 分组合并（保持首次出现顺序）。 */
+    /**
+     * 按 店铺 + 站点 + 父ASIN 分组合并（与商品分析「父ASIN」聚合同口径，保持首次出现顺序）。
+     * 商品主档无 parentAsin 的独立SKU原样返回（无子行、不可展开）；有父ASIN的行合并为父行并把子SKU行挂到 children 下。
+     */
     public List<ReplenishResultVo> aggregate(List<ReplenishResultVo> rows) {
         if (rows == null || rows.isEmpty()) return new ArrayList<>();
         Map<String, List<ReplenishResultVo>> groups = new LinkedHashMap<>();
+        Map<String, Boolean> standalone = new LinkedHashMap<>();
         for (ReplenishResultVo r : rows) {
             if (r == null) continue;
-            String parent = trim(r.getParentMsku());
-            if (parent.isEmpty()) parent = trim(r.getMsku());
-            String key = (r.getMarketplaceid() == null ? "" : r.getMarketplaceid()) + "|" + parent;
+            String parent = trim(r.getParentAsin());
+            String key;
+            if (parent.isEmpty()) {
+                // 独立SKU：不归属任何父ASIN，保持自身为顶层行
+                r.setChildCount(null);
+                r.setChildren(null);
+                r.setChildIds(null);
+                r.setRowKey("C|" + r.getId());
+                key = "S|" + r.getId();
+                standalone.put(key, Boolean.TRUE);
+            } else {
+                key = "P|" + trim(r.getShopid()) + "|" + trim(r.getMarketplaceid()) + "|" + parent;
+            }
             groups.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
         }
         List<ReplenishResultVo> out = new ArrayList<>(groups.size());
         for (Map.Entry<String, List<ReplenishResultVo>> e : groups.entrySet()) {
-            out.add(merge(e.getKey(), e.getValue()));
+            if (Boolean.TRUE.equals(standalone.get(e.getKey()))) {
+                out.add(e.getValue().get(0));
+            } else {
+                out.add(merge(e.getKey(), e.getValue()));
+            }
         }
         return out;
     }
 
     private ReplenishResultVo merge(String key, List<ReplenishResultVo> list) {
         ReplenishResultVo first = list.get(0);
-        String parent = trim(first.getParentMsku());
-        if (parent.isEmpty()) parent = trim(first.getMsku());
+        String parentAsin = trim(first.getParentAsin());
+        String parentMsku = firstNonEmpty(list, ReplenishResultVo::getParentMsku);
+        if (parentMsku == null || parentMsku.trim().isEmpty()) parentMsku = parentAsin;
 
         ReplenishResultVo g = new ReplenishResultVo();
         g.setId(first.getId());
         g.setShopid(first.getShopid());
         g.setGroupid(first.getGroupid());
-        g.setParentMsku(parent);
-        g.setMsku(parent);
-        g.setSku(parent);
+        g.setParentAsin(parentAsin);
+        g.setParentMsku(parentMsku);
+        g.setMsku(parentMsku);
+        g.setSku(parentMsku);
         g.setMarketplaceid(first.getMarketplaceid());
         g.setMarket(first.getMarket());
         g.setShopName(first.getShopName());
@@ -68,7 +88,8 @@ public class ReplenishParentAggregator {
         g.setPname(firstNonEmpty(list, ReplenishResultVo::getPname));
         g.setOwner(firstNonEmpty(list, ReplenishResultVo::getOwner));
         g.setProductStatus(firstNonEmpty(list, ReplenishResultVo::getProductStatus));
-        g.setAsin(firstNonEmpty(list, ReplenishResultVo::getAsin));
+        // 父行 ASIN 用父ASIN（子ASIN归各子行），与商品分析父行展示一致
+        g.setAsin(parentAsin);
         g.setDataCutoff(list.stream().map(ReplenishResultVo::getDataCutoff).filter(Objects::nonNull).max(Date::compareTo).orElse(null));
         g.setFormula(first.getFormula());
 
@@ -153,8 +174,20 @@ public class ReplenishParentAggregator {
 
         g.setChildCount(list.size());
         List<Long> ids = new ArrayList<>();
-        for (ReplenishResultVo r : list) if (r.getId() != null) ids.add(r.getId());
+        List<ReplenishResultVo> children = new ArrayList<>(list.size());
+        for (ReplenishResultVo r : list) {
+            if (r.getId() != null) ids.add(r.getId());
+            // 子行清理父聚合专用字段，避免树形表格把子行误判为可展开父行
+            r.setChildCount(null);
+            r.setChildIds(null);
+            r.setChildren(null);
+            r.setParentAsin(parentAsin);
+            r.setRowKey("C|" + r.getId());
+            children.add(r);
+        }
         g.setChildIds(ids);
+        g.setChildren(children);
+        g.setRowKey("P|" + trim(first.getShopid()) + "|" + trim(first.getMarketplaceid()) + "|" + parentAsin);
         return g;
     }
 

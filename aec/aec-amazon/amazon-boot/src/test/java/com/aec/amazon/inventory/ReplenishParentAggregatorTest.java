@@ -25,6 +25,7 @@ class ReplenishParentAggregatorTest {
         r.setId(id);
         r.setShopid("S1");
         r.setMarketplaceid("US");
+        r.setParentAsin(parent);
         r.setParentMsku(parent);
         r.setMsku(msku);
         r.setSku(msku);
@@ -59,7 +60,12 @@ class ReplenishParentAggregatorTest {
 
         ReplenishResultVo p1 = out.get(0);
         assertEquals("P1", p1.getParentMsku());
+        assertEquals("P1", p1.getParentAsin());
+        assertEquals("P1", p1.getAsin());
         assertEquals(2, p1.getChildCount());
+        assertEquals(2, p1.getChildren().size());
+        assertEquals("C|1", p1.getChildren().get(0).getRowKey());
+        assertNull(p1.getChildren().get(0).getChildren());
         assertEquals(Arrays.asList(1L, 2L), p1.getChildIds());
         assertEquals(90, p1.getSalesMonth());
         assertEquals(0, new BigDecimal("3.0").compareTo(p1.getAvgSales()));

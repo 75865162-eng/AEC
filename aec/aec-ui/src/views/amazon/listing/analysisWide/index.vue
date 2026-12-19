@@ -47,8 +47,11 @@
 
 		<div class="table-wrap el-white-bg">
 			<el-table ref="tableRef" :data="records" border stripe v-loading="loading"
+				:row-key="row => row.rowKey" :tree-props="{ children: 'children' }"
+				:row-class-name="rowClassName"
 				:summary-method="getSummaries" show-summary height="calc(100vh - 215px)"
 				:default-sort="{ prop: 'profit', order: 'descending' }"
+				@row-click="onRowClick"
 				@sort-change="handleSortChange" class="profit-table">
 				<template v-for="col in displayCols" :key="col.prop">
 					<el-table-column :prop="col.prop" :label="col.title" :width="col.width"
@@ -73,7 +76,7 @@
 							</template>
 							<template v-else-if="col.prop === 'profit'">
 								<span v-if="row.profit !== null && row.profit !== undefined" class="profit-link"
-									title="点击查看毛利润构成明细（28 项）" @click="openDetail(row)">{{ fmtMoney(row.profit) }}<el-icon class="profit-detail-arrow"><Right /></el-icon></span>
+									title="点击查看毛利润构成明细（28 项）" @click.stop="openDetail(row)">{{ fmtMoney(row.profit) }}<el-icon class="profit-detail-arrow"><Right /></el-icon></span>
 								<span v-else class="cell-null" title="区间无任何公式项金额，按口径保持空值不补零">-</span>
 							</template>
 							<template v-else>
@@ -193,6 +196,7 @@ import { ref, reactive, toRefs, onMounted, computed } from 'vue';
 import productAnalysisWideApi from '@/api/amazon/product/productAnalysisWideApi.js';
 
 const groupRef = ref();
+const tableRef = ref();
 const loading = ref(false);
 const colGroup = ref('all');
 
@@ -450,6 +454,17 @@ function onDimChange() {
 	state.queryParams.currentpage = 1;
 	handleQuery();
 }
+// 父ASIN聚合行：点击父行展开/收起其子SKU明细
+function onRowClick(row) {
+	if (row && Array.isArray(row.children) && row.children.length && tableRef.value) {
+		tableRef.value.toggleRowExpansion(row);
+	}
+}
+function rowClassName({ row }) {
+	if (row && row.isChild) return 'profit-child-row';
+	if (row && Array.isArray(row.children) && row.children.length) return 'profit-parent-row';
+	return '';
+}
 function handleSortChange({ prop, order }) {
 	if (!prop || !order) {
 		state.queryParams.sort = 'profit';
@@ -617,6 +632,9 @@ function openRecon() {
 .profit-link:hover { text-decoration: underline; }
 .profit-detail-arrow { font-size: 11px; opacity: .6; }
 .profit-table :deep(.cell) { font-variant-numeric: tabular-nums; }
+.profit-table :deep(.profit-parent-row) { cursor: pointer; }
+.profit-table :deep(.profit-child-row td) { background: var(--el-fill-color-lighter); }
+.profit-table :deep(.profit-child-row td:first-child) { border-left: 3px solid var(--el-color-primary-light-5); }
 .neg { color: #d9001b; }
 .cell-null { color: var(--el-text-color-placeholder); }
 /* 明细抽屉 */
