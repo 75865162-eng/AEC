@@ -77,13 +77,13 @@ public final class ErpReadOnlyTransport implements McpTransport {
             "读取亚马逊广告活动汇总指标（曝光/点击/花费/订单/销售额/ACOS）。必填 groupid、profileid(由 ads_profiles 的 id 获得)、fromDate、endDate(YYYY-MM-DD)；campaignType(sp/sb/sd) 可选。只读，不改动广告。",
             new String[]{"groupid", "profileid", "fromDate", "endDate"}, "campaignType"));
         tools.add(tool("ads_campaign_list",
-            "读取广告活动列表。必填 groupid、profileid、fromDate、endDate；campaignType、name、current、size 可选。只读。",
+            "读取广告活动列表（分页：current 第几页默认1，size 每页条数默认50最大200）。必填 groupid、profileid、fromDate、endDate；campaignType、name、current、size 可选。只读。",
             new String[]{"groupid", "profileid", "fromDate", "endDate"}, "campaignType", "name", "current", "size"));
         tools.add(tool("ads_adgroup_summary",
             "读取广告组汇总指标。必填 groupid、profileid、fromDate、endDate；campaignType 可选。只读。",
             new String[]{"groupid", "profileid", "fromDate", "endDate"}, "campaignType"));
         tools.add(tool("ads_keyword_list",
-            "读取关键词列表与表现。必填 groupid、profileid、fromDate、endDate；campaignType、name、current、size 可选。只读。",
+            "读取 SP 关键词列表与表现（分页：current 第几页默认1，size 每页条数默认50最大200，返回 total/totalPages 可翻页）。必填 groupid、profileid、fromDate、endDate；campaignType、name、current、size 可选。10 万级全量关键词不要逐页扫，按表现筛选全量候选优先用 MCP 工具 ads_keyword_performance。只读。",
             new String[]{"groupid", "profileid", "fromDate", "endDate"}, "campaignType", "name", "current", "size"));
         tools.add(tool("product_list",
             "读取 ERP 商品资料清单（SKU/ASIN/标题/站点）。需要 groupid；marketplaceid、search、current、size 可选。只读。",
@@ -351,7 +351,8 @@ public final class ErpReadOnlyTransport implements McpTransport {
         }
     }
 
-    private ObjectNode adsQuery(Map<String, Object> args) {
+    /** 包级可见便于单测：分页字段必须是 ERP BasePageQuery 的 currentpage/pagesize（不是 current/size）。 */
+    ObjectNode adsQuery(Map<String, Object> args) {
         ObjectNode body = mapper.createObjectNode();
         put(body, "groupid", args.get("groupid"));
         put(body, "profileid", args.get("profileid"));
@@ -361,8 +362,10 @@ public final class ErpReadOnlyTransport implements McpTransport {
         put(body, "fromDate", args.get("fromDate"));
         put(body, "endDate", args.get("endDate"));
         put(body, "name", args.get("name"));
-        body.put("current", clampInt(args.get("current"), 1, 1, 10000));
-        body.put("size", clampInt(args.get("size"), MAX_ROWS, 1, MAX_ROWS));
+        // 修复：ERP 广告查询 DTO QueryForList/BasePageQuery 的分页字段是 currentpage/pagesize，
+        // 传 current/size 会被忽略并永远返回第 1 页默认 10 条（实测 size=200 仍返回 page=1/limit=10）。
+        body.put("currentpage", clampInt(args.get("current"), 1, 1, 10000));
+        body.put("pagesize", clampInt(args.get("size"), MAX_ROWS, 1, 200));
         return body;
     }
 

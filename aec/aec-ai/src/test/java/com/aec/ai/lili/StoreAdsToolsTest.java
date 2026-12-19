@@ -18,12 +18,13 @@ class StoreAdsToolsTest {
     private final StoreAdsTools tools = new StoreAdsTools(null);
 
     @Test
-    void registersAllNineAdsTools() {
+    void registersAllTenAdsTools() {
         List<RuntimeTools.ExtraSkillTool> list = tools.extraSkillTools();
-        assertEquals(9, list.size());
+        assertEquals(10, list.size());
         List<String> names = list.stream().map(x -> x.definition.name).toList();
         assertTrue(names.contains("ads_get_connection_status"));
         assertTrue(names.contains("ads_list_entities"));
+        assertTrue(names.contains("ads_keyword_performance"));
         assertTrue(names.contains("ads_get_sync_status"));
         assertTrue(names.contains("ads_get_data_health"));
         assertTrue(names.contains("ads_list_recommendations"));
@@ -33,6 +34,28 @@ class StoreAdsToolsTest {
         assertTrue(names.contains("ads_prepare_changes"));
         // 全部只读
         list.forEach(x -> assertTrue(x.definition.readOnly()));
+    }
+
+    @Test
+    void keywordPerformanceRejectsBadArgsAndRefusesWithoutDatasource() throws Exception {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> badScope = (Map<String, Object>) tools.keywordPerformance(
+            Map.of("store_scope", "not-a-number"));
+        assertEquals(false, badScope.get("ok"));
+        assertEquals("invalid_store_scope", badScope.get("error"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> badBucket = (Map<String, Object>) tools.keywordPerformance(
+            Map.of("store_scope", "1", "bucket", "something"));
+        assertEquals(false, badBucket.get("ok"));
+        assertEquals("unsupported_bucket", badBucket.get("error"));
+        assertNotNull(badBucket.get("supported"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> noDb = (Map<String, Object>) tools.keywordPerformance(
+            Map.of("store_scope", "1"));
+        assertEquals(false, noDb.get("ok"));
+        assertEquals("datasource_unavailable", noDb.get("error"));
     }
 
     @Test

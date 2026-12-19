@@ -88,11 +88,33 @@ public final class StoreAdsTools {
             "List the seller's REAL Amazon Ads authorizations and profiles from t_amz_adv_profile joined to t_amz_adv_auth. Each profile id is the store_scope for other ads tools. Read-only.",
             EMPTY_SCHEMA, (n, a) -> getConnectionStatus()));
         out.add(tool("ads_list_entities",
-            "Read current ads entities (campaigns/ad groups/product ads/keywords and negatives) from AEC's synced real tables. entity_type selects the table (sp_campaigns, sp_ad_groups, sp_product_ads, sp_keywords, sp_negative_keywords, and *_sd variants). Capped at 200 rows. Read-only; reflects last sync, not live Ads API.",
+            "Read current ads entities (campaigns/ad groups/product ads/keywords and negatives) from AEC's synced real tables. entity_type selects the table (sp_campaigns, sp_ad_groups, sp_product_ads, sp_keywords, sp_negative_keywords, and *_sd variants). CAPPED at 200 rows with NO ordering (not the full dataset — use ads_keyword_performance for full-coverage performance screening). Read-only; reflects last sync, not live Ads API.",
             storeScopeSchema("entity_type", Ports.jsonObject("type", "string",
                 "description", "one of " + String.join(", ", ENTITY_TABLES.keySet())),
                 "limit", Ports.jsonObject("type", "integer")),
             (n, a) -> listEntities(a)));
+        out.add(tool("ads_keyword_performance",
+            "Aggregate REAL SP keyword performance for the store's active serving chain (keyword+adgroup+campaign all enabled) "
+            + "over the last N days from AEC's synced report tables (rpt2_sp_keywords + attributed), and screen keywords by tier. "
+            + "Always returns a store-level tier summary (keywords_total/by_state, active_chain_total, reported_in_window, has_cost, "
+            + "zero_click, no_report_in_window, never_reported_full_history) plus paginated rows for bucket: "
+            + "has_cost (cost>0) | zero_click (impressions>0 & clicks=0) | no_report (no report row in window — NOT the same as no impressions) | all. "
+            + "Optional min_impressions, asin (keywords in adgroups advertising this ASIN), sort_by(cost|impressions|clicks|sales|bid|keyword_id), "
+            + "sort_dir(desc|asc), page, page_size(max 200). Use this for full-coverage screening instead of ads_list_entities (which is capped at 200 rows). Read-only.",
+            storeScopeSchema(
+                "days", Ports.jsonObject("type", "integer", "description", "lookback window in days, default 30, max 180"),
+                "bucket", Ports.jsonObject("type", "string",
+                    "description", "has_cost | zero_click | no_report | all; default has_cost"),
+                "min_impressions", Ports.jsonObject("type", "integer",
+                    "description", "only rows with impressions >= this value"),
+                "asin", Ports.jsonObject("type", "string",
+                    "description", "only keywords in ad groups that have a product ad for this ASIN"),
+                "sort_by", Ports.jsonObject("type", "string",
+                    "description", "cost | impressions | clicks | sales | bid | keyword_id | report_days; default cost"),
+                "sort_dir", Ports.jsonObject("type", "string", "description", "desc (default) or asc"),
+                "page", Ports.jsonObject("type", "integer", "description", "1-based page, default 1"),
+                "page_size", Ports.jsonObject("type", "integer", "description", "rows per page, default 50, max 200")),
+            (n, a) -> keywordPerformance(a)));
         out.add(tool("ads_get_sync_status",
             "Recent report sync runs for a profile from t_amz_adv_report_request: request time, status and per-request outcome. Read-only.",
             storeScopeSchema("limit", Ports.jsonObject("type", "integer")),
@@ -108,12 +130,11 @@ public final class StoreAdsTools {
         // 实时竞价建议：经 ERP 只读转发调 AEC/amazon-adv 的 getKeywordSuggestBid（真实 Amazon 官方建议价）。
         out.add(tool("ads_get_bid_recommendations",
             "READ-ONLY bid advice derived from AEC's real synced ad reports (NOT Amazon Suggested Bids, no live "
-            + "external call). Pass keyword_ids (comma-separated real keyword ids from ads_list_entities "
-            + "sp_keywords) with store_scope. Aggregates the last 30 days of real impressions/clicks/cost/"
-            + "attributed conversions+sales, and applies general ad-tuning rules: high ACOS or poor conversion "
-            + "=> lower bid, no impressions => raise bid slightly, healthy => hold. Returns current_bid, "
-            + "suggested_bid, action and reason. Items without real data are marked insufficient_data — never "
-            + "a fabricated value, and nothing is written back.",
+            + "external call). Pass keyword_ids (comma-separated real keyword ids; MAX 200 ids per call, N+1 query per id) "
+            + "with store_scope. First screen candidates with ads_keyword_performance, then derive for the shortlisted ids. "
+            + "Aggregates the last 30 days of real impressions/clicks/cost/attributed conversions+sales, and applies general "
+            + "ad-tuning rules. Items without report rows are marked insufficient_data (no-report is NOT treated as no-impression). "
+            + "Returns current_bid, suggested_bid, action and reason; never fabricates a value, and nothing is written back.",
             storeScopeSchema("keyword_ids", Ports.jsonObject("type", "string",
                 "description", "comma-separated real keyword ids to derive bid advice from.")),
             (n, a) -> getBidRecommendations(a)));
@@ -173,10 +194,204 @@ public final class StoreAdsTools {
         // 表名来自静态白名单（非用户输入拼接）；profileid 与 limit 均参数化。
         String sql = "SELECT * FROM " + table + " WHERE profileid = ? LIMIT " + limit;
         List<Map<String, Object>> rows = normalize(jdbc.queryForList(sql, profileId));
+        long total = 0;
+        try {
+            List<Map<String, Object>> cnt = normalize(jdbc.queryForList(
+                "SELECT COUNT(*) AS total FROM " + table + " WHERE profileid = ?", profileId));
+            if (!cnt.isEmpty()) total = (long) num(cnt.get(0).get("total"));
+        } catch (Exception ignore) {
+            // 计数失败不影响主查询；total 未知时返回 -1
+            total = -1;
+        }
         return Ports.jsonObject("ok", true, "source", "aec-biz-mysql:db_amazon_adv",
-            "entity_type", et, "table", table, "rows", rows.size(),
-            "note", "来自 AEC 已落库的同步数据，反映最近一次同步，非 Ads API 实时值。",
+            "entity_type", et, "table", table, "rows", rows.size(), "limit", limit,
+            "total", total, "truncated", total >= 0 && total > rows.size(),
+            "note", "来自 AEC 已落库的同步数据，反映最近一次同步，非 Ads API 实时值。仅返回前 " + limit
+                + " 条（上限 " + MAX_ROWS + "）、无 ORDER BY，不代表全量；"
+                + "按报表表现筛选全量关键词请用 ads_keyword_performance。",
             "data", rows);
+    }
+
+    private static final int PERF_MAX_PAGE_SIZE = 200;
+    private static final Map<String, String> PERF_SORT = new LinkedHashMap<>();
+    static {
+        PERF_SORT.put("cost", "cost");
+        PERF_SORT.put("impressions", "impressions");
+        PERF_SORT.put("clicks", "clicks");
+        PERF_SORT.put("sales", "sales_7d");
+        PERF_SORT.put("bid", "bid");
+        PERF_SORT.put("keyword_id", "keyword_id");
+        PERF_SORT.put("report_days", "report_days");
+    }
+
+    /**
+     * ads_keyword_performance：按近 N 天真实 SP 关键词报表分桶筛选（全量覆盖可投放链路，不受 200 行样本限制）。
+     * 只读聚合：t_amz_adv_keywords + adgroups + campaigns（均 enabled、campaignType=sp）
+     * LEFT JOIN rpt2_sp_keywords 聚合 + rpt2_sp_keywords_attributed 聚合。缺报表如实归入 no_report，
+     * 不把“无报表行”伪装成“零曝光”。
+     */
+    public Object keywordPerformance(Map<String, Object> args) {
+        Long profileId = parseLong(args == null ? null : args.get("store_scope"));
+        if (profileId == null) return Ports.jsonObject("ok", false, "error", "invalid_store_scope");
+        String bucket = str(args == null ? null : args.get("bucket"));
+        if (bucket == null || bucket.isEmpty()) bucket = "has_cost";
+        bucket = bucket.toLowerCase(Locale.ROOT);
+        if (!List.of("has_cost", "zero_click", "no_report", "all").contains(bucket))
+            return Ports.jsonObject("ok", false, "error", "unsupported_bucket",
+                "supported", List.of("has_cost", "zero_click", "no_report", "all"));
+        if (jdbc == null)
+            return Ports.jsonObject("ok", false, "error", "datasource_unavailable",
+                "reason", "未配置只读业务库连接，无法读取真实报表数据，拒绝返回猜测值。");
+
+        int days = intArg(args == null ? null : args.get("days"), 30, 1, 180);
+        Integer minImp = optInt(args == null ? null : args.get("min_impressions"));
+        String asin = str(args == null ? null : args.get("asin"));
+        String sortBy = str(args == null ? null : args.get("sort_by"));
+        String sortDir = str(args == null ? null : args.get("sort_dir"));
+        String sortCol = PERF_SORT.get(sortBy == null ? "" : sortBy.toLowerCase(Locale.ROOT));
+        if (sortCol == null) sortCol = "cost";
+        String dir = "asc".equalsIgnoreCase(sortDir == null ? "" : sortDir) ? "ASC" : "DESC";
+        int page = intArg(args == null ? null : args.get("page"), 1, 1, 100000);
+        int pageSize = intArg(args == null ? null : args.get("page_size"), 50, 1, PERF_MAX_PAGE_SIZE);
+
+        String start = java.time.LocalDate.now().minusDays(days).toString();
+        String activeJoin =
+            "FROM db_amazon_adv.t_amz_adv_keywords k "
+            + "JOIN db_amazon_adv.t_amz_adv_adgroups g ON g.adGroupId = k.adGroupId AND g.profileid = k.profileid "
+            + "JOIN db_amazon_adv.t_amz_adv_campaigns c ON c.campaignId = k.campaignId AND c.profileid = k.profileid "
+            + "WHERE k.profileid = ? AND LOWER(COALESCE(k.campaignType,'')) = 'sp' "
+            + "AND LOWER(COALESCE(k.state,'')) = 'enabled' "
+            + "AND LOWER(COALESCE(g.state,'')) = 'enabled' "
+            + "AND LOWER(COALESCE(c.state,'')) = 'enabled' ";
+
+        // 1) 整店分桶摘要（不受 bucket/asin 过滤影响，用于判断本次该处理哪一层、总量多大）
+        Map<String, Object> summary = new LinkedHashMap<>();
+        try {
+            List<Map<String, Object>> stateRows = normalize(jdbc.queryForList(
+                "SELECT LOWER(COALESCE(state,'unknown')) AS state, COUNT(*) AS cnt "
+                    + "FROM db_amazon_adv.t_amz_adv_keywords WHERE profileid = ? GROUP BY 1", profileId));
+            Map<String, Object> byState = new LinkedHashMap<>();
+            long totalKw = 0;
+            for (Map<String, Object> r : stateRows) {
+                byState.put(str(r.get("state")), r.get("cnt"));
+                totalKw += (long) num(r.get("cnt"));
+            }
+            summary.put("keywords_total", totalKw);
+            summary.put("keywords_by_state", byState);
+
+            List<Map<String, Object>> agg = normalize(jdbc.queryForList(
+                "SELECT COUNT(*) AS active_chain_total, "
+                    + "SUM(CASE WHEN r.keywordId IS NOT NULL THEN 1 ELSE 0 END) AS reported_in_window, "
+                    + "SUM(CASE WHEN COALESCE(r.cost,0) > 0 THEN 1 ELSE 0 END) AS has_cost, "
+                    + "SUM(CASE WHEN COALESCE(r.imp,0) > 0 AND COALESCE(r.clk,0) = 0 THEN 1 ELSE 0 END) AS zero_click, "
+                    + "SUM(CASE WHEN COALESCE(r.imp,0) > 0 AND COALESCE(r.clk,0) = 0 AND COALESCE(r.cost,0) = 0 THEN 1 ELSE 0 END) AS zero_cost_with_impressions, "
+                    + "SUM(CASE WHEN r.keywordId IS NULL THEN 1 ELSE 0 END) AS no_report_in_window, "
+                    + "SUM(CASE WHEN rf.keywordId IS NULL THEN 1 ELSE 0 END) AS never_reported_full_history "
+                    + "FROM db_amazon_adv.t_amz_adv_keywords k "
+                    + "JOIN db_amazon_adv.t_amz_adv_adgroups g ON g.adGroupId = k.adGroupId AND g.profileid = k.profileid "
+                    + "JOIN db_amazon_adv.t_amz_adv_campaigns c ON c.campaignId = k.campaignId AND c.profileid = k.profileid "
+                    + "LEFT JOIN (SELECT DISTINCT keywordId FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords "
+                    + "  WHERE profileid = ? AND bydate >= ?) r ON r.keywordId = k.keywordId "
+                    + "LEFT JOIN (SELECT DISTINCT keywordId FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords "
+                    + "  WHERE profileid = ?) rf ON rf.keywordId = k.keywordId "
+                    + activeJoin,
+                profileId, start, profileId, profileId));
+            if (!agg.isEmpty()) summary.putAll(agg.get(0));
+
+            List<Map<String, Object>> win = normalize(jdbc.queryForList(
+                "SELECT MIN(bydate) AS report_min_date, MAX(bydate) AS report_max_date "
+                    + "FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords WHERE profileid = ?", profileId));
+            if (!win.isEmpty()) summary.put("report_window", win.get(0));
+        } catch (Exception e) {
+            return Ports.jsonObject("ok", false, "error", "summary_query_failed",
+                "message", e.getMessage() == null ? "SUMMARY_FAILED" : e.getMessage());
+        }
+
+        // 2) 候选行：基于同一可投放链路 + 窗口报表聚合，按 bucket 过滤、安全白名单排序分页
+        String baseSql =
+            "SELECT k.keywordId AS keyword_id, k.keywordText AS keyword_text, k.matchType AS match_type, "
+            + "k.state AS state, k.bid AS bid, k.campaignId AS campaign_id, k.adGroupId AS ad_group_id, "
+            + "c.name AS campaign_name, g.name AS ad_group_name, "
+            + "COALESCE(r.imp,0) AS impressions, COALESCE(r.clk,0) AS clicks, COALESCE(r.cost,0) AS cost, "
+            + "COALESCE(a.conv,0) AS conversions_7d, COALESCE(a.sales,0) AS sales_7d, "
+            + "COALESCE(r.report_days,0) AS report_days "
+            + "FROM db_amazon_adv.t_amz_adv_keywords k "
+            + "JOIN db_amazon_adv.t_amz_adv_adgroups g ON g.adGroupId = k.adGroupId AND g.profileid = k.profileid "
+            + "JOIN db_amazon_adv.t_amz_adv_campaigns c ON c.campaignId = k.campaignId AND c.profileid = k.profileid "
+            + "LEFT JOIN (SELECT keywordId, SUM(impressions) imp, SUM(clicks) clk, SUM(cost) cost, COUNT(*) report_days "
+            + "  FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords WHERE profileid = ? AND bydate >= ? GROUP BY keywordId) r "
+            + "  ON r.keywordId = k.keywordId "
+            + "LEFT JOIN (SELECT keywordId, SUM(attributedConversions7d) conv, SUM(attributedSales7d) sales "
+            + "  FROM db_amazon_adv.t_amz_adv_rpt2_sp_keywords_attributed WHERE bydate >= ? GROUP BY keywordId) a "
+            + "  ON a.keywordId = k.keywordId "
+            + activeJoin;
+        List<Object> baseParams = new ArrayList<>();
+        baseParams.add(profileId);
+        baseParams.add(start);
+        baseParams.add(start);
+        baseParams.add(profileId);
+        if (asin != null && !asin.isEmpty()) {
+            baseSql += "AND EXISTS (SELECT 1 FROM db_amazon_adv.t_amz_adv_productads p "
+                + "WHERE p.profileid = k.profileid AND p.adGroupId = k.adGroupId AND p.asin = ?) ";
+            baseParams.add(asin);
+        }
+
+        String filter = "";
+        List<Object> filterParams = new ArrayList<>();
+        if ("has_cost".equals(bucket)) {
+            filter += " WHERE t.cost > 0";
+        } else if ("zero_click".equals(bucket)) {
+            filter += " WHERE t.impressions > 0 AND t.clicks = 0";
+        } else if ("no_report".equals(bucket)) {
+            filter += " WHERE t.report_days = 0";
+        }
+        if (minImp != null) {
+            filter += filter.isEmpty() ? " WHERE" : " AND";
+            filter += " t.impressions >= ?";
+            filterParams.add(minImp);
+        }
+
+        List<Object> countParams = new ArrayList<>(baseParams);
+        countParams.addAll(filterParams);
+        long totalRows = 0;
+        List<Map<String, Object>> data = new ArrayList<>();
+        try {
+            List<Map<String, Object>> cnt = normalize(jdbc.queryForList(
+                "SELECT COUNT(*) AS total FROM (" + baseSql + ") t" + filter, countParams.toArray()));
+            if (!cnt.isEmpty()) totalRows = (long) num(cnt.get(0).get("total"));
+
+            List<Object> pageParams = new ArrayList<>(countParams);
+            pageParams.add(pageSize);
+            pageParams.add((page - 1) * pageSize);
+            List<Map<String, Object>> rows = normalize(jdbc.queryForList(
+                "SELECT * FROM (" + baseSql + ") t" + filter
+                    + " ORDER BY " + sortCol + " " + dir + ", keyword_id ASC LIMIT ? OFFSET ?",
+                pageParams.toArray()));
+            for (Map<String, Object> row : rows) {
+                Map<String, Object> m = new LinkedHashMap<>(row);
+                double cost = num(row.get("cost"));
+                double sales = num(row.get("sales_7d"));
+                double clicks = num(row.get("clicks"));
+                double conv = num(row.get("conversions_7d"));
+                m.put("acos", sales > 0 ? fmt(cost / sales) : null);
+                m.put("cvr", clicks > 0 ? fmt(conv / clicks) : null);
+                data.add(m);
+            }
+        } catch (Exception e) {
+            return Ports.jsonObject("ok", false, "error", "query_failed",
+                "message", e.getMessage() == null ? "QUERY_FAILED" : e.getMessage());
+        }
+
+        return Ports.jsonObject("ok", true,
+            "source", "aec-biz-mysql:db_amazon_adv(rpt2_sp_keywords,last-" + days + "d)",
+            "profileid", profileId, "days", days,
+            "window", Ports.jsonObject("from", start, "to", java.time.LocalDate.now().toString()),
+            "summary", summary,
+            "bucket", bucket, "rows_total", totalRows, "page", page, "page_size", pageSize,
+            "data", data,
+            "note", "口径：可投放链路 = 关键词/广告组/活动均 enabled 的 SP 关键词；summary 为整店口径，不受 bucket/asin 过滤影响。"
+                + "no_report 仅表示窗口内报表表无记录，不等于无曝光（可能是新词未起量或长期长尾），不得据此批量提价。"
+                + "数据来自已落库报表，非 Ads API 实时值；只读。");
     }
 
     /** ads_get_sync_status：t_amz_adv_report_request 按 profileId 过滤。 */
@@ -292,7 +507,7 @@ public final class StoreAdsTools {
 
     /** 通用广告调节规则说明（随响应返回，便于审计 agent 的推导依据）。 */
     private static final java.util.List<Object> BID_RULES = java.util.List.of(
-        "1) 最近30天无曝光(impressions=0)且词在投(state=enabled) => 提价10%，争取曝光；",
+        "1) 仅当窗口内确有报表记录且曝光=0、词在投(enabled) => 提价10%；窗口内完全无报表行的词一律 insufficient_data，不按无曝光提价；",
         "2) ACOS=cost/sales 偏高(>0.5) => 降价15%，压缩浪费；",
         "3) 有花费无归因转化(cost>0 且 conversions=0) => 降价20%，止损；",
         "4) 点击多但转化差(clicks>=20 且 CVR<2%) => 降价15%；",
@@ -585,5 +800,19 @@ public final class StoreAdsTools {
             if (n < 1) return 1;
             return Math.min(n, MAX_ROWS);
         } catch (NumberFormatException e) { return MAX_ROWS; }
+    }
+
+    private static int intArg(Object v, int def, int min, int max) {
+        if (v == null) return def;
+        try {
+            int n = Integer.parseInt(String.valueOf(v).trim());
+            return Math.max(min, Math.min(max, n));
+        } catch (NumberFormatException e) { return def; }
+    }
+
+    private static Integer optInt(Object v) {
+        if (v == null) return null;
+        try { return Integer.valueOf(String.valueOf(v).trim()); }
+        catch (NumberFormatException e) { return null; }
     }
 }
