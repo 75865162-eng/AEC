@@ -119,6 +119,8 @@ public class ProfitFactService {
             "GRADE_RESELL_FEE|分级转售费|FBAFees|Grade and Resell Fees|Base fee|支出-其他|serviceFeeAmount|1|G3",
             "COUPON_FEE|优惠券费|AmazonFees|Coupon Performance Based Fee|Base fee|支出-其他|promotionTotalAmount|1|G3",
             "AD_ACCOUNT_BILL|广告账户账单(仅对账)|ServiceFee|Cost of Advertising|TransactionTotalAmount|支出-广告||0|G3",
+            // 方案A：2026-09-02 前 Ads API 无 SKU 级广告明细，历史月用结算广告账单（店铺级 G3）计入 adTotalCost；>= 2026-09-02 由 ADS 明细计，AD_ACCOUNT_BILL 保持 in_profit=0 仅对账
+            "AD_ACCOUNT_BILL_HIST|广告账户账单(历史,店铺级)|ServiceFee|Cost of Advertising|TransactionTotalAmount|支出-广告|adTotalCost|1|G3",
             "COMPENSATION|赔偿|other-transaction|FBA Inventory Reimbursement|*|赔偿|compensationAmount|1|G0",
             "SUBSCRIPTION_FEE|店铺月租(店铺级)|other-transaction|other-transaction|Subscription Fee|支出-其他|serviceFeeAmount|1|G3",
             "TRANSFER|资金划转(不入利润)|other-transaction|other-transaction|Successful charge|其他||0|G3",
@@ -275,7 +277,8 @@ public class ProfitFactService {
         return jdbc.update("INSERT INTO fact_fee_line "
                 + "(source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, amazon_auth_id, marketplace_id, "
                 + " shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) "
-                + "SELECT 'SETTLEMENT', CAST(s.id AS CHAR), d.fee_code, s.amount, "
+                + "SELECT 'SETTLEMENT', CAST(s.id AS CHAR), "
+                + " CASE WHEN d.fee_code='AD_ACCOUNT_BILL' AND s.posted_date < '2026-09-02' THEN 'AD_ACCOUNT_BILL_HIST' ELSE d.fee_code END, s.amount, "
                 + " CASE WHEN s.transaction_type='Refund' THEN s.posted_date ELSE IFNULL(oi.ostat, s.posted_date) END, "
                 + " s.posted_date, oi.ostat, s.amazonAuthId, IFNULL(m.marketplaceId,''), a.shop_id, "
                 + " CASE WHEN d.attribution_level='G3' THEN NULL ELSE NULLIF(s.sku,'') END, "
