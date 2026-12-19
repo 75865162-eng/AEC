@@ -61,7 +61,7 @@
 						<template #header>
 							<span class="col-header">
 								<span>{{ col.title }}</span>
-								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top" :show-after="120">
+								<el-tooltip v-if="FORMULA[col.prop]" effect="dark" placement="top" :show-after="0">
 									<template #content><div class="formula-tip">{{ FORMULA[col.prop] }}</div></template>
 									<el-icon class="formula-icon"><QuestionFilled /></el-icon>
 								</el-tooltip>
@@ -110,7 +110,7 @@
 				<div class="pdd-section">
 					<div class="pdd-hero">
 						<div class="pdd-hero-label">毛利润（赛狐口径 · 28 项公式，费用入库为负，公式只做加法）
-							<el-tooltip content="ASIN 行 = G0+G1+G2 可归因费用；店铺级 G3 费用不摊入 ASIN，仅在店铺维度计入"><el-icon><QuestionFilled /></el-icon></el-tooltip>
+							<el-tooltip :show-after="0" content="ASIN 行 = G0+G1+G2 可归因费用；店铺级 G3 费用不摊入 ASIN，仅在店铺维度计入"><el-icon><QuestionFilled /></el-icon></el-tooltip>
 						</div>
 						<div class="pdd-hero-value" :class="Number(profitDetailRow.profit) < 0 ? 'neg' : ''">{{ fmtMoney(profitDetailRow.profit) }}</div>
 						<div class="pdd-hero-meta">
