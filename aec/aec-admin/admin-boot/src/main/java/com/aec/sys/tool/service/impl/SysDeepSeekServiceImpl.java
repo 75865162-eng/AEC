@@ -2029,8 +2029,8 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
                     .id("status_" + System.currentTimeMillis())
                     .data(event.toJSONString(), org.springframework.http.MediaType.APPLICATION_JSON));
             log.debug("[Agent] 发送状态事件: {} - {}", status, message);
-        } catch (IOException e) {
-            log.warn("[Agent] 发送状态事件失败: {}", e.getMessage());
+        } catch (Exception e) {
+            log.warn("[Agent] 发送状态事件失败（连接可能已结束）: {}", e.getMessage());
         }
     }
 
@@ -2063,8 +2063,8 @@ public class SysDeepSeekServiceImpl implements ISysDeepSeekService {
             emitter.send(SseEmitter.event()
                     .id("error_" + System.currentTimeMillis())
                     .data(event.toJSONString(), org.springframework.http.MediaType.APPLICATION_JSON));
-        } catch (IOException e) {
-            log.warn("[Agent] 发送错误事件失败: {}", e.getMessage());
+        } catch (Exception e) {
+            log.warn("[Agent] 发送错误事件失败（连接可能已结束）: {}", e.getMessage());
         }
     }
 

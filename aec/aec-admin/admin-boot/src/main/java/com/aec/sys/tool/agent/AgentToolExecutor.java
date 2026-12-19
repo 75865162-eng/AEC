@@ -16,6 +16,7 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -230,9 +231,10 @@ public class AgentToolExecutor {
                         builder.queryParam(entry.getKey(), value);
                     }
                 }
-                String finalUrl = builder.toUriString();
-                log.info("Agent工具调用(GET): {} -> {}", toolName, finalUrl);
-                response = restTemplate.exchange(finalUrl, HttpMethod.GET, new HttpEntity<>(headers), String.class);
+                // 必须传 URI 对象：传 String 会经 RestTemplate 的 URI 模板再编码一次，导致中文参数（如 status=马上断货）被双重编码查不到数据
+                URI finalUri = builder.build().encode(StandardCharsets.UTF_8).toUri();
+                log.info("Agent工具调用(GET): {} -> {}", toolName, finalUri);
+                response = restTemplate.exchange(finalUri, HttpMethod.GET, new HttpEntity<>(headers), String.class);
             }
 
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
