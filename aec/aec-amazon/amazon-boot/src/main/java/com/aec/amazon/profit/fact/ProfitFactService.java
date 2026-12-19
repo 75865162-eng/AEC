@@ -353,7 +353,7 @@ public class ProfitFactService {
                 inserted += batch.size();
             }
             BigDecimal residual = amount.subtract(allocated).setScale(4, RoundingMode.HALF_UP);
-            if (residual.abs().compareTo(new BigDecimal("0.01")) >= 0) {
+            if (residual.signum() != 0) {
                 jdbc.update("INSERT INTO fact_fee_line (source_type, source_id, fee_code, amount, stat_date, fee_date, order_stat_date, "
                         + "amazon_auth_id, marketplace_id, shop_id, sku, asin, amazon_order_id, currency, attribution_level, alloc_method, alloc_base, alloc_group_id, calc_version) "
                         + "VALUES ('STORAGE_ALLOC', ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL, NULL, ?, 'G3', 'M1', 'no_sales_day_remainder', ?, ?)",
@@ -1324,7 +1324,7 @@ public class ProfitFactService {
             String st = diff.compareTo(new BigDecimal("0.01")) <= 0 ? "PASS" : "FAIL";
             return chk("07", "退款双口径(退款日 vs 原下单日)", st, rp, prp,
                     "退款日口径=" + rp + "；原下单日口径(可回挂部分)=" + prp + "；回挂差=" + diff
-                    + "；可回挂金额占比=" + coverage + "%（未回挂系 t_orders_report 缺 2026-10 订单行，无法定位原下单日，不影响退款日口径）");
+                    + "；可回挂金额占比=" + coverage + "%（未回挂为退款原下单日在 2025-10 及更早、不在订单报表区间，不影响退款日口径）");
         } catch (Exception ex) { return chk("07", "退款双口径(退款日 vs 原下单日)", "SKIP", null, null, ex.getMessage()); }
     }
 
