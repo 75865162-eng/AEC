@@ -50,8 +50,10 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         qw.eq(status != null && !status.isEmpty(), ProductInventoryHealth::getHealthStatus, status);
         qw.eq(riskLevel != null, ProductInventoryHealth::getRiskLevel, riskLevel);
         qw.eq(marketplaceid != null && !marketplaceid.isEmpty(), ProductInventoryHealth::getMarketplaceid, marketplaceid);
-        qw.orderByAsc(ProductInventoryHealth::getRiskLevel);
-        if (limit != null && limit > 0) qw.last("LIMIT " + limit);
+        // 修复：NEEDS_DATA 行 risk_level 为 NULL，MySQL 升序会把 NULL 排最前导致默认前 200 条全是 NEEDS_DATA。
+        // 改为非 NULL 风险等级优先升序(1马上断货→4冗余)，NULL(数据不足)排最后；无 limit 也需稳定排序。
+        qw.last("ORDER BY (risk_level IS NULL), risk_level ASC, sku ASC"
+                + (limit != null && limit > 0 ? " LIMIT " + limit : ""));
         List<ProductInventoryHealth> list = this.list(qw);
         fillDisplayFields(list);
         return list;
@@ -183,11 +185,6 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
     }
 
     @Override
-    public List<ProductStrategyTag> queryTags(String sku, String dimension, Integer limit) {
-        return baseMapper.selectTags(sku, dimension, limit);
-    }
-
-    @Override
     public List<ProductStrategyTag> queryTags(String sku, String asin, String marketplaceid, String dimension, Integer limit) {
         return baseMapper.selectTagsByFilter(sku, asin, marketplaceid, dimension, limit);
     }
@@ -236,7 +233,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
         // 旧值（同 sku+market+dim）用于变化历史；market 为空按空串匹配
         String market = tag.getMarketplaceid() == null ? "" : tag.getMarketplaceid();
         String oldCode = null;
-        for (ProductStrategyTag t : baseMapper.selectTags(tag.getSku(), dim, 500)) {
+        for (ProductStrategyTag t : baseMapper.selectTags(tag.getSku(), dim, null, 500)) {
             String tm = t.getMarketplaceid() == null ? "" : t.getMarketplaceid();
             if (market.equals(tm)) { oldCode = t.getTagCode(); break; }
         }
@@ -935,7 +932,7 @@ public class P1StrategyServiceImpl extends ServiceImpl<StrategyMapper, ProductIn
             if (!weights.containsKey(key) || "MANUAL".equalsIgnoreCase(str(w.getSource()))) weights.put(key, one);
         }
         // 经营标签：按 sku/asin 桥接，取每维 tagCode；MANUAL 优先
-        for (ProductStrategyTag t : baseMapper.selectTags(null, null, 5000)) {
+        for (ProductStrategyTag t : baseMapper.selectTags(null, null, null, 5000)) {
             if (t == null) continue;
             String key = str(t.getAsin());
             if (str(key).isEmpty()) key = str(t.getSku());

@@ -138,11 +138,11 @@ public final class ErpReadOnlyTransport implements McpTransport {
             "读取单个商品季节权重（淡旺季各月分数）。必填 sku；marketplaceid 可选。只读。",
             new String[]{"sku"}, "marketplaceid"));
         tools.add(tool("strategy_forecasts",
-            "读取需求预测（7/30/60/90多窗口、三级置信度）。sku/confidence 可选，limit 可选(默认200)。只读。",
-            new String[]{}, "sku", "confidence", "limit"));
+            "读取需求预测（7/30/60/90多窗口、三级置信度 HIGH/MEDIUM/LOW/NEEDS_DATA，高置信度优先）。sku/confidence/marketplaceid 可选，limit 可选(默认200)。marketplaceid 如 US=ATVPDKIKX0DER。只读。",
+            new String[]{}, "sku", "confidence", "marketplaceid", "limit"));
         tools.add(tool("strategy_health",
-            "读取库存健康五档（马上断货/不足/合适/冗余/严重积压，风险优先）。sku/status/riskLevel 可选，limit 可选(默认200)。只读。",
-            new String[]{}, "sku", "status", "riskLevel", "limit"));
+            "读取库存健康五档（马上断货/不足/合适/冗余/严重积压，风险优先，NEEDS_DATA 排最后）。sku/status/riskLevel/marketplaceid 可选，limit 可选(默认200)。marketplaceid 如 US=ATVPDKIKX0DER。只读。",
+            new String[]{}, "sku", "status", "riskLevel", "marketplaceid", "limit"));
         tools.add(tool("profit_fact_list",
             "读取销售利润列表（按 asin/sku/msku/shop 聚合销售额/费用/利润等，来自已落库利润事实层）。必填 groupid(来自 meta_list_stores，整串原样传)、begin、end(YYYY-MM-DD)；dim 默认 asin、search(ASIN/SKU 过滤)、marketplaceid、page、pageSize(<=200) 可选。只读。",
             new String[]{"groupid", "begin", "end"}, "dim", "search", "marketplaceid", "page", "pageSize"));
@@ -321,11 +321,13 @@ public final class ErpReadOnlyTransport implements McpTransport {
                 case "strategy_forecasts":
                     return get(sid, "/amazon/api/v1/strategy/forecasts",
                         "sku=" + enc(args.get("sku")) + "&confidence=" + enc(args.get("confidence"))
+                            + "&marketplaceid=" + enc(args.get("marketplaceid"))
                             + "&limit=" + clampInt(args.get("limit"), 200, 1, 5000));
                 case "strategy_health":
                     return get(sid, "/amazon/api/v1/strategy/health",
                         "sku=" + enc(args.get("sku")) + "&status=" + enc(args.get("status"))
                             + "&riskLevel=" + enc(args.get("riskLevel"))
+                            + "&marketplaceid=" + enc(args.get("marketplaceid"))
                             + "&limit=" + clampInt(args.get("limit"), 200, 1, 5000));
                 case "profit_fact_list": {
                     ObjectNode body = mapper.createObjectNode();

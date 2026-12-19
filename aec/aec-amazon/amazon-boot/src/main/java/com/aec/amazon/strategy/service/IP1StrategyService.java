@@ -15,9 +15,6 @@ public interface IP1StrategyService extends IService<ProductInventoryHealth> {
     /** 查询库存健康结果 */
     List<ProductInventoryHealth> queryHealth(String sku, String status, Integer riskLevel, String marketplaceid, Integer limit);
 
-    /** 查询经营标签 */
-    List<ProductStrategyTag> queryTags(String sku, String dimension, Integer limit);
-
     /** 查询经营标签（支持子SKU / 本地产品ASIN / 站点过滤，供 MCP 与前端共用） */
     List<ProductStrategyTag> queryTags(String sku, String asin, String marketplaceid, String dimension, Integer limit);
 

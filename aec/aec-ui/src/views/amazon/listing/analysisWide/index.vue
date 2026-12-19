@@ -41,6 +41,7 @@
 				<el-radio-button label="fee">费用与成本</el-radio-button>
 				<el-radio-button label="base">基础信息</el-radio-button>
 			</el-radio-group>
+			<ColumnSetting :columns="profitColumns" @update:columns="updateProfitColumns" @reset="resetProfitColumns" />
 			<el-button class="ic-btn" size="small" @click="openRecon">口径与对账 12 条</el-button>
 			<span class="period-hint">口径：{{ queryParams.beginDate }} ~ {{ queryParams.endDate }}（下单日 stat_date）｜{{ formulaVer }}｜订单/退款按发生日，成本按有效订单件数</span>
 		</div>
@@ -194,6 +195,8 @@ import Group from '@/components/header/group.vue';
 import Helper from '@/components/header/helper.vue';
 import { ref, reactive, toRefs, onMounted, computed } from 'vue';
 import productAnalysisWideApi from '@/api/amazon/product/productAnalysisWideApi.js';
+import ColumnSetting from '@/components/Table/column_setting.vue';
+import { useColumnSetting } from '@/components/Table/useColumnSetting.js';
 
 const groupRef = ref();
 const tableRef = ref();
@@ -322,6 +325,15 @@ const COLUMNS = [
 	{ prop: 'customShopFee', title: '店铺自定义费用', width: 125, group: 'custom', kind: 'money', align: 'right' },
 ];
 
+// 自定义列设置：复用本地商品(erp/baseinfo/material)同款组件，按本机浏览器持久化隐藏/排序
+const PROFIT_COLUMN_META = COLUMNS.map(c => ({ prop: c.prop, label: c.title, locked: !!c.fixed }));
+const {
+	columns: profitColumns,
+	visibleColumns: visibleProfitColumns,
+	updateColumns: updateProfitColumns,
+	resetColumns: resetProfitColumns,
+} = useColumnSetting('amazon:listing:analysisWide:profit', PROFIT_COLUMN_META);
+
 // 表头口径提示（赛狐手册字段定义；缺失/未接入字段明确标注）
 const FORMULA = {
 	imageUrl: '商品主图：取自商品主档图片（t_picture），经统一图片服务转为可访问 URL（同全站图片列规则），为当前快照（不参与聚合）。',
@@ -431,8 +443,10 @@ const displayCols = computed(() => {
 	else if (colGroup.value === 'base') cols = COLUMNS.filter(c => c.group === 'base');
 	else if (colGroup.value === 'core') cols = COLUMNS.filter(c => context.includes(c.prop) || c.group === 'profit' || c.group === 'income');
 	else cols = COLUMNS.filter(c => context.includes(c.prop) || !['base', 'profit', 'income'].includes(c.group));
-	return cols.map(c => {
-		const o = Object.assign({}, c);
+	const byProp = new Map(cols.map(c => [c.prop, c]));
+	// 以自定义列配置(可见+顺序)为准，与当前列组过滤取交集
+	return visibleProfitColumns.value.filter(v => byProp.has(v.prop)).map(v => {
+		const o = Object.assign({}, byProp.get(v.prop));
 		if (o.prop === 'dimLabel') o.title = dimLabel;
 		if (o.prop === 'imageUrl' || o.prop === 'dimLabel') o.fixed = 'left';
 		return o;
